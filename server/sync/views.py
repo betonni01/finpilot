@@ -16,7 +16,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from .accounts import quota_bytes, register_user, registration_mode
+from .accounts import mail_enabled, quota_bytes, register_user, registration_mode
 from .models import PushSubscription, Reminder, SyncRecord, Vault
 from .throttles import AuthThrottle
 
@@ -39,7 +39,7 @@ def _vault(user):
 @permission_classes([AllowAny])
 def health(request):
     mode = registration_mode()
-    return Response({"status": "ok", "push": bool(settings.VAPID_PUBLIC_KEY), "registration": "open" if mode == "bootstrap" else mode, "first_user": mode == "bootstrap", "password_reset_email": bool(settings.EMAIL_HOST)})
+    return Response({"status": "ok", "push": bool(settings.VAPID_PUBLIC_KEY), "registration": "open" if mode == "bootstrap" else mode, "first_user": mode == "bootstrap", "password_reset_email": mail_enabled()})
 
 
 @api_view(["POST"])

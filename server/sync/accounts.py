@@ -6,7 +6,6 @@ from django.conf import settings
 from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
@@ -16,7 +15,8 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Invite, PasswordReset, SyncRecord, Vault
+from .models import Invite, Mailbox, PasswordReset, SyncRecord, Vault
+from .mailer import mail_enabled, send_reset_code
 from .throttles import AuthThrottle
 
 User = get_user_model()
@@ -97,16 +97,15 @@ def _create_reset(user, hours=1):
 def password_reset_request(request):
     email = str(request.data.get("email", "")).strip().lower()
     user = User.objects.filter(username=email, is_active=True).first()
-    email_on = bool(settings.EMAIL_HOST)
-    if user and email_on:
+    if not mail_enabled():
+        return Response({"email_enabled": False})
+    if user:
         code = _create_reset(user)
-        url = settings.FINPILOT_PUBLIC_URL
-        send_mail("FINPILOT : code de réinitialisation",
-                  f"Ton code de réinitialisation FINPILOT est : {code}\nIl est valable une heure.{f' Application : {url}' if url else ''}\n\n"
-                  "Ce code permet de changer le mot de passe du compte. Tes données restent déchiffrables avec ta phrase secrète de synchronisation.\n"
-                  "Si tu n'as rien demandé, ignore ce message.", None, [user.email], fail_silently=True)
-    # réponse identique que le compte existe ou non
-    return Response({"email_enabled": email_on})
+        try:
+            send_reset_code(user.email, code, 1)
+        except OSError:
+            return Response({"detail": "L'e-mail n'a pas pu être envoyé. Réessaie dans un moment."}, status=503)
+    return Response({"email_enabled": True})
 
 
 @api_view(["POST"])
@@ -154,7 +153,7 @@ def admin_users(request):
     usage = {v.user_id: v.usage_bytes for v in Vault.objects.all()}
     stats = {uid: {"records": counts.get(uid, 0), "usage": usage.get(uid, 0)} for uid in set(counts) | set(usage)}
     users = User.objects.order_by("-date_joined")
-    return Response({"users": [_user_row(u, stats) for u in users], "registration": registration_mode(), "quota_bytes": quota_bytes(), "email_enabled": bool(settings.EMAIL_HOST)})
+    return Response({"users": [_user_row(u, stats) for u in users], "registration": registration_mode(), "quota_bytes": quota_bytes(), "email_enabled": mail_enabled()})
 
 
 @api_view(["PATCH", "DELETE"])
@@ -185,7 +184,39 @@ def admin_reset_code(request, pk):
     u = User.objects.filter(pk=pk, is_active=True).first()
     if not u:
         return Response({"detail": "Introuvable ou désactivé."}, status=404)
-    return Response({"code": _create_reset(u, hours=24), "email": u.email, "valid_hours": 24})
+    code = _create_reset(u, hours=24)
+    emailed = False
+    if mail_enabled():
+        try:
+            send_reset_code(u.email, code, 24)
+            emailed = True
+        except OSError:
+            emailed = False
+    return Response({"code": code, "email": u.email, "valid_hours": 24, "emailed": emailed})
+
+
+@api_view(["GET", "PUT"])
+@permission_classes([IsAdminUser])
+def admin_mail(request):
+    """Expéditeur unique de l'application. Les codes partent ensuite vers l'adresse de chaque compte."""
+    box, _ = Mailbox.objects.get_or_create(pk=1)
+    if request.method == "PUT":
+        email = str(request.data.get("from_email", "")).strip()
+        key = str(request.data.get("brevo_key", "")).strip()
+        if email and "@" not in email:
+            return Response({"detail": "Adresse d'expédition invalide."}, status=400)
+        box.from_email = email[:200]
+        if key:
+            box.brevo_key = key
+        if request.data.get("clear_key"):
+            box.brevo_key = ""
+        box.save()
+    return Response({
+        "enabled": mail_enabled(),
+        "from_email": box.from_email,
+        "key_set": bool(box.brevo_key or settings.BREVO_API_KEY or settings.EMAIL_HOST),
+        "via_env": bool(settings.EMAIL_HOST or settings.BREVO_API_KEY),
+    })
 
 
 @api_view(["GET", "POST"])

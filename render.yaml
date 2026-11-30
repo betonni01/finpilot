@@ -23,10 +23,24 @@ services:
       - key: FINPILOT_PUBLIC_URL
         value: https://finpilot-pilotage.web.app
       - key: FINPILOT_REGISTRATION
-        value: invite
+        value: open
       - key: VAPID_SUBJECT
         value: mailto:admin@finpilot-pilotage.web.app
       - key: VAPID_PUBLIC_KEY
         sync: false
       - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: EMAIL_HOST
+        sync: false
+      - key: EMAIL_PORT
+        sync: false
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      - key: EMAIL_USE_TLS
+        sync: false
+      - key: DEFAULT_FROM_EMAIL
+        sync: false
+      - key: BREVO_API_KEY
         sync: false

@@ -142,3 +142,10 @@ class PasswordReset(models.Model):
     used = models.BooleanField(default=False)
     attempts = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class Mailbox(models.Model):
+    """Un seul expéditeur pour toute l'application. Chaque code part vers l'e-mail du compte qui le demande."""
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    from_email = models.CharField(max_length=200, blank=True)
+    brevo_key = models.TextField(blank=True)

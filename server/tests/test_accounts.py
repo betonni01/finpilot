@@ -100,6 +100,7 @@ class TestPasswordReset:
         reg("a@x.fr")
         r = APIClient().post("/api/auth/password-reset/", {"email": "a@x.fr"}, format="json")
         assert r.data["email_enabled"] is True and len(mail.outbox) == 1
+        assert mail.outbox[0].to == ["a@x.fr"]
         code = mail.outbox[0].body.split("est : ")[1][:8]
         assert APIClient().post("/api/auth/password-reset/confirm/", {"email": "a@x.fr", "code": code, "new_password": "Nouveau mot de passe 99"}, format="json").status_code == 200
 
@@ -107,6 +108,23 @@ class TestPasswordReset:
         settings.EMAIL_HOST = "smtp.example"
         r = APIClient().post("/api/auth/password-reset/", {"email": "inconnu@x.fr"}, format="json")
         assert r.status_code == 200
+
+    def test_each_person_receives_their_own_code(self, settings):
+        settings.EMAIL_HOST = "smtp.example"
+        settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+        reg("un@x.fr")
+        reg("deux@x.fr")
+        APIClient().post("/api/auth/password-reset/", {"email": "deux@x.fr"}, format="json")
+        APIClient().post("/api/auth/password-reset/", {"email": "un@x.fr"}, format="json")
+        assert [m.to for m in mail.outbox] == [["deux@x.fr"], ["un@x.fr"]]
+
+    def test_mailbox_turns_mail_on_for_the_app(self, settings):
+        settings.EMAIL_HOST = ""
+        settings.BREVO_API_KEY = ""
+        admin = auth(reg("admin@x.fr"))
+        assert admin.get("/api/admin/mail/").data["enabled"] is False
+        r = admin.put("/api/admin/mail/", {"from_email": "FINPILOT <finpilot@example.com>", "brevo_key": "xkeysib-secret"}, format="json")
+        assert r.status_code == 200 and r.data["enabled"] is True and "secret" not in str(r.data)
 
 
 @pytest.mark.django_db

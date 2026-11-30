@@ -31,6 +31,7 @@ urlpatterns = [
     path("api/admin/users/", accounts.admin_users),
     path("api/admin/users/<int:pk>/", accounts.admin_user),
     path("api/admin/users/<int:pk>/reset-code/", accounts.admin_reset_code),
+    path("api/admin/mail/", accounts.admin_mail),
     path("api/admin/invites/", accounts.admin_invites),
     path("api/admin/invites/<int:pk>/", accounts.admin_invite),
 ]

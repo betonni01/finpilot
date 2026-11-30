@@ -88,8 +88,8 @@ SIMPLE_JWT = {
 CORS_ALLOWED_ORIGINS = env_list("FINPILOT_CORS_ORIGINS")
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
 
-# Inscription : "invite" (code requis, par défaut), "open" (libre) ou "closed". Le tout premier compte devient administrateur.
-FINPILOT_REGISTRATION = os.environ.get("FINPILOT_REGISTRATION", "invite").lower()
+# Inscription : "open" (libre, pour les essais), "invite" (code requis) ou "closed". Le tout premier compte devient administrateur.
+FINPILOT_REGISTRATION = os.environ.get("FINPILOT_REGISTRATION", "open").lower()
 FINPILOT_QUOTA_MB = int(os.environ.get("FINPILOT_QUOTA_MB", "250"))
 FINPILOT_PUBLIC_URL = os.environ.get("FINPILOT_PUBLIC_URL", "")
 
@@ -101,6 +101,8 @@ EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
 EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "FINPILOT <no-reply@localhost>")
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend" if EMAIL_HOST else "django.core.mail.backends.locmem.EmailBackend"
+# Clé API Brevo : un expéditeur pour toute l'application. Chaque code part vers l'e-mail du compte.
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "")
 
 VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")

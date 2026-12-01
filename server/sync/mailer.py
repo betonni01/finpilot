@@ -51,11 +51,11 @@ def _brevo_key():
 def explain_mail_error(exc: Exception) -> str:
     text = str(exc).lower()
     if any(s in text for s in ("535", "authentic", "unauthorized", "401", "invalid login")):
-        return "Brevo a refusé l'identifiant ou la clé. Utilise le login SMTP et la clé SMTP de Brevo, pas le mot de passe du site."
+        return "Mailjet a refusé la clé. Colle la clé API dans Identifiant et la clé secrète dans Clé secrète."
     if any(s in text for s in ("sender", "not valid", "from address", "not verified")):
-        return "L'adresse d'expédition n'est pas validée dans Brevo. Ouvre Senders, valide-la, puis réessaie."
+        return "L'adresse d'expédition n'est pas validée dans Mailjet. Ouvre Expéditeurs, valide-la, puis réessaie."
     if any(s in text for s in ("not yet activated", "account_under_validation", "permission_denied")):
-        return "Le compte Brevo n'est pas encore activé. Termine la validation demandée par Brevo, puis réessaie."
+        return "Le compte Mailjet n'est pas encore activé. Termine la validation demandée par Mailjet, puis réessaie."
     return "L'e-mail n'a pas pu être envoyé. Réessaie dans un moment."
 
 
@@ -67,7 +67,7 @@ def _send_smtp(to: str, subject: str, body: str):
     msg["From"] = f"{name} <{email}>"
     msg["To"] = to
     msg.set_content(body)
-    with smtplib.SMTP("smtp-relay.brevo.com", 587, timeout=20) as server:
+    with smtplib.SMTP("in-v3.mailjet.com", 587, timeout=20) as server:
         server.starttls()
         server.login(box.smtp_user.strip(), box.smtp_password.strip())
         server.send_message(msg)

@@ -236,7 +236,7 @@ def _mail_state(box):
 @permission_classes([IsAdminUser])
 def admin_mail_test(request):
     if not mail_enabled():
-        return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé SMTP."}, status=400)
+        return Response({"detail": "Enregistre d'abord l'adresse d'expédition, la clé API et la clé secrète."}, status=400)
     try:
         send_test(request.user.email)
     except OSError as e:

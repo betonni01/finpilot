@@ -202,21 +202,16 @@ def admin_mail(request):
     box, _ = Mailbox.objects.get_or_create(pk=1)
     if request.method == "PUT":
         email = str(request.data.get("from_email", "")).strip()
-        key = str(request.data.get("brevo_key", "")).strip()
-        smtp_user = str(request.data.get("smtp_user", "")).strip()
-        smtp_password = str(request.data.get("smtp_password", "")).strip()
+        key = str(request.data.get("api_key") or request.data.get("brevo_key") or "").strip()
         if email and "@" not in email:
             return Response({"detail": "Adresse d'expédition invalide."}, status=400)
+        if key and not key.startswith("re_"):
+            return Response({"detail": "La clé Resend commence par re_."}, status=400)
         box.from_email = email[:200]
         if key:
             box.brevo_key = key
-        if smtp_user:
-            box.smtp_user = smtp_user[:200]
-        if smtp_password:
-            box.smtp_password = smtp_password
         if request.data.get("clear_key"):
             box.brevo_key = ""
-            box.smtp_password = ""
         box.save()
     return Response(_mail_state(box))
 
@@ -225,10 +220,8 @@ def _mail_state(box):
     return {
         "enabled": mail_enabled(),
         "from_email": box.from_email,
-        "smtp_user": box.smtp_user,
-        "key_set": bool(box.brevo_key or settings.BREVO_API_KEY or settings.EMAIL_HOST),
-        "smtp_set": bool(box.smtp_password or settings.EMAIL_HOST),
-        "via_env": bool(settings.EMAIL_HOST or settings.BREVO_API_KEY),
+        "key_set": bool(box.brevo_key or settings.RESEND_API_KEY or settings.EMAIL_HOST),
+        "via_env": bool(settings.EMAIL_HOST or settings.RESEND_API_KEY),
     }
 
 
@@ -236,7 +229,7 @@ def _mail_state(box):
 @permission_classes([IsAdminUser])
 def admin_mail_test(request):
     if not mail_enabled():
-        return Response({"detail": "Enregistre d'abord l'adresse d'expédition, la clé API et la clé secrète."}, status=400)
+        return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé Resend."}, status=400)
     try:
         send_test(request.user.email)
     except OSError as e:

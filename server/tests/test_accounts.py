@@ -123,8 +123,9 @@ class TestPasswordReset:
         settings.BREVO_API_KEY = ""
         admin = auth(reg("admin@x.fr"))
         assert admin.get("/api/admin/mail/").data["enabled"] is False
-        r = admin.put("/api/admin/mail/", {"from_email": "finpilot@example.com", "smtp_user": "123@smtp-brevo.com", "smtp_password": "xsmtpsib-secret"}, format="json")
-        assert r.status_code == 200 and r.data["enabled"] is True and r.data["smtp_set"] is True and "secret" not in str(r.data)
+        r = admin.put("/api/admin/mail/", {"from_email": "bonjour@example.com", "api_key": "re_secret"}, format="json")
+        assert r.status_code == 200 and r.data["enabled"] is True and r.data["key_set"] is True and "secret" not in str(r.data)
+        assert admin.put("/api/admin/mail/", {"from_email": "bonjour@example.com", "api_key": "pas-une-cle"}, format="json").status_code == 400
 
 
 @pytest.mark.django_db

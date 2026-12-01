@@ -149,3 +149,5 @@ class Mailbox(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
     from_email = models.CharField(max_length=200, blank=True)
     brevo_key = models.TextField(blank=True)
+    smtp_user = models.CharField(max_length=200, blank=True)
+    smtp_password = models.TextField(blank=True)

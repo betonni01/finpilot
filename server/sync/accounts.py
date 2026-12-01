@@ -16,7 +16,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Invite, Mailbox, PasswordReset, SyncRecord, Vault
-from .mailer import mail_enabled, send_reset_code
+from .mailer import explain_mail_error, mail_enabled, send_reset_code, send_test
 from .throttles import AuthThrottle
 
 User = get_user_model()
@@ -103,8 +103,8 @@ def password_reset_request(request):
         code = _create_reset(user)
         try:
             send_reset_code(user.email, code, 1)
-        except OSError:
-            return Response({"detail": "L'e-mail n'a pas pu être envoyé. Réessaie dans un moment."}, status=503)
+        except OSError as e:
+            return Response({"detail": explain_mail_error(e)}, status=503)
     return Response({"email_enabled": True})
 
 
@@ -203,20 +203,45 @@ def admin_mail(request):
     if request.method == "PUT":
         email = str(request.data.get("from_email", "")).strip()
         key = str(request.data.get("brevo_key", "")).strip()
+        smtp_user = str(request.data.get("smtp_user", "")).strip()
+        smtp_password = str(request.data.get("smtp_password", "")).strip()
         if email and "@" not in email:
             return Response({"detail": "Adresse d'expédition invalide."}, status=400)
         box.from_email = email[:200]
         if key:
             box.brevo_key = key
+        if smtp_user:
+            box.smtp_user = smtp_user[:200]
+        if smtp_password:
+            box.smtp_password = smtp_password
         if request.data.get("clear_key"):
             box.brevo_key = ""
+            box.smtp_password = ""
         box.save()
-    return Response({
+    return Response(_mail_state(box))
+
+
+def _mail_state(box):
+    return {
         "enabled": mail_enabled(),
         "from_email": box.from_email,
+        "smtp_user": box.smtp_user,
         "key_set": bool(box.brevo_key or settings.BREVO_API_KEY or settings.EMAIL_HOST),
+        "smtp_set": bool(box.smtp_password or settings.EMAIL_HOST),
         "via_env": bool(settings.EMAIL_HOST or settings.BREVO_API_KEY),
-    })
+    }
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def admin_mail_test(request):
+    if not mail_enabled():
+        return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé SMTP."}, status=400)
+    try:
+        send_test(request.user.email)
+    except OSError as e:
+        return Response({"detail": explain_mail_error(e)}, status=503)
+    return Response({"sent_to": request.user.email})
 
 
 @api_view(["GET", "POST"])

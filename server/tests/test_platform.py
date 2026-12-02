@@ -1,0 +1,170 @@
+import hashlib
+import hmac
+import json
+from datetime import timedelta
+
+import pytest
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from sync.platform_models import MoneyTx, PaymentProvider, PlatformConfig, Subscription
+from sync.platform_ops import totp_now
+
+PWD = "Un mot de passe solide 42"
+
+
+def reg(email):
+    return APIClient().post("/api/auth/register/", {"email": email, "password": PWD}, format="json")
+
+
+def auth(r):
+    c = APIClient()
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    return c
+
+
+def portal(email):
+    c = APIClient()
+    r = c.post("/api/pilotage/login/", {"username": email, "password": PWD}, format="json")
+    assert r.status_code == 200, r.data
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    c.access = r.data["access"]
+    return c
+
+
+@pytest.mark.django_db
+def test_subscribe_activate_and_separate_funds():
+    reg("admin@x.fr")
+    admin = portal("admin@x.fr")
+    user = auth(reg("ami@x.fr"))
+    cat = user.get("/api/billing/catalog/?country=CI").data
+    assert any(p["code"] == "essentiel" for p in cat["plans"])
+    assert any(m["code"] == "sandbox" for m in cat["methods"])
+    sub = user.post("/api/billing/subscribe/", {"plan": "essentiel", "cycle": "monthly", "country": "CI", "phone": "+2250707070707", "method": "sandbox"}, format="json")
+    assert sub.status_code == 201, sub.data
+    ref = sub.data["payment"]["reference"]
+    assert sub.data["payment"]["fund"] == "platform"
+    sim = user.post(f"/api/payments/{ref}/simulate/")
+    assert sim.status_code == 200 and sim.data["status"] == "succeeded"
+    me = user.get("/api/billing/me/").data
+    assert me["subscription"]["plan"] == "essentiel" and me["subscription"]["status"] == "active"
+    assert me["access"]["features"]["mobile_money"] is True
+    receipt = user.get(f"/api/payments/{ref}/receipt/")
+    assert receipt.status_code == 200 and receipt.data["number"].startswith("RC")
+    again = user.post("/api/billing/subscribe/", {"plan": "essentiel", "cycle": "monthly", "country": "CI", "phone": "+2250707070707", "method": "sandbox"}, format="json")
+    assert again.status_code == 409
+
+    pay = user.post("/api/payments/", {"kind": "tontine", "amount": 5000, "expected": 10000, "allow_partial": True, "currency": "XOF", "country": "CI", "method": "sandbox", "phone": "+2250707070707", "label": "Tour 3", "group_ref": "local-1"}, format="json")
+    assert pay.status_code == 201 and pay.data["payment"]["fund"] == "group"
+    user.post(f"/api/payments/{pay.data['payment']['reference']}/simulate/")
+    refused = user.post("/api/payments/", {"kind": "tontine", "amount": 4000, "expected": 10000, "allow_partial": False, "currency": "XOF", "country": "CI", "method": "sandbox", "phone": "+2250707070707", "group_ref": "local-2"}, format="json")
+    assert refused.status_code == 400
+
+    board = admin.get("/api/pilotage/dashboard/").data
+    assert board["revenue"][0]["gross"] == 2000
+    assert board["group_funds"][0]["gross"] == 5000
+    assert "payload" not in str(board)
+    listed = admin.get("/api/pilotage/payments/").data
+    assert any(p["fund"] == "group" for p in listed["payments"])
+    assert "0707070707" not in str(listed)
+
+
+@pytest.mark.django_db
+def test_mobile_money_requires_plan_and_webhook_is_signed():
+    reg("admin@x.fr")
+    admin = portal("admin@x.fr")
+    user = auth(reg("a@x.fr"))
+    denied = user.post("/api/payments/", {"kind": "contribution", "amount": 1000, "currency": "XOF", "country": "CI", "method": "sandbox", "phone": "+2250101010101"}, format="json")
+    assert denied.status_code == 400
+    assert user.get("/api/pilotage/users/").status_code == 403
+
+    provider = PaymentProvider.objects.get(code="sandbox")
+    saved = admin.patch(f"/api/pilotage/providers/{provider.id}/", {"webhook_secret": "whsec-demo-1234", "secret": "api-secret-9999"}, format="json")
+    assert saved.status_code == 200
+    assert saved.data["webhook_hint"].endswith("1234")
+    assert "whsec-demo" not in str(saved.data) and "api-secret" not in str(saved.data)
+
+    sub = user.post("/api/billing/subscribe/", {"plan": "famille", "cycle": "yearly", "country": "CI", "phone": "+2250101010101", "method": "sandbox"}, format="json")
+    ref = sub.data["payment"]["reference"]
+    raw = json.dumps({"reference": ref, "status": "succeeded", "provider_ref": "OP-1"}).encode()
+    bad = APIClient().post("/api/payments/hooks/sandbox/", data=raw, content_type="application/json", HTTP_X_FINPILOT_SIGNATURE="non")
+    assert bad.status_code == 403
+    sig = hmac.new(b"whsec-demo-1234", raw, hashlib.sha256).hexdigest()
+    ok = APIClient().post("/api/payments/hooks/sandbox/", data=raw, content_type="application/json", HTTP_X_FINPILOT_SIGNATURE=sig)
+    assert ok.status_code == 200 and ok.data["status"] == "succeeded"
+    replay = json.dumps({"reference": ref, "status": "succeeded", "provider_ref": "OP-2"}).encode()
+    sig2 = hmac.new(b"whsec-demo-1234", replay, hashlib.sha256).hexdigest()
+    again = APIClient().post("/api/payments/hooks/sandbox/", data=replay, content_type="application/json", HTTP_X_FINPILOT_SIGNATURE=sig2)
+    assert again.status_code == 200
+    assert MoneyTx.objects.get(reference=ref).status == "succeeded"
+
+
+@pytest.mark.django_db
+def test_grace_declare_lockout_and_mfa():
+    reg("admin@x.fr")
+    admin = portal("admin@x.fr")
+    plain = APIClient()
+    plain.credentials(HTTP_AUTHORIZATION="Bearer " + APIClient().post("/api/auth/token/", {"username": "admin@x.fr", "password": PWD}, format="json").data["access"])
+    assert plain.get("/api/pilotage/dashboard/").status_code == 403
+    user_token = reg("b@x.fr")
+    user = auth(user_token)
+    sub = Subscription.objects.filter(payer_email="b@x.fr").first()
+    sub.status = "active"
+    sub.current_period_end = timezone.now() - timedelta(hours=1)
+    sub.save()
+    state = user.get("/api/billing/me/").data["subscription"]["status"]
+    assert state == "grace"
+
+    declared = user.post("/api/payments/declare/", {"kind": "contribution", "amount": 1500, "currency": "XOF", "country": "CI", "phone": "+2250101010101", "provider_ref": "RECU-9"}, format="json")
+    assert declared.status_code == 201 and declared.data["status"] == "declared"
+    checked = admin.post(f"/api/pilotage/payments/{declared.data['reference']}/", {"action": "verify", "accept": True, "reason": "reçu conforme"}, format="json")
+    assert checked.status_code == 200 and checked.data["status"] == "succeeded"
+
+    cfg = PlatformConfig.objects.get(pk=1)
+    cfg.max_login_attempts = 2
+    cfg.lockout_minutes = 15
+    cfg.save()
+    for _ in range(2):
+        assert APIClient().post("/api/auth/token/", {"username": "b@x.fr", "password": "mauvais-mot-de-passe"}, format="json").status_code == 401
+    locked = APIClient().post("/api/auth/token/", {"username": "b@x.fr", "password": PWD}, format="json")
+    assert locked.status_code == 429
+
+    setup = admin.post("/api/pilotage/mfa/setup/")
+    assert setup.status_code == 200 and "secret" in setup.data
+    code = totp_now(setup.data["secret"])
+    confirmed = admin.post("/api/pilotage/mfa/confirm/", {"code": code}, format="json")
+    assert confirmed.status_code == 200
+    blocked = admin.get("/api/pilotage/roles/")
+    assert blocked.status_code == 403
+    admin.credentials(HTTP_AUTHORIZATION=f"Bearer {admin.access}", HTTP_X_FINPILOT_MFA=confirmed.data["token"])
+    assert admin.get("/api/pilotage/roles/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_account_security_and_admin_cannot_see_vault(settings):
+    settings.FINPILOT_DEV_CODES = True
+    reg("admin@x.fr")
+    admin = portal("admin@x.fr")
+    token = reg("c@x.fr")
+    user = auth(token)
+    sent = user.post("/api/auth/verify-email/")
+    assert user.post("/api/auth/verify-email/confirm/", {"code": sent.data["dev_code"]}, format="json").data["email_verified"] is True
+    user.patch("/api/auth/profile/", {"phone": "+2250505050505", "country": "CI", "notify_app": True}, format="json")
+    phone = user.post("/api/auth/verify-phone/")
+    assert user.post("/api/auth/verify-phone/confirm/", {"code": phone.data["dev_code"]}, format="json").data["phone_verified"] is True
+    pin = user.post("/api/auth/pin-reset/", {"channel": "email"}, format="json")
+    opened = user.post("/api/auth/pin-reset/confirm/", {"code": pin.data["dev_code"]}, format="json")
+    assert opened.data["pin_reset_until"]
+    assert user.post("/api/support/tickets/", {"subject": "Paiement", "body": "Le reçu ne s'affiche pas.", "category": "paiement"}, format="json").status_code == 201
+    assert user.post("/api/account/requests/", {"kind": "closure", "password": PWD, "note": "pause"}, format="json").status_code == 201
+
+    detail = admin.get("/api/pilotage/users/?q=c@x.fr").data["users"][0]
+    full = admin.get(f"/api/pilotage/users/{detail['id']}/").data
+    blob = str(full)
+    assert "password" not in blob and "wrapped" not in blob and "pin_hash" not in blob
+    assert full["phone"].endswith("0505")
+    assert "0505050505" not in blob
+    note = admin.post(f"/api/pilotage/users/{detail['id']}/notes/", {"body": "A demandé une pause."}, format="json")
+    assert note.status_code == 201
+    report = admin.get("/api/pilotage/reports/payments/?export=csv")
+    assert report.status_code == 200 and "reference" in report.content.decode()

@@ -14,6 +14,8 @@ const EXAMPLES = [
   'Si je consacre 150 € par mois à mon projet, quel sera son budget dans six mois ?',
   'Combien me restera-t-il à la fin du mois ?',
   'Combien puis-je dépenser ?',
+  'Quel est le solde de mon livret ?',
+  "C'est quoi le coffre ?",
 ];
 
 function Rich({ text }: { text: string }) {

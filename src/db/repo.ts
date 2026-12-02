@@ -109,6 +109,20 @@ export async function executeOccurrence(rule: Rule, date: string, opts: { amount
     }
   }
   await save('occurrences', { id, ruleId: rule.id, date, status, paidAmount: paid, txIds, actualDate: d, note: opts.note }, `${status === 'paid' ? 'Payé' : 'Paiement partiel'} : ${rule.label}`);
+  if (rule.cotisationId) {
+    const c = await db.cotisations.get(rule.cotisationId);
+    if (c?.shareId) {
+      const { publishCotisation } = await import('../sync/tontine');
+      await publishCotisation(c, { notify: true }).catch(() => {});
+    }
+  }
+  if (rule.debtId) {
+    const debt = await db.debts.get(rule.debtId);
+    if (debt?.shareId) {
+      const { publishDebt } = await import('../sync/debts');
+      await publishDebt(debt, { notify: true }).catch(() => {});
+    }
+  }
 }
 export async function cancelOccurrence(rule: Rule, date: string, note?: string) {
   const id = occId(rule.id, date);
@@ -136,6 +150,10 @@ export async function createDebt(d: Debt, cash?: { accountId: string; date: stri
 }
 export async function recordDebtPayment(d: Debt, amountInAccount: number, accountId: string, date: string, note?: string) {
   await save('txs', newTx({ kind: d.direction === 'dette' ? 'debt_repay' : 'loan_back', amount: amountInAccount, accountId, date, debtId: d.id, label: d.direction === 'dette' ? `Remboursement à ${d.person}` : `Remboursement de ${d.person}`, payee: d.person, categoryId: d.direction === 'dette' ? 'remboursements' : 'remb-recu', notes: note }), 'Remboursement enregistré');
+  if (d.shareId) {
+    const { publishDebt } = await import('../sync/debts');
+    await publishDebt(d, { notify: true }).catch(() => {});
+  }
 }
 
 export async function goalMovement(g: Goal, amount: number, date: string, note?: string, fromAccountId?: string) {

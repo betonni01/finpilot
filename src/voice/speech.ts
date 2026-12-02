@@ -1,9 +1,10 @@
 /** Reconnaissance vocale (navigateur ou Whisper sur l'appareil) et lecture des réponses à voix haute. */
 import { db } from '../db/db';
+import { cleanTranscript } from '../engine/voice';
 
 export type Engine = 'auto' | 'browser' | 'local';
 export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean }
-export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'local', model: 'onnx-community/whisper-base', allowRemoteModel: true, speak: true, rate: 1.05, vocalConfirm: true, continuous: false };
+export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'auto', model: 'onnx-community/whisper-tiny', allowRemoteModel: true, speak: true, rate: 1.05, vocalConfirm: true, continuous: false };
 export async function getVoicePrefs(): Promise<VoicePrefs> { return { ...DEFAULT_VOICE, ...((await db.meta.get('voice')) as Partial<VoicePrefs> | undefined) }; }
 export async function setVoicePrefs(p: Partial<VoicePrefs>) { await db.meta.put({ ...(await getVoicePrefs()), ...p }); }
 
@@ -17,7 +18,7 @@ export const localSttSupported = () => !__SINGLE__ && typeof Worker !== 'undefin
 export const micSupported = () => browserSttSupported() || localSttSupported();
 
 export interface Listener { stop(): void; abort(): void }
-export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'idle') => void; onLevel?: (v: number) => void }
+export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; onProgress?: (pct: number, file?: string) => void }
 
 const ERRORS: Record<string, string> = {
   'not-allowed': "Accès au micro refusé : autorise-le dans les réglages du navigateur.", 'service-not-allowed': "Reconnaissance vocale indisponible dans ce navigateur.",
@@ -28,21 +29,37 @@ const ERRORS: Record<string, string> = {
 function listenBrowser(h: ListenHandlers): Listener {
   const C = SRClass();
   const r = new C();
-  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  let final = '', done = false;
+  // Continu : Chrome coupe souvent la phrase au premier silence si continuous est faux, et perd le dernier résultat.
+  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  let final = '', interim = '', done = false;
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const finish = () => { if (done) return; done = true; clearTimeout(quiet); h.onState?.('idle'); const t = cleanTranscript((final + ' ' + interim).trim()); if (t) h.onFinal(t); else h.onError(ERRORS['no-speech']); };
+  const arm = () => { clearTimeout(quiet); quiet = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 1300); };
   r.onresult = (e: SR) => {
-    let interim = '';
+    interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) final += t; else interim += t;
+      const t = e.results[i][0].transcript as string;
+      if (e.results[i].isFinal) final = (final + ' ' + t).trim(); else interim += t;
     }
     h.onPartial?.((final + ' ' + interim).trim());
+    arm();
   };
-  r.onerror = (e: SR) => { done = true; const m = ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`; if (m) h.onError(m); h.onState?.('idle'); };
-  r.onend = () => { if (done) return; done = true; h.onState?.('idle'); if (final.trim()) h.onFinal(final.trim()); else h.onError(ERRORS['no-speech']); };
-  r.start();
+  r.onerror = (e: SR) => {
+    if (e.error === 'aborted' || e.error === 'no-speech') return;
+    done = true; clearTimeout(quiet);
+    const m = ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`;
+    if (m) h.onError(m);
+    h.onState?.('idle');
+  };
+  r.onend = () => finish();
+  const giveUp = setTimeout(() => { if (!final && !interim) { try { r.stop(); } catch { finish(); } } }, 8000);
+  r.onresult = ((orig) => (e: SR) => { clearTimeout(giveUp); orig(e); })(r.onresult);
+  try { r.start(); } catch (err) { clearTimeout(giveUp); h.onError((err as Error).message); return { stop() {}, abort() {} }; }
   h.onState?.('listening');
-  return { stop: () => r.stop(), abort: () => { done = true; r.abort(); h.onState?.('idle'); } };
+  return {
+    stop: () => { clearTimeout(giveUp); try { r.stop(); } catch { finish(); } },
+    abort: () => { done = true; clearTimeout(quiet); clearTimeout(giveUp); try { r.abort(); } catch { /* déjà arrêté */ } },
+  };
 }
 
 // ------------------------------------------------------------------ Whisper sur l'appareil
@@ -83,7 +100,7 @@ export function loadLocalModel(model: string, allowRemote: boolean): Promise<voi
   return ready;
 }
 function explainLoadError(m: string) {
-  if (/fetch|network|404|Could not locate/i.test(m)) return "Modèle vocal introuvable : il n'est ni sur ton serveur (dossier /models) ni téléchargeable. Vérifie la connexion ou le déploiement.";
+  if (/fetch|network|404|Could not locate/i.test(m)) return "Modèle vocal introuvable. Vérifie la connexion, ou choisis « Navigateur » dans les paramètres vocaux : c'est immédiat.";
   return `Chargement du modèle impossible : ${m}`;
 }
 export async function isLocalModelCached(model: string): Promise<boolean> {
@@ -101,39 +118,57 @@ function listenLocal(h: ListenHandlers, prefs: VoicePrefs): Listener {
     try {
       const loading = loadLocalModel(prefs.model, prefs.allowRemoteModel);
       loading.catch((err) => { if (aborted) return; aborted = true; stop(); h.onState?.('idle'); h.onError((err as Error).message); });
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, noiseSuppression: true, echoCancellation: true } });
-      ctx = new AudioContext();
-      const src = ctx.createMediaStreamSource(stream);
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
+      const audioCtx = new AudioContext();
+      ctx = audioCtx;
+      await audioCtx.resume().catch(() => {});
+      const src = audioCtx.createMediaStreamSource(stream);
       const an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
       const buf = new Float32Array(an.fftSize);
-      rec = new MediaRecorder(stream);
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t));
+      rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
       rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       rec.onstop = async () => {
         cleanup();
         if (aborted) return;
         h.onState?.('processing');
         try {
-          const audio = await decodeTo16k(new Blob(chunks, { type: rec!.mimeType }));
-          if (audio.length < 16000 * 0.4) { h.onState?.('idle'); return h.onError("Je n'ai rien entendu."); }
-          await loading;
-          const id = ++seq;
-          const text = await new Promise<string>((res, rej) => { pending.set(id, { res, rej }); getWorker().postMessage({ type: 'transcribe', id, audio }, [audio.buffer]); });
+          const audio = await decodeTo16k(new Blob(chunks, { type: rec!.mimeType || 'audio/webm' }));
+          if (audio.length < 16000 * 0.35) { h.onState?.('idle'); return h.onError("Je n'ai rien entendu. Parle un peu plus près du micro."); }
+          h.onState?.('loading');
+          const off = onModelProgress((p) => { if (typeof p.progress === 'number') h.onProgress?.(p.progress, p.file); });
+          let text = '';
+          try {
+            await loading;
+            h.onState?.('processing');
+            const id = ++seq;
+            text = await new Promise<string>((res, rej) => {
+              const timer = setTimeout(() => { pending.delete(id); rej(new Error("La transcription a pris trop de temps. Réessaie, ou choisis « Navigateur » dans les paramètres vocaux.")); }, 40000);
+              pending.set(id, { res: (t) => { clearTimeout(timer); res(t); }, rej: (e) => { clearTimeout(timer); rej(e); } });
+              getWorker().postMessage({ type: 'transcribe', id, audio }, [audio.buffer]);
+            });
+          } finally { off(); }
           h.onState?.('idle');
-          const t = text.trim();
-          if (t) h.onFinal(t); else h.onError("Je n'ai rien compris. Réessaie.");
+          const t = cleanTranscript(text);
+          if (t) h.onFinal(t); else h.onError("Je n'ai rien compris. Réessaie en parlant un peu plus fort.");
         } catch (err) { h.onState?.('idle'); h.onError((err as Error).message); }
       };
       rec.start(250);
       h.onState?.('listening');
-      const t0 = performance.now(); let lastVoice = t0; let heard = false;
+      const t0 = performance.now(); let lastVoice = t0; let heard = false; let noise = 0.004; let warm = 0;
       const tick = () => {
         if (stopped) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         an.getFloatTimeDomainData(buf);
         let rms = 0; for (const v of buf) rms += v * v; rms = Math.sqrt(rms / buf.length);
         h.onLevel?.(Math.min(1, rms * 8));
         const now = performance.now();
-        if (rms > 0.02) { lastVoice = now; heard = true; }
-        if ((heard && now - lastVoice > 1400) || now - t0 > 20000 || (!heard && now - t0 > 7000)) return stop();
+        if (warm < 6) { noise = Math.max(noise, rms); warm++; }
+        const hot = rms > Math.max(0.01, noise * 2.6);
+        if (hot) { lastVoice = now; heard = true; }
+        // Un silence un peu long, pour ne pas couper une phrase au milieu d'une pause.
+        const endSilence = heard && now - lastVoice > 1700 && now - t0 > 800;
+        if (endSilence || now - t0 > 22000 || (!heard && now - t0 > 6500)) return stop();
         requestAnimationFrame(tick);
       };
       tick();
@@ -143,7 +178,7 @@ function listenLocal(h: ListenHandlers, prefs: VoicePrefs): Listener {
       h.onError(name === 'NotAllowedError' ? ERRORS['not-allowed'] : name === 'NotFoundError' ? ERRORS['audio-capture'] : (err as Error).message);
     }
   })();
-  return { stop, abort: () => { aborted = true; stop(); h.onState?.('idle'); } };
+  return { stop, abort: () => { aborted = true; stop(); } };
 }
 
 async function decodeTo16k(blob: Blob): Promise<Float32Array> {
@@ -159,9 +194,12 @@ async function decodeTo16k(blob: Blob): Promise<Float32Array> {
 
 export function resolveEngine(prefs: VoicePrefs): 'browser' | 'local' | null {
   if (prefs.engine === 'browser') return browserSttSupported() ? 'browser' : null;
-  // automatique et privé : l'audio ne quitte pas l'appareil. Le navigateur n'est utilisé que si on le choisit explicitement.
-  if (prefs.engine === 'local' || prefs.engine === 'auto') return localSttSupported() ? 'local' : null;
-  return null;
+  if (prefs.engine === 'local') return localSttSupported() ? 'local' : null;
+  // automatique : le navigateur répond tout de suite. Whisper seulement hors ligne ou si le navigateur ne sait pas écouter.
+  const online = typeof navigator === 'undefined' || navigator.onLine;
+  if (online && browserSttSupported()) return 'browser';
+  if (localSttSupported()) return 'local';
+  return browserSttSupported() ? 'browser' : null;
 }
 
 export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
@@ -174,7 +212,14 @@ export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
 export const ttsSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
 export function frenchVoices(): SpeechSynthesisVoice[] {
   if (!ttsSupported()) return [];
-  return speechSynthesis.getVoices().filter((v) => v.localService && v.lang.toLowerCase().startsWith('fr')).sort((a, b) => Number(/fr-fr/i.test(b.lang)) - Number(/fr-fr/i.test(a.lang)));
+  return speechSynthesis.getVoices()
+    .filter((v) => v.lang.toLowerCase().startsWith('fr'))
+    .sort((a, b) => Number(b.localService) - Number(a.localService) || Number(/fr-fr/i.test(b.lang)) - Number(/fr-fr/i.test(a.lang)));
+}
+function pickVoice(uri?: string): SpeechSynthesisVoice | undefined {
+  const fr = frenchVoices();
+  if (uri) return speechSynthesis.getVoices().find((v) => v.voiceURI === uri) ?? fr.find((v) => v.localService) ?? fr[0];
+  return fr.find((v) => v.localService) ?? fr[0];
 }
 export function stopSpeaking() { if (ttsSupported()) speechSynthesis.cancel(); }
 /** Texte affichable → texte à prononcer (sans mise en forme, emoji ni symboles gênants). */
@@ -188,14 +233,27 @@ export function toSpoken(lines: string[], max = 420): string {
 export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>): Promise<void> {
   return new Promise((res) => {
     if (!ttsSupported() || !text) return res();
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'fr-FR'; u.rate = prefs.rate;
-    const v = frenchVoices().find((x) => x.voiceURI === prefs.voiceURI) ?? frenchVoices()[0];
-    if (!v) return res();
-    u.voice = v;
-    u.onend = () => res(); u.onerror = () => res();
-    speechSynthesis.speak(u);
-    setTimeout(res, 15000 + text.length * 80); // sécurité si l'événement de fin ne vient pas
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => { if (settled) return; settled = true; clearTimeout(timer); res(); };
+    const start = () => {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'fr-FR'; u.rate = prefs.rate;
+      const v = pickVoice(prefs.voiceURI);
+      if (v) u.voice = v;
+      u.onend = done; u.onerror = done;
+      speechSynthesis.speak(u);
+      // Chrome laisse parfois la synthèse en pause : rien ne sort et onend n'arrive jamais.
+      if (speechSynthesis.paused) speechSynthesis.resume();
+    };
+    if (speechSynthesis.getVoices().length) start();
+    else {
+      const on = () => { speechSynthesis.removeEventListener('voiceschanged', on); start(); };
+      speechSynthesis.addEventListener('voiceschanged', on);
+      setTimeout(() => { speechSynthesis.removeEventListener('voiceschanged', on); if (!settled) start(); }, 350);
+    }
+    // Si onend n'arrive jamais, on coupe vraiment : sinon la suite de la phrase sort encore quand le micro se rouvre.
+    timer = setTimeout(() => { if (settled) return; try { speechSynthesis.cancel(); } catch { /* déjà arrêté */ } done(); }, Math.min(20000, 1200 + text.length * 55));
   });
 }

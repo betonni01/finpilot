@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Users, Trash2, Receipt } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Plus, Pencil, Users, Trash2, Receipt, Share2 } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, Table, Textarea, Toggle, td, useUI, currencyOptions, cx } from '../ui/ui';
 import { ExecuteForm, FREQ_LABEL } from '../ui/forms';
@@ -8,16 +9,26 @@ import { nowIso, uid } from '../db/db';
 import { addDays, fmtDate, today } from '../engine/date';
 import { fmt, sum } from '../engine/money';
 import { occurrenceDates, pendingOccurrences } from '../engine/recurrence';
+import { parseShareRef, shareLink } from '../engine/tontineShare';
+import { disableShare, enableShare, loadFollows, publishCotisation, type Follow } from '../sync/tontine';
+import { TontineSignMount } from './Validation';
+import { MobilePay } from './Abonnement';
 import type { Cotisation, CotisPayment, Freq } from '../engine/types';
 
 const TYPES = [{ value: 'tontine', label: 'Tontine' }, { value: 'amis', label: 'Entre amis' }, { value: 'association', label: 'Association' }, { value: 'famille', label: 'Famille' }, { value: 'evenement', label: 'Événement' }, { value: 'projet', label: 'Projet collectif' }, { value: 'autre', label: 'Autre' }];
 
 export default function Cotisations() {
   const { s } = useData();
+  const nav = useNavigate();
+  const [params] = useSearchParams();
   const [form, setForm] = useState<Partial<Cotisation> | null>(null);
   const [sel, setSel] = useState<string | null>(null);
+  const [follows, setFollows] = useState<Follow[]>([]);
+  const [link, setLink] = useState('');
   const list = s.cotisations.filter((c) => !c.archived);
-  const cur = s.cotisations.find((c) => c.id === (sel ?? list[0]?.id));
+  const wanted = params.get('t');
+  const cur = sel ? list.find((c) => c.id === sel) : (list.find((c) => wanted && c.shareId === wanted) ?? list[0]);
+  useEffect(() => { loadFollows().then(setFollows).catch(() => {}); }, []);
   return (
     <div className="space-y-5">
       <PageHeader title="Cotisations et gestion collective" subtitle="Tontines, associations, cotisations familiales, contributions à un événement. Ta part apparaît automatiquement dans tes engagements."
@@ -28,6 +39,13 @@ export default function Cotisations() {
           {cur && <Detail c={cur} onEdit={() => setForm(cur)} />}
         </>
       )}
+      <Card title="Tontines suivies" subtitle="Colle le lien reçu de l'organisateur. Tu verras la grille, sans pouvoir la modifier.">
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const ref = parseShareRef(link); if (!ref) return; nav(`/suivi/${ref.id}/${ref.key}`); }}>
+          <Input className="min-w-0 flex-1" value={link} onChange={(e) => setLink(e.target.value)} placeholder="Colle le lien de suivi" />
+          <Button type="submit">Ouvrir</Button>
+        </form>
+        {!!follows.length && <ul className="mt-3 space-y-1 text-sm">{follows.map((f) => <li key={f.id}><Link to={`/suivi/${f.id}/${f.key}`} className="font-medium text-brand-600 hover:underline">{f.name}</Link></li>)}</ul>}
+      </Card>
       <CotisForm initial={form} onClose={() => setForm(null)} />
     </div>
   );
@@ -55,6 +73,9 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
   const late = c.participants.map((p) => ({ p, owed: sum(periodsOf(c, L.ref).filter((d) => d < L.ref).map((d) => Math.max(0, c.amount - paidFor(p.id, d)))) })).filter((x) => x.owed > 0);
   const myRule = s.rules.find((r) => r.cotisationId === c.id && r.active);
   const myPending = myRule ? pendingOccurrences([myRule], s.occurrences, L.ref, addDays(L.ref, 31), 365, L.ref)[0] : undefined;
+  const [share, setShare] = useState(false);
+  const [shareErr, setShareErr] = useState('');
+  const [sharing, setSharing] = useState(false);
   const order = [...c.participants].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   const beneficiary = (i: number) => (c.type === 'tontine' && order.length ? order[i % order.length] : null);
   const allPeriods = periodsOf(c, L.ref);
@@ -67,7 +88,7 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
         <Stat label="Participants en retard" value={String(late.length)} tone={late.length ? 'bad' : 'good'} hint={late.length ? `${fmt(sum(late.map((l) => l.owed)), c.currency)} dus` : 'tout le monde est à jour'} />
       </div>
       <Card title={c.name} subtitle={`${c.organizer ? `Organisé par ${c.organizer} · ` : ''}${c.participants.length} participants · ${fmt(c.amount, c.currency)} ${c.freq !== 'once' ? FREQ_LABEL[c.freq].toLowerCase() : '(ponctuelle)'} · depuis le ${fmtDate(c.startDate)}`}
-        action={<>{myPending && <Button size="sm" variant="soft" onClick={() => setExec(true)}>Payer ma part ({fmtDate(myPending.date, 'day')})</Button>}<Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button></>} pad={false}>
+        action={<>{myPending && <Button size="sm" variant="soft" onClick={() => setExec(true)}>Payer ma part ({fmtDate(myPending.date, 'day')})</Button>}<Button size="sm" variant="ghost" icon={<Share2 size={14} />} onClick={() => { setShareErr(''); setShare(true); }}>Suivi</Button><Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button></>} pad={false}>
         <div className="scroll-thin overflow-x-auto px-4 pb-4 sm:px-5">
           <table className="w-full text-sm">
             <thead><tr className="text-xs text-slate-500"><th className="py-2 pr-3 text-left font-medium">Participant</th>{periods.map((p) => <th key={p} className="px-1.5 py-2 text-center font-medium">{c.freq === 'once' ? 'Versement' : fmtDate(p, 'day').replace(/^\S+\s/, '')}</th>)}<th className="py-2 pl-3 text-right font-medium">Total</th></tr></thead>
@@ -90,6 +111,7 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
           <p className="mt-2 text-xs text-slate-500">Clique sur une case pour enregistrer un versement. {c.type === 'tontine' && 'Le contour violet indique le bénéficiaire du tour.'}</p>
         </div>
       </Card>
+      {c.shareId && <TontineSignMount c={c} />}
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Dépenses de la caisse" action={<Button size="sm" icon={<Receipt size={14} />} onClick={() => setExp(true)}>Ajouter</Button>}>
           {expenses.length ? <Table head={['Date', 'Objet', 'Montant', '']}>{expenses.sort((a, b) => (a.date < b.date ? 1 : -1)).map((e) => <tr key={e.id}><td className={td + ' text-xs'}>{fmtDate(e.date)}</td><td className={td}>{e.label}</td><td className={td}><Money v={e.amount} cur={c.currency} /></td><td className={td + ' text-right'}><button className="text-slate-400 hover:text-rose-600" onClick={() => remove('cotisExpenses', e.id, 'Dépense de caisse supprimée')}><Trash2 size={14} /></button></td></tr>)}</Table> : <p className="text-sm text-slate-500">Aucune dépense.</p>}
@@ -102,6 +124,25 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
       <PayCell c={c} cell={cell} onClose={() => setCell(null)} />
       <ExpenseForm c={c} open={exp} onClose={() => setExp(false)} />
       {myRule && myPending && <ExecuteForm open={exec} onClose={() => setExec(false)} rule={myRule} date={myPending.date} remaining={myPending.remaining} />}
+      <Modal open={share} onClose={() => setShare(false)} title="Suivi pour les autres comptes" footer={<Button variant="ghost" onClick={() => setShare(false)}>Fermer</Button>}>
+        <div className="space-y-3 text-sm">
+          <p>Les membres qui ont un compte voient la grille, sans pouvoir la modifier. Quand un versement est noté, celui qui a versé signe, tu signes en organisateur, puis tu clôtures le tour une fois que tout le monde a suivi. Le serveur ne reçoit que le texte chiffré, et la notification ne contient pas le montant.</p>
+          {shareErr && <p className="text-rose-600">{shareErr}</p>}
+          {c.shareId && c.shareKey ? (
+            <>
+              <Field label="Lien à envoyer"><Input readOnly value={shareLink(c.shareId, c.shareKey)} onFocus={(e) => e.target.select()} /></Field>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => navigator.clipboard.writeText(shareLink(c.shareId!, c.shareKey!)).then(() => ui.toast('Lien copié'))}>Copier le lien</Button>
+                <Button variant="ghost" disabled={sharing} onClick={async () => { setSharing(true); setShareErr(''); try { await publishCotisation(c); ui.toast('Suivi mis à jour'); } catch (e) { setShareErr((e as Error).message); } finally { setSharing(false); } }}>Republier</Button>
+                <Button variant="ghost" disabled={sharing} onClick={async () => { setSharing(true); try { await disableShare(c); setShare(false); ui.toast('Suivi coupé'); } catch (e) { setShareErr((e as Error).message); } finally { setSharing(false); } }}>Couper le suivi</Button>
+              </div>
+            </>
+          ) : (
+            <Button variant="primary" disabled={sharing} onClick={async () => { setSharing(true); setShareErr(''); try { await enableShare(c); ui.toast('Suivi activé'); } catch (e) { setShareErr((e as Error).message); } finally { setSharing(false); } }}>Activer le suivi</Button>
+          )}
+          <p className="text-xs text-slate-500">Ton compte doit être connecté au serveur (Paramètres). Qui possède le lien peut lire la grille : envoie-le seulement aux membres.</p>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -116,11 +157,15 @@ function PayCell({ c, cell, onClose }: { c: Cotisation; cell: { pid: string; per
   const p = c.participants.find((x) => x.id === cell.pid);
   const existing = s.cotisPayments.filter((x) => x.cotisationId === c.id && x.participantId === cell.pid && x.period === cell.period);
   return (
-    <Modal open onClose={onClose} title={`${p?.name} · ${fmtDate(cell.period, 'long')}`} footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button><Button variant="primary" onClick={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement de ${p?.name}`); ui.toast('Versement enregistré'); onClose(); }}>Enregistrer le versement</Button></>}>
+    <Modal open onClose={onClose} title={`${p?.name} · ${fmtDate(cell.period, 'long')}`} footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button><Button variant="primary" onClick={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement de ${p?.name}`); publishCotisation(c, { notify: true }).catch(() => ui.toast('Versement noté. Le suivi en ligne n\'a pas pu être mis à jour.', 'err')); ui.toast('Versement enregistré'); onClose(); }}>Enregistrer le versement</Button></>}>
       <div className="space-y-3">
         {cell.pid === c.myParticipantId && <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">Pour ta propre part, utilise plutôt « Payer ma part » : le compte sera débité automatiquement.</p>}
         {existing.length > 0 && <ul className="space-y-1 text-sm">{existing.map((e) => <li key={e.id} className="flex items-center justify-between"><span>{fmtDate(e.date)} : {fmt(e.amount, c.currency)}</span><button className="text-slate-400 hover:text-rose-600" onClick={() => remove('cotisPayments', e.id, 'Versement supprimé')}><Trash2 size={14} /></button></li>)}</ul>}
         <div className="grid grid-cols-2 gap-3"><Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency={c.currency} /></Field><Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field></div>
+        <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+          <p className="mb-2 text-xs text-slate-500">Paiement Mobile Money de cette part. Le reçu est sur le compte connecté. La grille locale n'est mise à jour qu'après confirmation.</p>
+          <MobilePay amount={amount ?? c.amount} currency={c.currency} label={c.name} groupRef={c.id} expected={c.amount} allowPartial={c.allowPartial !== false} onDone={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement Mobile Money de ${p?.name}`); publishCotisation(c, { notify: true }).catch(() => {}); ui.toast('Versement confirmé'); onClose(); }} />
+        </div>
       </div>
     </Modal>
   );
@@ -131,7 +176,7 @@ function ExpenseForm({ c, open, onClose }: { c: Cotisation; open: boolean; onClo
   const [amount, setAmount] = useState<number | null>(null);
   const [date, setDate] = useState(today());
   return (
-    <Modal open={open} onClose={onClose} title="Dépense de la caisse commune" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!label || !amount) return; await save('cotisExpenses', { id: uid(), cotisationId: c.id, label, amount, date }, 'Dépense de caisse'); setLabel(''); setAmount(null); onClose(); }}>Enregistrer</Button></>}>
+    <Modal open={open} onClose={onClose} title="Dépense de la caisse commune" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!label || !amount) return; await save('cotisExpenses', { id: uid(), cotisationId: c.id, label, amount, date }, 'Dépense de caisse'); publishCotisation(c).catch(() => {}); setLabel(''); setAmount(null); onClose(); }}>Enregistrer</Button></>}>
       <div className="space-y-3"><Field label="Objet"><Input value={label} onChange={(e) => setLabel(e.target.value)} /></Field><div className="grid grid-cols-2 gap-3"><Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency={c.currency} /></Field><Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field></div></div>
     </Modal>
   );
@@ -160,6 +205,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
     const me = mine ? (participants.find((p) => /^moi$/i.test(p.name)) ?? participants[0]) : undefined;
     const row = { id: uid(), createdAt: nowIso(), ...c, participants, myParticipantId: me?.id ?? null } as Cotisation;
     await saveCotisation(row, mine && !!c.accountId);
+    if (row.shareId && row.shareKey) await publishCotisation(row).catch(() => ui.toast('Enregistré. Le suivi en ligne n\'a pas pu être mis à jour.', 'err'));
     ui.toast('Cotisation enregistrée'); onClose();
   }
   return (
@@ -173,6 +219,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
           <Toggle checked={mine} onChange={setMine} label="Je participe : ajouter ma part à mes engagements" />
           {mine && <Field label="Compte débité pour ma part"><Select value={c.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>}
         </div>
+        <Toggle checked={c.allowPartial !== false} onChange={(v) => set({ allowPartial: v })} label="Autoriser un paiement partiel de la part" />
         <Field label="Notes"><Textarea rows={2} value={c.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
       </div>
     </Modal>

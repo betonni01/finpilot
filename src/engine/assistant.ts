@@ -1,5 +1,6 @@
 import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_FR, monthLabel, monthsBetween, parts, startOfMonth, type DStr } from './date';
 import { convert, fmt, parseAmount, toMinor } from './money';
+import { answerApp } from './appguide';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
 import type { Ledger } from './ledger';
@@ -80,7 +81,9 @@ export function ask(L: Ledger, question: string): Answer {
   const M = (v: number) => fmt(v, L.main);
   const toMain = (mm: { minor: number; cur: string }) => convert(mm.minor, mm.cur, L.main, L.main, L.s.rates);
 
-  if (!L.s.accounts.length) return { text: ["Je n'ai encore aucune donnée : crée d'abord tes comptes et tes revenus/charges récurrents, puis repose ta question."], level: 'info', actions: [{ label: 'Créer un compte', to: '/comptes' }] };
+  if (!L.s.accounts.length) {
+    return answerApp(L, question, 'topic') ?? { text: ["Je n'ai encore aucune donnée : crée d'abord tes comptes et tes revenus/charges récurrents, puis repose ta question."], level: 'info', actions: [{ label: 'Créer un compte', to: '/comptes' }] };
+  }
 
   // 1. Achat
   if (/(acheter|achat|me payer|m'offrir|offrir|commander|payer un|financer un)/.test(q) && money && !/projet/.test(q)) {
@@ -152,13 +155,13 @@ export function ask(L: Ledger, question: string): Answer {
   }
 
   // 5. Plus grosses dépenses
-  if (/(depenses? (les )?plus|plus grosses?|principales? depenses|ou (part|va) (mon|l')argent|top depenses|plus importantes)/.test(q)) {
+  if (/(depenses? (les )?plus|plus grosses?|principales? depenses|ou (part|va) (mon|l')argent|top depenses|plus importantes|j'ai depense|combien j'ai depense|mes depenses|depense(?:s)? (?:du |ce |de ce )?mois)/.test(q)) {
     const last = /mois dernier|mois precedent/.test(q);
     const ref = last ? addDays(startOfMonth(L.ref), -1) : L.ref;
     const from = startOfMonth(ref), to = endOfMonth(ref);
     const byCat = [...L.expenseByCategory(from, to)].sort((a, b) => b[1] - a[1]);
     const total = byCat.reduce((a, x) => a + x[1], 0);
-    if (!total) return { text: [`Aucune dépense enregistrée ${last ? 'le mois dernier' : 'ce mois-ci'}.`], level: 'info' };
+    if (!total) return { text: [`Aucune dépense enregistrée ${last ? 'le mois dernier' : 'ce mois-ci'} : **${M(0)}**.`], level: 'info' };
     const cat = (id: string) => L.s.categories.find((c) => c.id === id)?.name ?? 'Sans catégorie';
     const big = L.s.txs.filter((t) => t.date >= from && t.date <= to && L.classify(t) === 'depense').sort((a, b) => L.txMain(b) - L.txMain(a)).slice(0, 3);
     return {
@@ -171,7 +174,7 @@ export function ask(L: Ledger, question: string): Answer {
   }
 
   // 6. Combien me restera-t-il / combien aurai-je
-  if (/(combien (aurai|j'aurai|me restera|il me restera|vais-je avoir|je vais avoir)|solde (prevu|previsionnel|dans|a la fin|fin)|fin du mois|fin de mois)/.test(q) || (date && /combien/.test(q))) {
+  if (/(combien (aurai|j'aurai|me restera|il me restera|vais-je avoir|je vais avoir)|(?:il |qu'est ce qu'il )?me restera|solde (prevu|previsionnel|dans|a la fin|fin)|fin du mois|fin de mois|a la fin du mois|d'ici la fin)/.test(q) || (date && /combien|restera|prevision/.test(q))) {
     const d = date?.date ?? endOfMonth(L.ref);
     const days = Math.max(1, diffDays(d, L.ref) + 1);
     const sc = (['optimiste', 'realiste', 'pessimiste'] as const).map((s) => project(L, { days, scenario: s }));
@@ -187,7 +190,7 @@ export function ask(L: Ledger, question: string): Answer {
   }
 
   // 7. Disponible / reste à vivre
-  if (/(reste a vivre|disponible|combien (je )?(peux|puis)[- ]?(je )?depenser|marge)/.test(q)) {
+  if (/(reste a vivre|disponible|marge|depenser|il me reste|qu'est ce qu'il me reste|combien il me reste|j'ai le droit|les moyens)/.test(q)) {
     const a = L.available();
     const r = L.resteAVivre();
     return {
@@ -200,8 +203,34 @@ export function ask(L: Ledger, question: string): Answer {
     };
   }
 
+  // 7b. Dettes, sans demander la stratégie — une personne nommée a sa propre réponse
+  const named = answerApp(L, question, 'entity');
+  if (named) return named;
+
+  if (/(dettes?|je dois|combien je dois|ce que je dois|mes prets)/.test(q)) {
+    const due = L.totalDebts();
+    const claims = L.totalClaims();
+    return {
+      text: [
+        due ? `Tu dois encore **${M(due)}**.` : `Tu ne dois plus rien : **${M(due)}**.`,
+        claims ? `On te doit ${M(claims)}.` : `Personne ne te doit d'argent : **${M(claims)}**.`,
+      ],
+      level: due ? 'info' : 'ok',
+      actions: [{ label: 'Gérer les dettes', to: '/dettes' }],
+    };
+  }
+
+  // 7c. Épargne
+  if (/(epargne|economies|livret|mis de cote|mis de côte)/.test(q)) {
+    return {
+      text: [`Épargne : **${M(L.totalSavings())}**.`, `Liquidités en plus : ${M(L.liquidTotal())}.`],
+      level: 'info',
+      actions: [{ label: 'Voir l\'épargne', to: '/epargne' }],
+    };
+  }
+
   // 8. Situation globale
-  if (/(solde|combien j'ai|combien ai-je|patrimoine|situation|bilan)/.test(q)) {
+  if (/(solde|combien j'ai|j'ai combien|combien ai-je|ai je combien|patrimoine|situation|bilan|sur mon compte|mon argent|ou j'en suis|ou en suis)/.test(q)) {
     return {
       text: [
         `Liquidités : **${M(L.liquidTotal())}** · épargne : ${M(L.totalSavings())}.`,
@@ -211,15 +240,22 @@ export function ask(L: Ledger, question: string): Answer {
     };
   }
 
+  const about = answerApp(L, question, 'topic');
+  if (about) return about;
+
+  const heard = question.replace(/\s+/g, ' ').trim().slice(0, 120);
   return {
     text: [
-      'Je réponds à partir de tes données réelles. Exemples de questions :',
-      '• « Est-ce que je peux acheter un ordinateur à 1 200 € en janvier ? »',
-      '• « Combien dois-je économiser pour avoir 2 000 € en juin ? »',
-      '• « Quelles sont mes dépenses les plus importantes ce mois-ci ? »',
-      '• « Quelle est la meilleure stratégie pour rembourser mes dettes ? »',
-      '• « Si je consacre 150 € par mois à mon projet, quel sera son budget dans six mois ? »',
-      '• « Combien me restera-t-il à la fin du mois ? » · « Combien puis-je dépenser ? »',
-    ], level: 'info',
+      `Je n'ai pas compris « ${heard} ».`,
+      'Demande par exemple ton solde, ce qu\'il te reste, tes dettes, tes dépenses du mois, ou la fin du mois.',
+    ],
+    level: 'info',
   };
+}
+
+/** Une seule phrase à lire : la suivante peut alors être posée sans reparler de la précédente. */
+export function linesToSpeak(a: Answer): string[] {
+  const useful = a.text.filter((l) => !/^•/.test(l.trim()) && !l.startsWith('Pour préciser') && !l.startsWith('Demande par exemple'));
+  const figures = useful.filter((l) => /\d|🟢|🟠|🔴/.test(l));
+  return (figures.length ? figures : useful).slice(0, 1);
 }

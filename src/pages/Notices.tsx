@@ -1,0 +1,72 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Bell } from 'lucide-react';
+import { db } from '../db/db';
+import { listNotices, markNotice, type Notice } from '../sync/board';
+import { loadFollows } from '../sync/tontine';
+
+/** Cloche du compte. Le texte vient du serveur et ne contient pas de montant. */
+export function NoticeBell({ up = false }: { up?: boolean }) {
+  const nav = useNavigate();
+  const sync = useLiveQuery(() => db.meta.get('sync'), []);
+  const connected = !!(sync as { access?: string } | undefined)?.access;
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<Notice[]>([]);
+  useEffect(() => {
+    if (!connected) { setRows([]); return; }
+    let stop = false;
+    const tick = () => listNotices().then((n) => { if (!stop) setRows(n); }).catch(() => {});
+    tick();
+    const t = window.setInterval(tick, 45000);
+    return () => { stop = true; window.clearInterval(t); };
+  }, [connected]);
+  if (!connected) return null;
+  const unread = rows.filter((r) => !r.readAt).length;
+  async function openOne(n: Notice) {
+    await markNotice(n.id).catch(() => {});
+    setRows((list) => list.map((r) => r.id === n.id ? { ...r, readAt: r.readAt ?? new Date().toISOString() } : r));
+    setOpen(false);
+    const follows = await loadFollows(n.path === '/dettes' ? 'debt-follows' : 'tontine-follows').catch(() => []);
+    const hit = follows.find((f) => f.id === n.boardId);
+    if (hit) nav(`/suivi/${hit.id}/${hit.key}`);
+    else nav(n.path === '/dettes' ? `/dettes?d=${n.boardId}` : `/cotisations?t=${n.boardId}`);
+  }
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Notifications">
+        <Bell size={18} />
+        <span className="hidden lg:inline">Notifications</span>
+        {unread > 0 && <span className="rounded-full bg-rose-600 px-1.5 text-[10px] font-semibold text-white">{unread}</span>}
+      </button>
+      {open && up && (
+        <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">
+          {!rows.length && <li className="px-2 py-2 text-xs text-slate-500">Aucune notification.</li>}
+          {rows.map((n) => (
+            <li key={n.id}>
+              <button type="button" onClick={() => openOne(n)} className={`w-full rounded-lg px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 ${n.readAt ? 'text-slate-500' : 'text-slate-800 dark:text-slate-100'}`}>
+                <div className="font-medium">{n.title}</div>
+                <div>{n.body}</div>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && !up && (
+        <div className={`absolute z-50 w-72 rounded-xl bg-white p-2 shadow-lg ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700 ${up ? 'bottom-full left-0 mb-2' : 'right-0 top-full mt-2'}`}>
+          {!rows.length && <p className="px-2 py-3 text-sm text-slate-500">Aucune notification.</p>}
+          <ul className="max-h-72 space-y-1 overflow-y-auto">
+            {rows.map((n) => (
+              <li key={n.id}>
+                <button type="button" onClick={() => openOne(n)} className={`w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800 ${n.readAt ? 'text-slate-500' : 'text-slate-800 dark:text-slate-100'}`}>
+                  <div className="font-medium">{n.title}</div>
+                  <div className="text-xs">{n.body}</div>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

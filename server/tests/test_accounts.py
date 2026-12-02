@@ -16,6 +16,14 @@ def auth(r):
     return c
 
 
+def portal(email):
+    c = APIClient()
+    r = c.post("/api/pilotage/login/", {"username": email, "password": PWD}, format="json")
+    assert r.status_code == 200, r.data
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    return c
+
+
 @pytest.fixture
 def invite_mode(settings):
     settings.FINPILOT_REGISTRATION = "invite"
@@ -30,14 +38,16 @@ class TestRegistration:
         assert APIClient().get("/api/health/").data["registration"] == "invite"
 
     def test_invite_required_and_consumed(self, invite_mode):
-        admin = auth(reg("admin@x.fr"))
+        reg("admin@x.fr")
+        admin = portal("admin@x.fr")
         assert reg("ami@x.fr").status_code == 400
         code = admin.post("/api/admin/invites/", {"max_uses": 1, "note": "Koffi"}, format="json").data["code"]
         assert reg("ami@x.fr", code.lower()).status_code == 201
         assert reg("autre@x.fr", code).status_code == 400  # usage unique
 
     def test_revoked_invite(self, invite_mode):
-        admin = auth(reg("admin@x.fr"))
+        reg("admin@x.fr")
+        admin = portal("admin@x.fr")
         inv = admin.post("/api/admin/invites/", {"max_uses": 5}, format="json").data
         admin.delete(f"/api/admin/invites/{inv['id']}/")
         assert reg("ami@x.fr", inv["code"]).status_code == 400
@@ -56,12 +66,16 @@ class TestRegistration:
 @pytest.mark.django_db
 class TestAdmin:
     def test_non_admin_forbidden(self):
-        reg("admin@x.fr")
+        founder = auth(reg("admin@x.fr"))
+        assert founder.get("/api/admin/users/").status_code == 403
+        assert founder.get("/api/pilotage/dashboard/").status_code == 403
         user = auth(reg("ami@x.fr"))
         assert user.get("/api/admin/users/").status_code == 403
+        assert APIClient().post("/api/pilotage/login/", {"username": "ami@x.fr", "password": PWD}, format="json").status_code == 401
 
     def test_list_disable_and_cannot_read_data(self):
-        admin = auth(reg("admin@x.fr"))
+        reg("admin@x.fr")
+        admin = portal("admin@x.fr")
         r = reg("ami@x.fr")
         ami = auth(r)
         ami.post("/api/sync/push/", {"records": [{"table": "txs", "key": "1", "updated_at": 1, "payload": "chiffré"}]}, format="json")
@@ -74,7 +88,8 @@ class TestAdmin:
         assert APIClient().post("/api/auth/token/", {"username": "ami@x.fr", "password": PWD}, format="json").status_code == 401
 
     def test_cannot_delete_self(self):
-        admin = auth(reg("admin@x.fr"))
+        reg("admin@x.fr")
+        admin = portal("admin@x.fr")
         me = admin.get("/api/admin/users/").data["users"][0]
         assert admin.delete(f"/api/admin/users/{me['id']}/").status_code == 400
 
@@ -82,7 +97,8 @@ class TestAdmin:
 @pytest.mark.django_db
 class TestPasswordReset:
     def test_admin_code_flow(self):
-        admin = auth(reg("admin@x.fr"))
+        reg("admin@x.fr")
+        admin = portal("admin@x.fr")
         reg("ami@x.fr")
         uid = next(u["id"] for u in admin.get("/api/admin/users/").data["users"] if u["email"] == "ami@x.fr")
         code = admin.post(f"/api/admin/users/{uid}/reset-code/").data["code"]
@@ -98,10 +114,12 @@ class TestPasswordReset:
         settings.EMAIL_HOST = "smtp.example"
         settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
         reg("a@x.fr")
+        before = len(mail.outbox)
         r = APIClient().post("/api/auth/password-reset/", {"email": "a@x.fr"}, format="json")
-        assert r.data["email_enabled"] is True and len(mail.outbox) == 1
-        assert mail.outbox[0].to == ["a@x.fr"]
-        code = mail.outbox[0].body.split("est : ")[1][:8]
+        resets = [m for m in mail.outbox[before:] if "est : " in m.body]
+        assert r.data["email_enabled"] is True and len(resets) == 1
+        assert resets[0].to == ["a@x.fr"]
+        code = resets[0].body.split("est : ")[1][:8]
         assert APIClient().post("/api/auth/password-reset/confirm/", {"email": "a@x.fr", "code": code, "new_password": "Nouveau mot de passe 99"}, format="json").status_code == 200
 
     def test_unknown_email_same_answer(self, settings):
@@ -116,12 +134,14 @@ class TestPasswordReset:
         reg("deux@x.fr")
         APIClient().post("/api/auth/password-reset/", {"email": "deux@x.fr"}, format="json")
         APIClient().post("/api/auth/password-reset/", {"email": "un@x.fr"}, format="json")
-        assert [m.to for m in mail.outbox] == [["deux@x.fr"], ["un@x.fr"]]
+        resets = [m for m in mail.outbox if "est : " in m.body]
+        assert [m.to for m in resets] == [["deux@x.fr"], ["un@x.fr"]]
 
     def test_mailbox_turns_mail_on_for_the_app(self, settings):
         settings.EMAIL_HOST = ""
         settings.BREVO_API_KEY = ""
-        admin = auth(reg("admin@x.fr"))
+        reg("admin@x.fr")
+        admin = portal("admin@x.fr")
         assert admin.get("/api/admin/mail/").data["enabled"] is False
         r = admin.put("/api/admin/mail/", {"from_email": "bonjour@example.com", "api_key": "re_secret"}, format="json")
         assert r.status_code == 200 and r.data["enabled"] is True and r.data["key_set"] is True and "secret" not in str(r.data)

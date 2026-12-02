@@ -40,7 +40,7 @@ export function VoiceSettings() {
     finally { off(); setDl(null); }
   }
   const engines: { v: Engine; icon: JSX.Element; t: string; d: string; ok: boolean }[] = [
-    { v: 'auto', icon: <Mic size={18} />, t: 'Automatique', d: 'Toujours la reconnaissance privée sur l\'appareil. L\'audio ne part pas sur Internet.', ok: localSttSupported() },
+    { v: 'auto', icon: <Mic size={18} />, t: 'Automatique', d: 'Reconnaissance du navigateur, immédiate, tant qu\'il y a Internet. Sinon, le modèle sur l\'appareil.', ok: browserSttSupported() || localSttSupported() },
     { v: 'browser', icon: <Globe size={18} />, t: 'Navigateur', d: 'Rapide et sans téléchargement. Avec Chrome, l\'audio est en général transcrit par les serveurs de Google ; nécessite souvent Internet.', ok: browserSttSupported() },
     { v: 'local', icon: <ShieldCheck size={18} />, t: 'Privée, sur l\'appareil', d: 'Modèle Whisper exécuté dans l\'application : l\'audio ne quitte jamais l\'appareil, fonctionne hors connexion après le premier téléchargement.', ok: localSttSupported() },
   ];
@@ -57,7 +57,7 @@ export function VoiceSettings() {
           ))}
         </div>
       </Card>
-      <Card title={<span className="flex items-center gap-2"><Cpu size={16} />Reconnaissance privée</span>} subtitle="Utilisée par défaut. L'audio reste sur l'appareil.">
+      <Card title={<span className="flex items-center gap-2"><Cpu size={16} />Reconnaissance privée</span>} subtitle="À choisir dans « Privée, sur l'appareil ». L'audio reste ici, le premier passage télécharge le modèle.">
         <div className="space-y-3 text-sm">
           <Field label="Modèle"><Select value={p.model} onChange={(e) => set({ model: e.target.value as VoicePrefs['model'] })} options={MODELS.map((m) => ({ value: m.value, label: `${m.label} · ${m.hint}` }))} /></Field>
           <div className="flex items-center justify-between"><span>Sur cet appareil</span>{cached ? <Badge tone="green">Téléchargé</Badge> : <Badge>Pas encore téléchargé</Badge>}</div>
@@ -72,7 +72,7 @@ export function VoiceSettings() {
           <Toggle checked={p.speak} onChange={(v) => set({ speak: v })} label="Lire les réponses et les confirmations" />
           {ttsSupported() ? (
             <>
-              <Field label="Voix"><Select value={p.voiceURI ?? ''} onChange={(e) => set({ voiceURI: e.target.value || undefined })} options={[{ value: '', label: 'Voix française de l\'appareil' }, ...voices.map((v) => ({ value: v.voiceURI, label: v.name }))]} /></Field>
+              <Field label="Voix"><Select value={p.voiceURI ?? ''} onChange={(e) => set({ voiceURI: e.target.value || undefined })} options={[{ value: '', label: 'Voix française (sur l\'appareil si possible)' }, ...voices.map((v) => ({ value: v.voiceURI, label: v.localService ? v.name : `${v.name} (en ligne)` }))]} /></Field>
               <Field label={`Vitesse : ${p.rate.toFixed(2).replace('.', ',')}`}><input type="range" min={0.7} max={1.5} step={0.05} value={p.rate} onChange={(e) => set({ rate: Number(e.target.value) })} className="w-full accent-emerald-500" /></Field>
               <Button size="sm" onClick={() => speak('Ton disponible réel est de 412 euros. Prochain revenu le 28.', p)}>Tester la voix</Button>
             </>

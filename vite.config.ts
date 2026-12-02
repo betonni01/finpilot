@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 /** Copie le moteur ONNX (WebAssembly) dans public/ort pour la reconnaissance vocale privée, sans CDN externe. */
 function copyOrt() {
@@ -36,7 +37,7 @@ export default defineConfig(({ mode }) => {
         : [
             copyOrt(),
             VitePWA({
-              registerType: 'autoUpdate',
+              registerType: 'prompt',
               includeAssets: ['icon.svg'],
               manifest: {
                 name: 'FINPILOT, pilotage financier personnel',
@@ -54,11 +55,15 @@ export default defineConfig(({ mode }) => {
                   { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
                 ],
               },
-              workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['ort/**', 'models/**'], maximumFileSizeToCacheInBytes: 6_000_000, importScripts: ['push-sw.js'], navigateFallbackDenylist: [/^\/api\//], runtimeCaching: [{ urlPattern: ({ url }: { url: URL }) => /\/ort\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'finpilot-ort', expiration: { maxEntries: 8 } } }] },
+              workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['ort/**', 'models/**'], maximumFileSizeToCacheInBytes: 6_000_000, importScripts: ['push-sw.js', 'privacy-nav.js'], navigateFallbackDenylist: [/^\/api\//, /\/confidentialite\.html$/, /admin/], runtimeCaching: [{ urlPattern: ({ url }: { url: URL }) => /\/ort\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'finpilot-ort', expiration: { maxEntries: 8 } } }] },
             }),
           ]),
     ],
-    build: { outDir: single ? 'dist-single' : 'dist', chunkSizeWarningLimit: 3000 },
+    build: {
+      outDir: single ? 'dist-single' : 'dist',
+      chunkSizeWarningLimit: 3000,
+      rollupOptions: single ? undefined : { input: { main: resolve('index.html'), admin: resolve('admin.html') } },
+    },
     server: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },
     preview: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },
     test: { environment: 'node' },

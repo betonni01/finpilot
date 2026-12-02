@@ -151,3 +151,7 @@ class Mailbox(models.Model):
     brevo_key = models.TextField(blank=True)
     smtp_user = models.CharField(max_length=200, blank=True)
     smtp_password = models.TextField(blank=True)
+
+
+# Modèles commerciaux et d'administration. Le coffre chiffré n'est pas lu ici.
+from .platform_models import *  # noqa: E402,F401,F403

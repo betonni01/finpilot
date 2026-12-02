@@ -4,7 +4,7 @@ import { occurrenceDates, pendingOccurrences } from './recurrence';
 import { capacity, endOfMonthScenarios, minWith, optimizeDecisions, project, simulatePurchase, annuity } from './projection';
 import { computeAlerts } from './insights';
 import { payoffPlan } from './debts';
-import { ask, parseDate, parseMoney } from './assistant';
+import { ask, linesToSpeak, parseDate, parseMoney } from './assistant';
 import { convert, parseAmount, toMinor } from './money';
 import { addMonths } from './date';
 import type { Snapshot, Rule, Tx } from './types';
@@ -243,6 +243,33 @@ describe('assistant', () => {
     expect(a.level).toBeDefined();
     const b = ask(L, 'Combien dois-je économiser chaque mois pour avoir 2 000 € en juin ?');
     expect(b.text[0]).toContain('par mois');
+  });
+  it('comprend une question dite à voix haute et donne un chiffre', () => {
+    const L = new Ledger(snap(), REF);
+    for (const q of ["C'est quoi mon solde", 'Il me reste combien', 'Je dois combien', "J'ai combien sur mon compte"]) {
+      const a = ask(L, q);
+      expect(a.text.join(' ')).toMatch(/\d/);
+      expect(a.text[0]).not.toMatch(/Exemples de questions/);
+      expect(linesToSpeak(a).join(' ')).toMatch(/\d/);
+      expect(linesToSpeak(a)).toHaveLength(1);
+    }
+    const unknown = ask(L, 'bonjour comment vas-tu');
+    expect(unknown.text[0]).toMatch(/pas compris/i);
+    expect(unknown.text.join(' ')).not.toMatch(/dépenser/);
+  });
+  it('répond sur les écrans et les éléments de l\'application', () => {
+    const L = new Ledger(snap({
+      budgets: [{ id: 'b1', categoryId: 'loyer', amount: 40000, period: 'monthly', rollover: false, active: true, createdAt: now }],
+      debts: [{ id: 'd1', direction: 'dette', person: 'Koffi', initialAmount: 8000, currency: 'EUR', createdAt: '2026-01-01', priority: 2, archived: false }],
+    }), REF);
+    expect(ask(L, 'Quel est le solde du Livret').text.join(' ')).toMatch(/Livret/);
+    expect(ask(L, 'Combien je dois à Koffi').text.join(' ')).toMatch(/Koffi/);
+    expect(ask(L, 'Où en est le projet MMIP').text.join(' ')).toMatch(/MMIP/);
+    expect(ask(L, 'Où en sont mes budgets').text.join(' ')).toMatch(/Loyer/);
+    expect(ask(L, "C'est quoi le coffre").text.join(' ')).toMatch(/phrase secrète/);
+    expect(ask(L, "C'est quoi FINPILOT").text.join(' ')).toMatch(/coffre|comptes/);
+    expect(ask(L, "C'est quoi mon solde").text.join(' ')).toMatch(/Liquidités/);
+    expect(ask(new Ledger(snap({ accounts: [] }), REF), "C'est quoi le coffre").text[0]).toMatch(/phrase secrète/);
   });
 });
 

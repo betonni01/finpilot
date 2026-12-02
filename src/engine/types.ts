@@ -47,6 +47,7 @@ export interface Debt {
   id: ID; direction: 'dette' | 'creance'; person: string; label?: string;
   initialAmount: number; currency: string; createdAt: DStr; dueDate?: DStr | null;
   rate?: number; priority: 1 | 2 | 3; notes?: string; archived: boolean; docIds?: ID[];
+  shareId?: string; shareKey?: string;
 }
 
 export interface Goal {
@@ -62,6 +63,10 @@ export interface Cotisation {
   organizer?: string; amount: number; currency: string; freq: Freq; startDate: DStr; endDate?: DStr | null;
   participants: Participant[]; myParticipantId?: ID | null; accountId?: ID | null;
   collective: boolean; target?: number; notes?: string; archived: boolean; createdAt: string;
+  /** false : le paiement Mobile Money doit couvrir toute la part */
+  allowPartial?: boolean;
+  /** suivi en lecture seule pour les autres comptes ; la clé ne quitte pas le coffre */
+  shareId?: string; shareKey?: string;
 }
 export interface CotisPayment { id: ID; cotisationId: ID; participantId: ID; period: DStr; amount: number; date: DStr; txId?: ID; note?: string }
 export interface CotisExpense { id: ID; cotisationId: ID; label: string; amount: number; date: DStr; note?: string }

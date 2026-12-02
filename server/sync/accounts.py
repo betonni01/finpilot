@@ -10,7 +10,9 @@ from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import AllowAny
+
+from .permissions import IsAdminPortal
 from rest_framework.response import Response
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -72,6 +74,11 @@ def register_user(email, password, invite_code=""):
         if invite:
             invite.uses += 1
             invite.save(update_fields=["uses"])
+    try:
+        from .platform_ops import bootstrap_user
+        bootstrap_user(user)
+    except Exception:
+        pass
     return user
 
 
@@ -79,8 +86,14 @@ def register_user(email, password, invite_code=""):
 def me(request):
     v, _ = Vault.objects.get_or_create(user=request.user)
     u = request.user
-    return Response({"email": u.email, "is_staff": u.is_staff, "date_joined": u.date_joined, "usage_bytes": v.usage_bytes, "quota_bytes": quota_bytes(),
-                     "records": SyncRecord.objects.filter(user=u).count(), "has_key": bool(v.wrapped_key)})
+    payload = {"email": u.email, "is_staff": u.is_staff, "date_joined": u.date_joined, "usage_bytes": v.usage_bytes, "quota_bytes": quota_bytes(),
+               "records": SyncRecord.objects.filter(user=u).count(), "has_key": bool(v.wrapped_key)}
+    try:
+        from .platform_ops import account_public
+        payload["account"] = account_public(u)
+    except Exception:
+        payload["account"] = None
+    return Response(payload)
 
 
 # ------------------------------------------------------------------ mot de passe oublié
@@ -96,7 +109,16 @@ def _create_reset(user, hours=1):
 @throttle_classes([AuthThrottle])
 def password_reset_request(request):
     email = str(request.data.get("email", "")).strip().lower()
+    channel = "sms" if str(request.data.get("channel", "email")) == "sms" else "email"
     user = User.objects.filter(username=email, is_active=True).first()
+    if channel == "sms":
+        if user:
+            from .platform_ops import notify, profile_of
+            prof = profile_of(user)
+            if prof.phone_verified_at:
+                code = _create_reset(user)
+                notify(user, "security", {"message": f"Code de réinitialisation FINPILOT : {code}. Il expire dans une heure."}, ("sms",), force=True)
+        return Response({"email_enabled": True, "channel": "sms"})
     if not mail_enabled():
         return Response({"email_enabled": False})
     if user:
@@ -147,7 +169,7 @@ def _user_row(u, stats):
 
 
 @api_view(["GET"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_users(request):
     counts = {r["user"]: r["n"] for r in SyncRecord.objects.values("user").annotate(n=Count("id"))}
     usage = {v.user_id: v.usage_bytes for v in Vault.objects.all()}
@@ -157,7 +179,7 @@ def admin_users(request):
 
 
 @api_view(["PATCH", "DELETE"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_user(request, pk):
     u = User.objects.filter(pk=pk).first()
     if not u:
@@ -178,7 +200,7 @@ def admin_user(request, pk):
 
 
 @api_view(["POST"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_reset_code(request, pk):
     """Code de réinitialisation à transmettre soi-même (valable 24 h), quand aucun e-mail n'est configuré."""
     u = User.objects.filter(pk=pk, is_active=True).first()
@@ -196,7 +218,7 @@ def admin_reset_code(request, pk):
 
 
 @api_view(["GET", "PUT"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_mail(request):
     """Expéditeur unique de l'application. Les codes partent ensuite vers l'adresse de chaque compte."""
     box, _ = Mailbox.objects.get_or_create(pk=1)
@@ -226,7 +248,7 @@ def _mail_state(box):
 
 
 @api_view(["POST"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_mail_test(request):
     if not mail_enabled():
         return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé Resend."}, status=400)
@@ -238,7 +260,7 @@ def admin_mail_test(request):
 
 
 @api_view(["GET", "POST"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_invites(request):
     if request.method == "POST":
         try:
@@ -253,7 +275,7 @@ def admin_invites(request):
 
 
 @api_view(["DELETE"])
-@permission_classes([IsAdminUser])
+@permission_classes([IsAdminPortal])
 def admin_invite(request, pk):
     Invite.objects.filter(pk=pk).update(revoked=True)
     return Response({"ok": True})

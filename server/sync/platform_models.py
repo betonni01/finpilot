@@ -1,0 +1,358 @@
+"""Abonnements, paiements, pays, rôles et journal du back-office.
+
+Les fonds de tontine (fund=group) sont distincts du chiffre d'affaires FINPILOT (fund=platform).
+Aucun mot de passe, code PIN ou contenu du coffre n'est stocké dans ces tables.
+"""
+from django.conf import settings
+from django.db import models
+
+
+class Country(models.Model):
+    code = models.CharField(max_length=2, primary_key=True)
+    name = models.CharField(max_length=80)
+    currency = models.CharField(max_length=8)
+    dial = models.CharField(max_length=8)
+    languages = models.JSONField(default=list)
+    date_format = models.CharField(max_length=20, default="DD/MM/YYYY")
+    number_format = models.CharField(max_length=20, default="fr")
+    active = models.BooleanField(default=True)
+    billing_note = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+
+class PaymentProvider(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=80)
+    mode = models.CharField(max_length=8, default="test")  # test | live
+    active = models.BooleanField(default=False)
+    countries = models.JSONField(default=list)
+    secret_enc = models.TextField(blank=True)
+    secret_hint = models.CharField(max_length=12, blank=True)
+    webhook_enc = models.TextField(blank=True)
+    webhook_hint = models.CharField(max_length=12, blank=True)
+    fee_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    fee_fixed = models.PositiveIntegerField(default=0)
+    avg_confirm_seconds = models.PositiveIntegerField(default=60)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class PayMethod(models.Model):
+    country = models.ForeignKey(Country, on_delete=models.CASCADE, related_name="methods")
+    provider = models.ForeignKey(PaymentProvider, on_delete=models.CASCADE, related_name="methods")
+    code = models.CharField(max_length=32)
+    label = models.CharField(max_length=80)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["country", "code"], name="uniq_method_country")]
+
+
+class Plan(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=400, blank=True)
+    active = models.BooleanField(default=True)
+    trial_days = models.PositiveSmallIntegerField(default=0)
+    grace_days = models.PositiveSmallIntegerField(default=3)
+    features = models.JSONField(default=list)
+    limits = models.JSONField(default=dict)
+    sort = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort", "code"]
+
+
+class PlanPrice(models.Model):
+    plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name="prices")
+    country = models.CharField(max_length=2, blank=True, default="")
+    cycle = models.CharField(max_length=8)  # monthly | yearly
+    amount = models.PositiveIntegerField(default=0)
+    currency = models.CharField(max_length=8)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["plan", "country", "cycle", "currency"], name="uniq_plan_price")]
+
+
+class PromoCode(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    percent = models.PositiveSmallIntegerField(default=0)
+    amount_off = models.PositiveIntegerField(default=0)
+    currency = models.CharField(max_length=8, blank=True)
+    plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.SET_NULL)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    max_uses = models.PositiveIntegerField(default=0)
+    uses = models.PositiveIntegerField(default=0)
+    active = models.BooleanField(default=True)
+
+
+class FeatureFlag(models.Model):
+    code = models.CharField(max_length=40, primary_key=True)
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=240, blank=True)
+    enabled = models.BooleanField(default=True)
+    rollout = models.CharField(max_length=12, default="on")  # off | test | country | on
+    countries = models.JSONField(default=list)
+    unavailable_message = models.CharField(max_length=200, blank=True)
+
+
+class Profile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    phone = models.CharField(max_length=24, blank=True)
+    phone_verified_at = models.DateTimeField(null=True, blank=True)
+    email_verified_at = models.DateTimeField(null=True, blank=True)
+    country = models.ForeignKey(Country, null=True, blank=True, on_delete=models.SET_NULL)
+    status = models.CharField(max_length=24, default="active")
+    blocked_reason = models.CharField(max_length=300, blank=True)
+    notify_email = models.BooleanField(default=True)
+    notify_sms = models.BooleanField(default=False)
+    notify_app = models.BooleanField(default=True)
+    last_ip = models.CharField(max_length=64, blank=True)
+    last_ua = models.CharField(max_length=200, blank=True)
+    pin_reset_until = models.DateTimeField(null=True, blank=True)
+    trialed = models.BooleanField(default=False)
+
+
+class Subscription(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="subscriptions")
+    payer_email = models.CharField(max_length=200, blank=True)
+    plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
+    cycle = models.CharField(max_length=8, default="monthly")
+    status = models.CharField(max_length=16, default="active")
+    country = models.CharField(max_length=2, blank=True)
+    currency = models.CharField(max_length=8, default="XOF")
+    price_amount = models.PositiveIntegerField(default=0)
+    source = models.CharField(max_length=12, default="free")  # free | paid | grant | trial
+    started_at = models.DateTimeField(null=True, blank=True)
+    current_period_end = models.DateTimeField(null=True, blank=True)
+    grace_until = models.DateTimeField(null=True, blank=True)
+    cancel_at_period_end = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "current_period_end"])]
+
+
+class SubscriptionEvent(models.Model):
+    subscription = models.ForeignKey(Subscription, on_delete=models.CASCADE, related_name="events")
+    kind = models.CharField(max_length=32)
+    old = models.CharField(max_length=80, blank=True)
+    new = models.CharField(max_length=80, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    reason = models.CharField(max_length=300, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+
+class MoneyTx(models.Model):
+    reference = models.CharField(max_length=24, unique=True)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="money_txs")
+    payer_email = models.CharField(max_length=200, blank=True)
+    kind = models.CharField(max_length=16)  # subscription | tontine | contribution
+    fund = models.CharField(max_length=12)  # platform | group
+    status = models.CharField(max_length=16, default="pending")
+    amount = models.PositiveIntegerField()
+    fee = models.PositiveIntegerField(default=0)
+    currency = models.CharField(max_length=8)
+    country = models.CharField(max_length=2, blank=True)
+    provider = models.ForeignKey(PaymentProvider, null=True, blank=True, on_delete=models.SET_NULL)
+    method_code = models.CharField(max_length=32, blank=True)
+    provider_ref = models.CharField(max_length=80, blank=True)
+    phone = models.CharField(max_length=24, blank=True)
+    label = models.CharField(max_length=80, blank=True)
+    group_ref = models.CharField(max_length=64, blank=True)
+    subscription = models.ForeignKey(Subscription, null=True, blank=True, on_delete=models.SET_NULL)
+    plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.SET_NULL)
+    cycle = models.CharField(max_length=8, blank=True)
+    duplicate_of = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL)
+    idempotency_key = models.CharField(max_length=64, blank=True)
+    disputed = models.BooleanField(default=False)
+    dispute_note = models.CharField(max_length=300, blank=True)
+    declared = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "created_at"]),
+            models.Index(fields=["status", "created_at"]),
+            models.Index(fields=["fund", "status"]),
+        ]
+
+
+class Receipt(models.Model):
+    tx = models.OneToOneField(MoneyTx, on_delete=models.CASCADE, related_name="receipt")
+    number = models.CharField(max_length=24, unique=True)
+    issued_at = models.DateTimeField(auto_now_add=True)
+
+
+class OutboundMessage(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    channel = models.CharField(max_length=8)  # email | sms | app
+    kind = models.CharField(max_length=32)
+    destination = models.CharField(max_length=200, blank=True)
+    subject = models.CharField(max_length=160, blank=True)
+    body = models.TextField(blank=True)
+    status = models.CharField(max_length=12, default="queued")
+    attempts = models.PositiveSmallIntegerField(default=0)
+    error = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+
+class NotifTemplate(models.Model):
+    kind = models.CharField(max_length=32)
+    channel = models.CharField(max_length=8)
+    subject = models.CharField(max_length=160, blank=True)
+    body = models.TextField()
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["kind", "channel"], name="uniq_template")]
+
+
+class VerifyCode(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="verify_codes")
+    purpose = models.CharField(max_length=24)
+    code_hash = models.CharField(max_length=200)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class DeviceSession(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="device_sessions")
+    jti = models.CharField(max_length=64, unique=True)
+    device = models.CharField(max_length=160, blank=True)
+    ip = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField(auto_now=True)
+    revoked = models.BooleanField(default=False)
+
+
+class LoginAttempt(models.Model):
+    email = models.CharField(max_length=200, db_index=True)
+    ok = models.BooleanField(default=False)
+    ip = models.CharField(max_length=64, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+
+class AdminRole(models.Model):
+    code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=80)
+    permissions = models.JSONField(default=list)
+
+
+class AdminMembership(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="admin_membership")
+    role = models.ForeignKey(AdminRole, on_delete=models.PROTECT)
+    active = models.BooleanField(default=True)
+    totp_enc = models.TextField(blank=True)
+    totp_pending_enc = models.TextField(blank=True)
+    totp_enabled = models.BooleanField(default=False)
+
+
+class AuditLog(models.Model):
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="audit_actions")
+    action = models.CharField(max_length=64)
+    target_type = models.CharField(max_length=40, blank=True)
+    target_id = models.CharField(max_length=64, blank=True)
+    before = models.JSONField(null=True, blank=True)
+    after = models.JSONField(null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True)
+    ip = models.CharField(max_length=64, blank=True)
+    ua = models.CharField(max_length=200, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-at"]
+        indexes = [models.Index(fields=["target_type", "target_id"])]
+
+
+class Ticket(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="tickets")
+    requester_email = models.CharField(max_length=200, blank=True)
+    category = models.CharField(max_length=32, default="autre")
+    subject = models.CharField(max_length=160)
+    status = models.CharField(max_length=12, default="open")
+    priority = models.CharField(max_length=8, default="normal")
+    assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_tickets")
+    tx_reference = models.CharField(max_length=24, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class TicketMessage(models.Model):
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    internal = models.BooleanField(default=False)
+    body = models.TextField()
+    at = models.DateTimeField(auto_now_add=True)
+
+
+class AccountRequest(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="account_requests")
+    kind = models.CharField(max_length=16)  # deletion | closure
+    status = models.CharField(max_length=12, default="open")
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class UserNote(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="staff_notes")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    body = models.TextField()
+    at = models.DateTimeField(auto_now_add=True)
+
+
+class Incident(models.Model):
+    title = models.CharField(max_length=160)
+    service = models.CharField(max_length=24, default="api")
+    severity = models.CharField(max_length=8, default="warn")
+    status = models.CharField(max_length=12, default="open")
+    detail = models.TextField(blank=True)
+    opened_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+
+class ServiceCheck(models.Model):
+    service = models.CharField(max_length=24)
+    ok = models.BooleanField(default=True)
+    detail = models.CharField(max_length=300, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+
+class BackupRun(models.Model):
+    started_at = models.DateTimeField()
+    finished_at = models.DateTimeField(null=True, blank=True)
+    ok = models.BooleanField(default=False)
+    kind = models.CharField(max_length=24, default="database")
+    note = models.CharField(max_length=300, blank=True)
+    verified_restore = models.BooleanField(default=False)
+
+
+class PlatformConfig(models.Model):
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1)
+    name = models.CharField(max_length=80, default="FINPILOT")
+    legal_name = models.CharField(max_length=160, blank=True)
+    support_email = models.CharField(max_length=200, blank=True)
+    maintenance = models.BooleanField(default=False)
+    maintenance_message = models.CharField(max_length=300, blank=True)
+    retention_days = models.PositiveIntegerField(default=365)
+    anonymize_after_days = models.PositiveIntegerField(default=30)
+    max_login_attempts = models.PositiveSmallIntegerField(default=8)
+    lockout_minutes = models.PositiveSmallIntegerField(default=15)
+    require_admin_mfa = models.BooleanField(default=False)
+    version_label = models.CharField(max_length=40, default="1.1")
+    announcement = models.CharField(max_length=300, blank=True)
+    expiry_notice_days = models.PositiveSmallIntegerField(default=3)
+
+
+class LegalDoc(models.Model):
+    kind = models.CharField(max_length=16)  # terms | privacy
+    version = models.CharField(max_length=20)
+    body = models.TextField()
+    published_at = models.DateTimeField(auto_now_add=True)
+    active = models.BooleanField(default=True)

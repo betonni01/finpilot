@@ -29,6 +29,24 @@ PULL_LIMIT = 500
 class LoginView(TokenObtainPairView):
     throttle_classes = [AuthThrottle]
 
+    def post(self, request, *args, **kwargs):
+        from .platform_ops import gate_login, note_login_failure, note_login_success
+        username = str(request.data.get("username") or request.data.get("email") or "")
+        blocked = gate_login(username) if username else ""
+        if blocked:
+            return Response({"detail": blocked}, status=429)
+        from rest_framework.exceptions import APIException
+        try:
+            response = super().post(request, *args, **kwargs)
+        except APIException:
+            note_login_failure(request, username)
+            raise
+        if response.status_code >= 400:
+            note_login_failure(request, username)
+        elif response.status_code < 300:
+            note_login_success(request, username, (response.data or {}).get("refresh"))
+        return response
+
 
 def _vault(user):
     v, _ = Vault.objects.get_or_create(user=user)
@@ -39,7 +57,15 @@ def _vault(user):
 @permission_classes([AllowAny])
 def health(request):
     mode = registration_mode()
-    return Response({"status": "ok", "push": bool(settings.VAPID_PUBLIC_KEY), "registration": "open" if mode == "bootstrap" else mode, "first_user": mode == "bootstrap", "password_reset_email": mail_enabled()})
+    extra = {}
+    try:
+        from .platform_ops import config, ensure_catalog
+        ensure_catalog()
+        cfg = config()
+        extra = {"maintenance": cfg.maintenance, "maintenance_message": cfg.maintenance_message if cfg.maintenance else "", "version": cfg.version_label, "announcement": cfg.announcement}
+    except Exception:
+        extra = {"maintenance": False, "maintenance_message": "", "version": "", "announcement": ""}
+    return Response({"status": "ok", "push": bool(settings.VAPID_PUBLIC_KEY), "registration": "open" if mode == "bootstrap" else mode, "first_user": mode == "bootstrap", "password_reset_email": mail_enabled(), **extra})
 
 
 @api_view(["POST"])
@@ -162,6 +188,13 @@ def change_password(request):
         return Response({"detail": " ".join(e.messages)}, status=400)
     user.set_password(new)
     user.save()
+    from .accounts import revoke_sessions
+    revoke_sessions(user)
+    try:
+        from .platform_ops import notify
+        notify(user, "security", {"message": "Ton mot de passe vient d'être modifié. Les autres sessions ont été fermées."}, ("app", "email"))
+    except Exception:
+        pass
     return Response({"ok": True})
 
 

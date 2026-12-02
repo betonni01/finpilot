@@ -1,0 +1,942 @@
+"""Règles d'abonnement, de paiement, de notification et de droits d'administration."""
+import base64
+import hashlib
+import hmac
+import secrets
+import struct
+import time
+from datetime import datetime, timedelta
+
+from django.conf import settings
+from django.contrib.auth.hashers import check_password, make_password
+from django.db import transaction
+from django.db.models import Count, Sum
+from django.utils import timezone
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .mailer import deliver, mail_enabled
+from .models import Notice
+from .platform_models import (
+    AccountRequest, AdminMembership, AdminRole, AuditLog, BackupRun, Country, DeviceSession,
+    FeatureFlag, Incident, LegalDoc, LoginAttempt, MoneyTx, NotifTemplate, OutboundMessage,
+    PayMethod, PaymentProvider, Plan, PlanPrice, PlatformConfig, Profile, PromoCode, Receipt,
+    ServiceCheck, Subscription, SubscriptionEvent, Ticket, UserNote, VerifyCode,
+)
+from .secrets import hint, open_secret, seal
+
+FEATURES = [
+    ("dashboard", "Tableau de bord"),
+    ("transactions", "Opérations"),
+    ("budgets", "Budgets"),
+    ("savings", "Épargne"),
+    ("debts", "Dettes et créances"),
+    ("projects", "Projets"),
+    ("analyses", "Analyses"),
+    ("documents", "Documents"),
+    ("assistant", "Assistant"),
+    ("voice", "Assistant vocal"),
+    ("sync", "Synchronisation"),
+    ("cotisations", "Cotisations"),
+    ("sharing", "Suivi partagé"),
+    ("reminders", "Rappels"),
+    ("export", "Exports"),
+    ("mobile_money", "Paiement Mobile Money"),
+    ("support_priority", "Assistance prioritaire"),
+]
+CORE = [c for c, _ in FEATURES if c not in ("mobile_money", "export", "support_priority")]
+PERMS = [
+    "dashboard.view", "users.view", "users.suspend", "users.block", "users.delete", "users.note",
+    "subscriptions.view", "subscriptions.manage", "subscriptions.grant",
+    "payments.view", "payments.refund", "payments.export",
+    "providers.view", "providers.manage", "countries.view", "countries.manage",
+    "features.view", "features.manage", "notifications.view", "notifications.manage", "notifications.send",
+    "support.view", "support.manage", "roles.view", "roles.manage",
+    "audit.view", "audit.export", "incidents.view", "incidents.manage",
+    "settings.view", "settings.manage", "reports.view", "reports.export", "backups.view",
+]
+ROLES = {
+    "super": ("Super administrateur", PERMS),
+    "admin": ("Administrateur", [p for p in PERMS if p != "roles.manage"]),
+    "abonnements": ("Gestionnaire des abonnements", [
+        "dashboard.view", "users.view", "subscriptions.view", "subscriptions.manage", "subscriptions.grant",
+        "features.view", "reports.view",
+    ]),
+    "finance": ("Gestionnaire financier", [
+        "dashboard.view", "payments.view", "payments.refund", "payments.export", "providers.view",
+        "reports.view", "reports.export",
+    ]),
+    "support": ("Support client", [
+        "dashboard.view", "users.view", "users.note", "support.view", "support.manage", "subscriptions.view",
+    ]),
+    "technique": ("Administrateur technique", [
+        "dashboard.view", "incidents.view", "incidents.manage", "notifications.view", "providers.view",
+        "backups.view", "audit.view", "settings.view",
+    ]),
+}
+TEMPLATES = {
+    "signup": ("Bienvenue sur FINPILOT", "Bonjour,\nTon compte {email} est créé. Vérifie cette adresse depuis l'application pour sécuriser la récupération."),
+    "payment": ("Paiement FINPILOT", "Ton paiement {reference} de {amount} {currency} est {status}."),
+    "contribution": ("Cotisation FINPILOT", "Le paiement {reference} ({label}) est {status}."),
+    "renewal": ("Renouvellement d'abonnement", "Ton abonnement {plan} est renouvelé jusqu'au {until}."),
+    "expiry": ("Abonnement bientôt terminé", "Ton abonnement {plan} se termine le {until}. Tu peux le renouveler dans l'application."),
+    "security": ("Alerte de sécurité FINPILOT", "{message}"),
+    "account": ("FINPILOT", "{message}"),
+}
+
+
+def token_portal(request) -> str:
+    """Le jeton de l'application utilisateur n'a pas ce droit, même pour un compte administrateur."""
+    token = getattr(request, "auth", None)
+    getter = getattr(token, "get", None)
+    if not getter:
+        return ""
+    return str(getter("portal") or "")
+
+
+def client_ip(request) -> str:
+    raw = request.META.get("HTTP_X_FORWARDED_FOR", "") if request else ""
+    return ((raw.split(",")[0] if raw else "") or (request.META.get("REMOTE_ADDR") if request else "") or "")[:64]
+
+
+def client_ua(request) -> str:
+    return (request.META.get("HTTP_USER_AGENT", "") if request else "")[:200]
+
+
+def mask_phone(phone: str) -> str:
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if len(digits) < 4:
+        return ""
+    return "••••" + digits[-4:]
+
+
+def mask_email(email: str) -> str:
+    if "@" not in (email or ""):
+        return ""
+    name, host = email.split("@", 1)
+    return (name[:1] + "•••@" + host) if name else email
+
+
+def config() -> PlatformConfig:
+    row, _ = PlatformConfig.objects.get_or_create(pk=1)
+    return row
+
+
+def ensure_catalog():
+    if Country.objects.filter(pk="CI").exists() and Plan.objects.filter(code="decouverte").exists() and AdminRole.objects.filter(code="super").exists():
+        return
+    with transaction.atomic():
+        _seed()
+
+
+def _seed():
+    countries = [
+        ("CI", "Côte d'Ivoire", "XOF", "+225"), ("SN", "Sénégal", "XOF", "+221"), ("BJ", "Bénin", "XOF", "+229"),
+        ("TG", "Togo", "XOF", "+228"), ("ML", "Mali", "XOF", "+223"), ("BF", "Burkina Faso", "XOF", "+226"),
+        ("NE", "Niger", "XOF", "+227"), ("CM", "Cameroun", "XAF", "+237"), ("GA", "Gabon", "XAF", "+241"),
+        ("GH", "Ghana", "GHS", "+233"), ("NG", "Nigeria", "NGN", "+234"), ("FR", "France", "EUR", "+33"),
+    ]
+    for code, name, cur, dial in countries:
+        Country.objects.update_or_create(code=code, defaults={"name": name, "currency": cur, "dial": dial, "languages": ["fr"], "active": True})
+    providers = [
+        ("sandbox", "Mode test FINPILOT", True, "0", 0),
+        ("mtn", "MTN Mobile Money", False, "1.00", 0),
+        ("orange", "Orange Money", False, "1.00", 0),
+        ("wave", "Wave", False, "1.00", 0),
+        ("moov", "Moov Money", False, "1.50", 0),
+        ("airtel", "Airtel Money", False, "1.50", 0),
+        ("mpesa", "M-Pesa", False, "1.00", 0),
+    ]
+    for code, name, active, pct, fixed in providers:
+        PaymentProvider.objects.update_or_create(code=code, defaults={
+            "name": name, "mode": "test", "active": active, "countries": [], "fee_percent": pct, "fee_fixed": fixed,
+        })
+    methods = {
+        "CI": [("mtn", "MTN MoMo", "mtn"), ("orange", "Orange Money", "orange"), ("wave", "Wave", "wave"), ("moov", "Moov Money", "moov")],
+        "SN": [("orange", "Orange Money", "orange"), ("wave", "Wave", "wave")],
+        "BJ": [("mtn", "MTN MoMo", "mtn"), ("moov", "Moov Money", "moov")],
+        "TG": [("moov", "Moov Money", "moov")],
+        "ML": [("orange", "Orange Money", "orange"), ("moov", "Moov Money", "moov")],
+        "BF": [("orange", "Orange Money", "orange"), ("moov", "Moov Money", "moov")],
+        "NE": [("airtel", "Airtel Money", "airtel"), ("moov", "Moov Money", "moov")],
+        "CM": [("mtn", "MTN MoMo", "mtn"), ("orange", "Orange Money", "orange")],
+        "GA": [("airtel", "Airtel Money", "airtel")],
+        "GH": [("mtn", "MTN MoMo", "mtn"), ("airtel", "AirtelTigo Money", "airtel")],
+        "NG": [("mtn", "MTN MoMo", "mtn"), ("airtel", "Airtel Money", "airtel")],
+        "FR": [],
+    }
+    for country, rows in methods.items():
+        rows = list(rows) + [("sandbox", "Paiement test", "sandbox")]
+        c = Country.objects.get(pk=country)
+        for code, label, provider in rows:
+            PayMethod.objects.update_or_create(country=c, code=code, defaults={"label": label, "provider": PaymentProvider.objects.get(code=provider), "active": True})
+    plans = [
+        ("decouverte", "Découverte", "Pilotage déjà inclus, sans encaissement Mobile Money.", 0, 3, 0, CORE, {"cotisations": 2}),
+        ("essentiel", "Essentiel", "Mobile Money pour les cotisations, formule mensuelle ou annuelle.", 7, 5, 1, CORE + ["mobile_money", "sharing"], {"cotisations": 10}),
+        ("famille", "Famille", "Plus de tontines, reçus et rappels.", 0, 7, 2, CORE + ["mobile_money", "sharing", "export", "reminders"], {"cotisations": 100}),
+        ("pro", "Pro", "Limites hautes, exports et assistance prioritaire.", 0, 10, 3, [c for c, _ in FEATURES], {"cotisations": 1000}),
+    ]
+    for code, name, desc, trial, grace, sort, feats, limits in plans:
+        plan, _ = Plan.objects.update_or_create(code=code, defaults={
+            "name": name, "description": desc, "trial_days": trial, "grace_days": grace, "sort": sort,
+            "features": feats, "limits": limits, "active": True,
+        })
+        amounts = {"decouverte": (0, 0), "essentiel": (2000, 20000), "famille": (4000, 40000), "pro": (8000, 80000)}
+        month, year = amounts[code]
+        for cycle, amount in (("monthly", month), ("yearly", year)):
+            for cur in ("XOF", "XAF"):
+                PlanPrice.objects.update_or_create(plan=plan, country="", cycle=cycle, currency=cur, defaults={"amount": amount, "active": True})
+        eur = {"decouverte": (0, 0), "essentiel": (300, 3000), "famille": (600, 6000), "pro": (1200, 12000)}[code]
+        for cycle, amount in (("monthly", eur[0]), ("yearly", eur[1])):
+            PlanPrice.objects.update_or_create(plan=plan, country="FR", cycle=cycle, currency="EUR", defaults={"amount": amount, "active": True})
+    for code, name in FEATURES:
+        FeatureFlag.objects.update_or_create(code=code, defaults={"name": name, "enabled": True, "rollout": "on"})
+    for code, (name, perms) in ROLES.items():
+        AdminRole.objects.update_or_create(code=code, defaults={"name": name, "permissions": perms})
+    for kind, (subject, body) in TEMPLATES.items():
+        for channel in ("email", "sms", "app"):
+            NotifTemplate.objects.get_or_create(kind=kind, channel=channel, defaults={"subject": subject, "body": body, "active": channel != "sms" or kind in ("security", "expiry", "payment")})
+    config()
+    if not LegalDoc.objects.filter(kind="terms", active=True).exists():
+        LegalDoc.objects.create(kind="terms", version="1.0", body="L'usage de FINPILOT est personnel. Les fonds de tontine ne sont pas des revenus de la plateforme.", active=True)
+    if not LegalDoc.objects.filter(kind="privacy", active=True).exists():
+        LegalDoc.objects.create(kind="privacy", version="1.0", body="Les données financières du coffre restent chiffrées sur les appareils. L'administration ne les consulte pas.", active=True)
+
+
+def add_cycle(dt, cycle):
+    if cycle == "yearly":
+        try:
+            return dt.replace(year=dt.year + 1)
+        except ValueError:
+            return dt.replace(year=dt.year + 1, day=28)
+    month = dt.month + 1
+    year = dt.year + (1 if month > 12 else 0)
+    month = 1 if month > 12 else month
+    day = min(dt.day, [31, 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1])
+    return dt.replace(year=year, month=month, day=day)
+
+
+def profile_of(user) -> Profile:
+    row, _ = Profile.objects.get_or_create(user=user)
+    return row
+
+
+def bootstrap_user(user):
+    """Compte gratuit et avis d'inscription. N'échoue pas l'inscription si l'envoi est indisponible."""
+    try:
+        ensure_catalog()
+        profile_of(user)
+        if not user.last_login:
+            user.last_login = timezone.now()
+            user.save(update_fields=["last_login"])
+        plan = Plan.objects.filter(code="decouverte").first()
+        if plan and not Subscription.objects.filter(user=user).exists():
+            Subscription.objects.create(user=user, payer_email=user.email, plan=plan, cycle="monthly", status="active", source="free", price_amount=0, currency="XOF", started_at=timezone.now())
+        _notify(user, "signup", {"email": user.email, "amount": "", "currency": "", "reference": "", "status": "", "plan": "Découverte", "until": "", "label": "", "message": "Compte créé."}, channels=("app", "email"))
+    except Exception:
+        pass
+
+
+def dev_codes() -> bool:
+    return bool(settings.DEBUG or getattr(settings, "FINPILOT_DEV_CODES", False))
+
+
+def issue_code(user, purpose, digits=6, minutes=15) -> str:
+    code = "".join(secrets.choice("0123456789") for _ in range(digits))
+    VerifyCode.objects.filter(user=user, purpose=purpose, used=False).update(used=True)
+    VerifyCode.objects.create(user=user, purpose=purpose, code_hash=make_password(code), expires_at=timezone.now() + timedelta(minutes=minutes))
+    return code
+
+
+def take_code(user, purpose, code) -> bool:
+    row = VerifyCode.objects.filter(user=user, purpose=purpose, used=False, expires_at__gt=timezone.now()).order_by("-created_at").first()
+    if not row or row.attempts >= 5:
+        return False
+    if not check_password(str(code).strip(), row.code_hash):
+        row.attempts += 1
+        row.save(update_fields=["attempts"])
+        return False
+    row.used = True
+    row.save(update_fields=["used"])
+    return True
+
+
+def _render(kind, channel, ctx) -> tuple[str, str]:
+    tpl = NotifTemplate.objects.filter(kind=kind, channel=channel, active=True).first()
+    subject = tpl.subject if tpl else TEMPLATES.get(kind, ("FINPILOT", "{message}"))[0]
+    body = tpl.body if tpl else TEMPLATES.get(kind, ("FINPILOT", "{message}"))[1]
+    safe = {k: "" if v is None else str(v) for k, v in ctx.items()}
+
+    class D(dict):
+        def __missing__(self, key):
+            return ""
+
+    return subject.format_map(D(safe)), body.format_map(D(safe))
+
+
+def _notify(user, kind, ctx, channels=None, force=False):
+    prof = profile_of(user) if user else None
+    wanted = channels or ("app", "email")
+    if not force:
+        if prof and "email" in wanted and not prof.notify_email and kind not in ("security", "signup"):
+            wanted = tuple(c for c in wanted if c != "email")
+        if prof and "sms" in wanted and not (prof.notify_sms and prof.phone_verified_at):
+            wanted = tuple(c for c in wanted if c != "sms")
+        if prof and "app" in wanted and not prof.notify_app and kind != "security":
+            wanted = tuple(c for c in wanted if c != "app")
+    for channel in wanted:
+        subject, body = _render(kind, channel, ctx)
+        dest = user.email if user and channel == "email" else (mask_phone(prof.phone) if prof and channel == "sms" else "application")
+        msg = OutboundMessage.objects.create(user=user, channel=channel, kind=kind, destination=dest, subject=subject, body=body if channel != "app" else body[:300], status="queued")
+        if channel == "app" and user:
+            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path="/abonnement" if kind in ("payment", "renewal", "expiry") else "/parametres")
+            msg.status, msg.sent_at = "sent", timezone.now()
+            msg.save(update_fields=["status", "sent_at"])
+        elif channel == "email" and user and mail_enabled():
+            try:
+                deliver(user.email, subject, body)
+                msg.status, msg.sent_at, msg.attempts = "sent", timezone.now(), 1
+            except OSError as exc:
+                msg.status, msg.attempts, msg.error = "failed", 1, str(exc)[:300]
+            msg.save()
+        elif channel == "sms":
+            # Aucun fournisseur SMS n'est appelé sans clé. Le message reste en file, visible du support.
+            msg.status = "queued"
+            msg.save(update_fields=["status"])
+
+
+def notify(user, kind, ctx, channels=None, force=False):
+    try:
+        _notify(user, kind, ctx, channels, force=force)
+    except Exception:
+        pass
+
+
+def audit(request, action, target_type="", target_id="", before=None, after=None, reason=""):
+    AuditLog.objects.create(
+        actor=request.user if request is not None and getattr(request.user, "is_authenticated", False) else None,
+        action=action, target_type=target_type, target_id=str(target_id or ""),
+        before=before, after=after, reason=(reason or "")[:300],
+        ip=client_ip(request) if request is not None else "", ua=client_ua(request) if request is not None else "",
+    )
+
+
+def member_of(user):
+    ensure_catalog()
+    row = AdminMembership.objects.filter(user=user, active=True).select_related("role").first()
+    if row:
+        return row
+    if user.is_superuser:
+        role = AdminRole.objects.get(code="super")
+        return AdminMembership.objects.create(user=user, role=role, active=True)
+    if user.is_staff:
+        role = AdminRole.objects.get(code="admin")
+        return AdminMembership.objects.create(user=user, role=role, active=True)
+    return None
+
+
+def has_perm(member, perm) -> bool:
+    if not member or not member.active:
+        return False
+    return perm in (member.role.permissions or []) or member.role.code == "super"
+
+
+def totp_now(secret_b32: str, drift=0) -> str:
+    pad = "=" * ((8 - len(secret_b32) % 8) % 8)
+    key = base64.b32decode(secret_b32.upper() + pad)
+    counter = int(time.time() // 30) + drift
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    off = digest[-1] & 0x0F
+    num = struct.unpack(">I", digest[off:off + 4])[0] & 0x7FFFFFFF
+    return f"{num % 1_000_000:06d}"
+
+
+def totp_ok(secret_b32: str, code: str) -> bool:
+    code = str(code or "").strip()
+    return any(hmac.compare_digest(totp_now(secret_b32, d), code) for d in (-1, 0, 1))
+
+
+def new_totp_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def mfa_token_for(user) -> str:
+    from django.core.signing import TimestampSigner
+    return TimestampSigner(salt="finpilot-mfa").sign(str(user.pk))
+
+
+def mfa_token_ok(user, token: str) -> bool:
+    from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+    try:
+        uid = TimestampSigner(salt="finpilot-mfa").unsign(token or "", max_age=12 * 3600)
+    except (BadSignature, SignatureExpired):
+        return False
+    return uid == str(user.pk)
+
+
+def gate_login(email: str):
+    ensure_catalog()
+    cfg = config()
+    since = timezone.now() - timedelta(minutes=cfg.lockout_minutes)
+    fails = LoginAttempt.objects.filter(email=email.strip().lower(), ok=False, at__gte=since).count()
+    if fails >= cfg.max_login_attempts:
+        return f"Trop de tentatives. Réessaie dans {cfg.lockout_minutes} minutes."
+    return ""
+
+
+def note_login_failure(request, email: str):
+    try:
+        LoginAttempt.objects.create(email=email.strip().lower()[:200], ok=False, ip=client_ip(request))
+    except Exception:
+        pass
+
+
+def note_login_success(request, email: str, refresh: str):
+    try:
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        user = User.objects.filter(username=email.strip().lower()).first()
+        LoginAttempt.objects.create(email=email.strip().lower()[:200], ok=True, ip=client_ip(request))
+        if not user:
+            return
+        prof = profile_of(user)
+        ua = client_ua(request)
+        unusual = bool(prof.last_ua and ua and prof.last_ua != ua and prof.last_ip and prof.last_ip != client_ip(request))
+        prof.last_ip, prof.last_ua = client_ip(request), ua
+        prof.save(update_fields=["last_ip", "last_ua"])
+        jti = secrets.token_hex(16)
+        if refresh:
+            try:
+                jti = str(RefreshToken(refresh).get("jti") or jti)
+            except Exception:
+                pass
+        DeviceSession.objects.update_or_create(jti=jti, defaults={"user": user, "device": ua[:160], "ip": client_ip(request), "revoked": False})
+        if unusual:
+            notify(user, "security", {"message": "Connexion depuis un nouvel appareil. Si ce n'est pas toi, change ton mot de passe."}, ("app", "email"))
+    except Exception:
+        pass
+
+
+def revoke_jti(user, jti: str) -> bool:
+    row = DeviceSession.objects.filter(user=user, jti=jti, revoked=False).first()
+    token = OutstandingToken.objects.filter(user=user, jti=jti).first()
+    if token:
+        BlacklistedToken.objects.get_or_create(token=token)
+    if row:
+        row.revoked = True
+        row.save(update_fields=["revoked"])
+    return bool(row or token)
+
+
+def price_for(plan: Plan, country_code: str, cycle: str):
+    country = Country.objects.filter(pk=country_code, active=True).first()
+    if not country:
+        return None
+    row = PlanPrice.objects.filter(plan=plan, country=country.code, cycle=cycle, active=True).first()
+    if row:
+        return row
+    row = PlanPrice.objects.filter(plan=plan, country="", cycle=cycle, currency=country.currency, active=True).first()
+    if row:
+        return row
+    if plan.code == "decouverte":
+        return PlanPrice(plan=plan, country=country.code, cycle=cycle, amount=0, currency=country.currency, active=True)
+    return None
+
+
+def apply_promo(amount, currency, plan, code: str):
+    if not code:
+        return amount, None, ""
+    promo = PromoCode.objects.filter(code=code.strip().upper(), active=True).first()
+    if not promo or (promo.expires_at and promo.expires_at <= timezone.now()):
+        return amount, None, "Code de réduction invalide ou expiré."
+    if promo.max_uses and promo.uses >= promo.max_uses:
+        return amount, None, "Ce code a atteint son nombre d'utilisations."
+    if promo.plan_id and promo.plan_id != plan.id:
+        return amount, None, "Ce code ne s'applique pas à cette formule."
+    if promo.percent:
+        amount = amount * (100 - min(100, promo.percent)) // 100
+    elif promo.amount_off and (not promo.currency or promo.currency == currency):
+        amount = max(0, amount - promo.amount_off)
+    return amount, promo, ""
+
+
+def current_subscription(user):
+    refresh_states(user)
+    return Subscription.objects.filter(user=user).exclude(status="cancelled").order_by("-id").first()
+
+
+def refresh_states(user=None):
+    ensure_catalog()
+    now = timezone.now()
+    qs = Subscription.objects.select_related("plan").filter(status__in=["active", "trialing", "grace"])
+    if user is not None:
+        qs = qs.filter(user=user)
+    cfg = config()
+    for sub in qs:
+        if sub.status in ("active", "trialing") and sub.current_period_end and sub.current_period_end <= now:
+            if sub.cancel_at_period_end or not sub.plan.grace_days:
+                sub.status = "cancelled" if sub.cancel_at_period_end else "expired"
+                sub.save(update_fields=["status"])
+            else:
+                sub.status = "grace"
+                sub.grace_until = sub.current_period_end + timedelta(days=sub.plan.grace_days)
+                sub.save(update_fields=["status", "grace_until"])
+                notify(sub.user, "expiry", {"plan": sub.plan.name, "until": sub.grace_until.date().isoformat(), "message": "Période de grâce en cours."})
+        elif sub.status == "grace" and sub.grace_until and sub.grace_until <= now:
+            sub.status = "expired"
+            sub.save(update_fields=["status"])
+        elif sub.status == "active" and sub.current_period_end:
+            soon = sub.current_period_end - timedelta(days=cfg.expiry_notice_days)
+            if now >= soon and not SubscriptionEvent.objects.filter(subscription=sub, kind="expiry_soon", at__gte=soon).exists():
+                SubscriptionEvent.objects.create(subscription=sub, kind="expiry_soon", new=sub.current_period_end.isoformat())
+                notify(sub.user, "expiry", {"plan": sub.plan.name, "until": sub.current_period_end.date().isoformat()})
+
+
+def access_for(user) -> dict:
+    ensure_catalog()
+    sub = current_subscription(user)
+    plan = sub.plan if sub and sub.status in ("active", "trialing", "grace") else Plan.objects.filter(code="decouverte").first()
+    prof = profile_of(user)
+    flags = {f.code: f for f in FeatureFlag.objects.all()}
+    features = {}
+    for code in (plan.features if plan else []):
+        flag = flags.get(code)
+        ok = True
+        if flag and (not flag.enabled or flag.rollout == "off"):
+            ok = False
+        elif flag and flag.rollout == "test" and not user.is_staff:
+            ok = False
+        elif flag and flag.rollout == "country" and flag.countries and (not prof.country_id or prof.country_id not in flag.countries):
+            ok = False
+        features[code] = ok
+    return {
+        "plan": plan.code if plan else "decouverte",
+        "plan_name": plan.name if plan else "Découverte",
+        "status": sub.status if sub else "active",
+        "expires_at": sub.current_period_end if sub else None,
+        "grace_until": sub.grace_until if sub else None,
+        "features": features,
+        "limits": plan.limits if plan else {},
+        "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),
+    }
+
+
+def new_reference() -> str:
+    return "FP" + secrets.token_hex(5).upper()
+
+
+def fee_of(provider, amount: int) -> int:
+    if not provider:
+        return 0
+    return int(round(amount * float(provider.fee_percent) / 100)) + int(provider.fee_fixed or 0)
+
+
+def public_tx(tx: MoneyTx, full_phone=False) -> dict:
+    return {
+        "reference": tx.reference, "kind": tx.kind, "fund": tx.fund, "status": tx.status,
+        "amount": tx.amount, "fee": tx.fee, "currency": tx.currency, "country": tx.country,
+        "method": tx.method_code, "provider": tx.provider.code if tx.provider_id else "",
+        "provider_ref": tx.provider_ref, "label": tx.label, "declared": tx.declared, "disputed": tx.disputed,
+        "phone": tx.phone if full_phone else mask_phone(tx.phone),
+        "created_at": tx.created_at, "confirmed_at": tx.confirmed_at,
+        "receipt": tx.receipt.number if hasattr(tx, "receipt") else None,
+        "test_mode": bool(tx.provider_id and tx.provider.mode == "test"),
+    }
+
+
+def find_duplicate(user, kind, amount, group_ref, currency):
+    since = timezone.now() - timedelta(minutes=15)
+    qs = MoneyTx.objects.filter(user=user, kind=kind, amount=amount, currency=currency, group_ref=group_ref or "", created_at__gte=since, status__in=["pending", "succeeded", "declared"])
+    return qs.order_by("-id").first()
+
+
+def start_payment(*, user, kind, amount, currency, country, method_code, phone, label="", group_ref="", plan=None, cycle="", idempotency="", expected=None, allow_partial=True):
+    ensure_catalog()
+    if idempotency:
+        prev = MoneyTx.objects.filter(user=user, idempotency_key=idempotency).first()
+        if prev:
+            return prev, ""
+    if expected is not None:
+        if amount > expected:
+            return None, "Le montant dépasse la cotisation."
+        if amount < expected and not allow_partial:
+            return None, "Cette tontine n'accepte pas un paiement partiel."
+        if amount <= 0:
+            return None, "Montant invalide."
+    dup = find_duplicate(user, kind, amount, group_ref, currency)
+    if dup:
+        return None, f"Un paiement identique est déjà {dup.status} ({dup.reference})."
+    country_row = Country.objects.filter(pk=country, active=True).first()
+    if not country_row:
+        return None, "Pays non disponible."
+    method = PayMethod.objects.select_related("provider").filter(country=country_row, code=method_code, active=True, provider__active=True).first()
+    if not method:
+        return None, "Ce moyen de paiement n'est pas disponible dans ce pays."
+    provider = method.provider
+    if provider.mode == "live" and not provider.webhook_enc:
+        return None, "Ce prestataire n'a pas de notification signée. Le paiement en production est refusé."
+    access = access_for(user)
+    if kind != "subscription" and not access["features"].get("mobile_money"):
+        return None, "Le paiement Mobile Money n'est pas inclus dans ta formule."
+    fund = "platform" if kind == "subscription" else "group"
+    tx = MoneyTx.objects.create(
+        reference=new_reference(), user=user, payer_email=user.email, kind=kind, fund=fund, status="pending",
+        amount=amount, fee=fee_of(provider, amount), currency=currency, country=country, provider=provider,
+        method_code=method.code, phone=phone[:24], label=label[:80], group_ref=(group_ref or "")[:64],
+        plan=plan, cycle=cycle, idempotency_key=(idempotency or "")[:64],
+    )
+    return tx, ""
+
+
+def settle(tx: MoneyTx, status: str, provider_ref="", actor=None, reason=""):
+    if tx.status == "succeeded" and status == "succeeded":
+        return tx
+    if tx.status in ("succeeded", "refunded") and status != "refunded":
+        return tx
+    if provider_ref:
+        other = MoneyTx.objects.filter(provider_ref=provider_ref).exclude(pk=tx.pk).first()
+        if other and other.status == "succeeded":
+            tx.duplicate_of = other
+            tx.status = "failed"
+            tx.save(update_fields=["duplicate_of", "status"])
+            return tx
+    tx.provider_ref = provider_ref or tx.provider_ref
+    tx.status = status
+    if status == "succeeded":
+        tx.confirmed_at = timezone.now()
+        tx.save()
+        if not hasattr(tx, "receipt"):
+            try:
+                Receipt.objects.create(tx=tx, number="RC" + tx.reference[2:])
+            except Exception:
+                pass
+        if tx.kind == "subscription" and tx.plan_id and tx.user_id:
+            _activate(tx)
+        promo_note = ""
+        notify(tx.user, "payment" if tx.fund == "platform" else "contribution", {
+            "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé",
+            "label": tx.label or "cotisation", "plan": tx.plan.name if tx.plan_id else "", "until": "",
+        })
+        audit(None, "payment.settle", "payment", tx.reference, after={"status": status}, reason=reason or promo_note)
+    else:
+        tx.save()
+        if tx.user_id and status in ("failed", "cancelled"):
+            notify(tx.user, "payment", {"reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": status, "label": tx.label})
+    if actor is not None:
+        pass
+    return tx
+
+
+def _activate(tx: MoneyTx):
+    now = timezone.now()
+    sub = Subscription.objects.filter(user=tx.user).exclude(status="cancelled").order_by("-id").first()
+    base = now
+    same = sub and sub.plan_id == tx.plan_id and sub.status in ("active", "grace", "trialing") and sub.current_period_end and sub.current_period_end > now
+    if same:
+        base = sub.current_period_end
+    end = add_cycle(base, tx.cycle or "monthly")
+    old = sub.status if sub else ""
+    if not sub:
+        sub = Subscription(user=tx.user, payer_email=tx.payer_email, started_at=now)
+    sub.plan = tx.plan
+    sub.cycle = tx.cycle or "monthly"
+    sub.status = "active"
+    sub.source = "paid"
+    sub.country = tx.country
+    sub.currency = tx.currency
+    sub.price_amount = tx.amount
+    sub.current_period_end = end
+    sub.grace_until = None
+    sub.cancel_at_period_end = False
+    if not sub.started_at:
+        sub.started_at = now
+    sub.save()
+    tx.subscription = sub
+    tx.save(update_fields=["subscription"])
+    SubscriptionEvent.objects.create(subscription=sub, kind="paid", old=old, new=f"{sub.plan.code}:{end.date().isoformat()}")
+    notify(tx.user, "renewal", {"plan": sub.plan.name, "until": end.date().isoformat(), "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé"})
+
+
+def quote_subscription(user, plan_code, cycle, country, promo_code):
+    plan = Plan.objects.filter(code=plan_code, active=True).first()
+    if not plan:
+        return None, None, None, "Formule introuvable."
+    if cycle not in ("monthly", "yearly"):
+        return None, None, None, "Choisis un abonnement mensuel ou annuel."
+    row = price_for(plan, country, cycle)
+    if not row:
+        return None, None, None, "Aucun tarif n'est défini pour ce pays."
+    amount, promo, err = apply_promo(row.amount, row.currency, plan, promo_code)
+    if err:
+        return None, None, None, err
+    return plan, row, (amount, promo), ""
+
+
+def begin_subscription(user, plan_code, cycle, country, promo_code, phone, method, trial=False):
+    plan, row, quoted, err = quote_subscription(user, plan_code, cycle, country, promo_code)
+    if err:
+        return None, err
+    amount, promo = quoted
+    prof = profile_of(user)
+    if not prof.country_id:
+        prof.country_id = country
+        prof.save(update_fields=["country"])
+    if trial and plan.trial_days and not prof.trialed and amount > 0:
+        end = timezone.now() + timedelta(days=plan.trial_days)
+        sub = current_subscription(user) or Subscription(user=user, payer_email=user.email, started_at=timezone.now())
+        sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "trialing", "trial"
+        sub.country, sub.currency, sub.price_amount = country, row.currency, amount
+        sub.current_period_end, sub.cancel_at_period_end = end, False
+        sub.save()
+        prof.trialed = True
+        prof.save(update_fields=["trialed"])
+        SubscriptionEvent.objects.create(subscription=sub, kind="trial", new=end.date().isoformat())
+        return {"trial": True, "subscription": sub_public(sub)}, ""
+    if amount == 0:
+        sub = current_subscription(user) or Subscription(user=user, payer_email=user.email, started_at=timezone.now())
+        sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "active", "free"
+        sub.country, sub.currency, sub.price_amount = country, row.currency, 0
+        sub.current_period_end = None
+        sub.save()
+        return {"subscription": sub_public(sub)}, ""
+    if not phone:
+        return None, "Indique le numéro Mobile Money."
+    tx, err = start_payment(user=user, kind="subscription", amount=amount, currency=row.currency, country=country, method_code=method, phone=phone, label=plan.name, plan=plan, cycle=cycle)
+    if err:
+        return None, err
+    if promo:
+        tx.label = f"{plan.name} · {promo.code}"
+        tx.save(update_fields=["label"])
+    return {"payment": public_tx(tx, full_phone=True), "instructions": instructions(tx)}, ""
+
+
+def instructions(tx: MoneyTx) -> dict:
+    return {
+        "reference": tx.reference, "status": tx.status, "amount": tx.amount, "currency": tx.currency,
+        "method": tx.method_code, "phone": mask_phone(tx.phone), "test_mode": bool(tx.provider_id and tx.provider.mode == "test"),
+        "hint": "Valide la demande sur ton téléphone. En mode test, confirme le paiement depuis cet écran." if tx.provider_id and tx.provider.mode == "test" else "Valide la demande reçue sur ton téléphone. La formule s'active à la confirmation du prestataire.",
+    }
+
+
+def sub_public(sub: Subscription) -> dict:
+    return {
+        "id": sub.id, "plan": sub.plan.code, "plan_name": sub.plan.name, "cycle": sub.cycle, "status": sub.status,
+        "country": sub.country, "currency": sub.currency, "price_amount": sub.price_amount, "source": sub.source,
+        "started_at": sub.started_at, "expires_at": sub.current_period_end, "grace_until": sub.grace_until,
+        "cancel_at_period_end": sub.cancel_at_period_end,
+    }
+
+
+def account_public(user) -> dict:
+    ensure_catalog()
+    prof = profile_of(user)
+    sub = current_subscription(user)
+    return {
+        "phone": prof.phone, "phone_masked": mask_phone(prof.phone),
+        "phone_verified": bool(prof.phone_verified_at), "email_verified": bool(prof.email_verified_at),
+        "country": prof.country_id or "", "status": prof.status,
+        "notify_email": prof.notify_email, "notify_sms": prof.notify_sms, "notify_app": prof.notify_app,
+        "pin_reset_until": prof.pin_reset_until if prof.pin_reset_until and prof.pin_reset_until > timezone.now() else None,
+        "subscription": sub_public(sub) if sub else None,
+        "access": access_for(user),
+    }
+
+
+def grant_subscription(user, plan, cycle, days, actor, reason):
+    end = timezone.now() + timedelta(days=max(1, days or 30))
+    sub = Subscription.objects.filter(user=user).exclude(status="cancelled").order_by("-id").first() or Subscription(user=user, payer_email=user.email, started_at=timezone.now())
+    old = sub.status if sub.pk else ""
+    sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "active", "grant"
+    sub.current_period_end, sub.grace_until, sub.cancel_at_period_end = end, None, False
+    sub.price_amount = sub.price_amount or 0
+    sub.save()
+    SubscriptionEvent.objects.create(subscription=sub, kind="grant", old=old, new=plan.code, actor=actor, reason=reason)
+    notify(user, "account", {"message": f"Un abonnement {plan.name} t'a été accordé jusqu'au {end.date().isoformat()}."})
+    return sub
+
+
+def anonymize_user(user, reason):
+    user.email = f"deleted-{user.pk}@anonymized.invalid"
+    user.username = user.email
+    user.is_active = False
+    user.set_unusable_password()
+    user.save()
+    prof = profile_of(user)
+    prof.phone = ""
+    prof.status = "anonymized"
+    prof.blocked_reason = reason[:300]
+    prof.phone_verified_at = None
+    prof.save()
+    from .models import SyncRecord, Vault
+    SyncRecord.objects.filter(user=user).delete()
+    Vault.objects.filter(user=user).update(wrapped_key="", kdf_salt="", usage_bytes=0)
+    for token in OutstandingToken.objects.filter(user=user):
+        BlacklistedToken.objects.get_or_create(token=token)
+
+
+def run_checks():
+    ensure_catalog()
+    checks = []
+    try:
+        Country.objects.exists()
+        checks.append(ServiceCheck.objects.create(service="database", ok=True, detail="Lecture possible."))
+    except Exception as exc:
+        checks.append(ServiceCheck.objects.create(service="database", ok=False, detail=str(exc)[:300]))
+    pending = MoneyTx.objects.filter(status="pending", created_at__lt=timezone.now() - timedelta(minutes=30)).count()
+    checks.append(ServiceCheck.objects.create(service="payments", ok=pending == 0, detail=f"{pending} paiement(s) en attente depuis plus de 30 min."))
+    failed_mail = OutboundMessage.objects.filter(status="failed", created_at__gte=timezone.now() - timedelta(days=1)).count()
+    checks.append(ServiceCheck.objects.create(service="messages", ok=failed_mail == 0, detail=f"{failed_mail} envoi(s) en échec sur 24 h."))
+    last = BackupRun.objects.order_by("-started_at").first()
+    old = not last or last.started_at < timezone.now() - timedelta(days=2) or not last.ok
+    checks.append(ServiceCheck.objects.create(service="backup", ok=not old, detail="Aucune sauvegarde réussie récente." if old else "Dernière sauvegarde récente."))
+    if old and not Incident.objects.filter(service="backup", status="open").exists():
+        Incident.objects.create(title="Sauvegarde absente ou trop ancienne", service="backup", severity="warn", detail=checks[-1].detail)
+    from django.db.migrations.recorder import MigrationRecorder
+    applied = MigrationRecorder.Migration.objects.filter(app="sync").count()
+    checks.append(ServiceCheck.objects.create(service="migrations", ok=applied > 0, detail=f"{applied} migration(s) sync appliquée(s)."))
+    return checks
+
+
+def dashboard(params):
+    ensure_catalog()
+    refresh_states()
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    now = timezone.now()
+    start = _parse_dt(params.get("from")) or (now - timedelta(days=30))
+    end = _parse_dt(params.get("to")) or now
+    country = params.get("country") or ""
+    currency = params.get("currency") or ""
+    plan = params.get("plan") or ""
+    users = User.objects.all()
+    if country:
+        users = users.filter(profile__country_id=country)
+    subs = Subscription.objects.select_related("plan")
+    txs = MoneyTx.objects.all()
+    if country:
+        subs = subs.filter(country=country)
+        txs = txs.filter(country=country)
+    if currency:
+        txs = txs.filter(currency=currency)
+        subs = subs.filter(currency=currency)
+    if plan:
+        subs = subs.filter(plan__code=plan)
+        txs = txs.filter(plan__code=plan)
+    period_users = users.filter(date_joined__gte=start, date_joined__lte=end)
+    active_users = users.filter(is_active=True, last_login__gte=now - timedelta(days=30)).count()
+    paying = subs.filter(status__in=["active", "trialing", "grace"], source="paid").count()
+    by_country = list(Profile.objects.exclude(country=None).values("country").annotate(n=Count("id")).order_by("-n"))
+    by_plan = list(subs.filter(status__in=["active", "trialing", "grace"]).values("plan__code").annotate(n=Count("id")))
+    sub_counts = {row["status"]: row["n"] for row in subs.values("status").annotate(n=Count("id"))}
+    platform = txs.filter(fund="platform", status="succeeded")
+    revenue = list(platform.values("currency").annotate(gross=Sum("amount"), fees=Sum("fee")))
+    group = list(txs.filter(fund="group", status="succeeded").values("currency").annotate(gross=Sum("amount"), fees=Sum("fee")))
+    mrr = []
+    for row in subs.filter(status="active", source__in=["paid", "grant"]).values("currency", "cycle").annotate(total=Sum("price_amount")):
+        monthly = row["total"] if row["cycle"] == "monthly" else (row["total"] or 0) // 12
+        mrr.append({"currency": row["currency"], "cycle": row["cycle"], "amount": monthly})
+    mrr_sum = {}
+    for row in mrr:
+        mrr_sum[row["currency"]] = mrr_sum.get(row["currency"], 0) + row["amount"]
+    pay_counts = {row["status"]: row["n"] for row in txs.filter(created_at__gte=start, created_at__lte=end).values("status").annotate(n=Count("id"))}
+    ended = subs.filter(current_period_end__gte=start, current_period_end__lte=end).count()
+    renewed = SubscriptionEvent.objects.filter(kind="paid", at__gte=start, at__lte=end).count()
+    cancelled = subs.filter(status="cancelled").count()
+    base = max(1, subs.exclude(status="cancelled").count() + cancelled)
+    from .models import SyncRecord
+    usage = list(SyncRecord.objects.values("table").annotate(n=Count("id")).order_by("-n")[:12])
+    alerts = []
+    for inc in Incident.objects.filter(status="open").order_by("-opened_at")[:8]:
+        alerts.append({"kind": "incident", "title": inc.title, "severity": inc.severity})
+    stuck = MoneyTx.objects.filter(status="pending", created_at__lt=now - timedelta(minutes=30)).count()
+    if stuck:
+        alerts.append({"kind": "payments", "title": f"{stuck} paiement(s) bloqué(s)", "severity": "warn"})
+    return {
+        "from": start, "to": end,
+        "users": {"total": users.count(), "active": active_users, "inactive": users.filter(is_active=False).count(), "new": period_users.count()},
+        "subscribers": paying,
+        "by_country": by_country, "by_plan": by_plan,
+        "subscriptions": sub_counts,
+        "revenue": [{"currency": r["currency"], "gross": r["gross"] or 0, "fees": r["fees"] or 0, "net": (r["gross"] or 0) - (r["fees"] or 0)} for r in revenue],
+        "group_funds": [{"currency": r["currency"], "gross": r["gross"] or 0, "fees": r["fees"] or 0} for r in group],
+        "mrr": [{"currency": c, "amount": a} for c, a in mrr_sum.items()],
+        "arr": [{"currency": c, "amount": a * 12} for c, a in mrr_sum.items()],
+        "payments": {"succeeded": pay_counts.get("succeeded", 0), "failed": pay_counts.get("failed", 0), "pending": pay_counts.get("pending", 0), "declared": pay_counts.get("declared", 0)},
+        "renewal_rate": round(renewed / ended, 3) if ended else None,
+        "churn_rate": round(cancelled / base, 3),
+        "usage": usage,
+        "alerts": alerts,
+    }
+
+
+def _parse_dt(raw):
+    if not raw:
+        return None
+    from django.utils.dateparse import parse_date, parse_datetime
+    dt = parse_datetime(raw)
+    if dt:
+        return dt if timezone.is_aware(dt) else timezone.make_aware(dt)
+    d = parse_date(raw)
+    if d:
+        return timezone.make_aware(datetime(d.year, d.month, d.day))
+    return None
+
+
+def report_rows(kind, params):
+    data = dashboard(params)
+    if kind == "activity":
+        return [["indicateur", "valeur"], ["utilisateurs", data["users"]["total"]], ["nouveaux", data["users"]["new"]], ["abonnes", data["subscribers"]]]
+    if kind == "signups":
+        from django.contrib.auth import get_user_model
+        rows = [["email", "inscrit", "actif"]]
+        for u in get_user_model().objects.order_by("-date_joined")[:1000]:
+            rows.append([u.email, u.date_joined.isoformat(), "oui" if u.is_active else "non"])
+        return rows
+    if kind == "subscriptions":
+        rows = [["email", "formule", "statut", "fin", "devise", "montant"]]
+        for s in Subscription.objects.select_related("plan", "user").order_by("-id")[:2000]:
+            rows.append([s.payer_email, s.plan.code, s.status, s.current_period_end.isoformat() if s.current_period_end else "", s.currency, s.price_amount])
+        return rows
+    if kind == "revenue":
+        return [["devise", "brut", "frais", "net"]] + [[r["currency"], r["gross"], r["fees"], r["net"]] for r in data["revenue"]]
+    if kind == "payments":
+        rows = [["reference", "fonds", "type", "statut", "montant", "frais", "devise", "pays", "prestataire"]]
+        for tx in MoneyTx.objects.select_related("provider").order_by("-id")[:5000]:
+            rows.append([tx.reference, tx.fund, tx.kind, tx.status, tx.amount, tx.fee, tx.currency, tx.country, tx.provider.code if tx.provider_id else ""])
+        return rows
+    if kind == "refunds":
+        rows = [["reference", "montant", "devise", "fonds"]]
+        for tx in MoneyTx.objects.filter(status="refunded").order_by("-id")[:2000]:
+            rows.append([tx.reference, tx.amount, tx.currency, tx.fund])
+        return rows
+    if kind == "fees":
+        rows = [["prestataire", "frais"]]
+        for row in MoneyTx.objects.filter(status="succeeded").values("provider__code").annotate(fees=Sum("fee")):
+            rows.append([row["provider__code"] or "", row["fees"] or 0])
+        return rows
+    if kind == "countries":
+        return [["pays", "utilisateurs"]] + [[r["country"], r["n"]] for r in data["by_country"]]
+    if kind == "features":
+        return [["table", "enregistrements"]] + [[r["table"], r["n"]] for r in data["usage"]]
+    if kind == "cancellations":
+        rows = [["email", "formule", "fin"]]
+        for s in Subscription.objects.select_related("plan").filter(status="cancelled").order_by("-id")[:2000]:
+            rows.append([s.payer_email, s.plan.code, s.current_period_end.isoformat() if s.current_period_end else ""])
+        return rows
+    return None
+
+
+def provider_public(p: PaymentProvider) -> dict:
+    return {
+        "id": p.id, "code": p.code, "name": p.name, "mode": p.mode, "active": p.active, "countries": p.countries,
+        "fee_percent": float(p.fee_percent), "fee_fixed": p.fee_fixed, "avg_confirm_seconds": p.avg_confirm_seconds,
+        "secret_set": bool(p.secret_enc), "secret_hint": p.secret_hint, "webhook_set": bool(p.webhook_enc), "webhook_hint": p.webhook_hint,
+    }
+
+
+def open_account_request(user, kind, note):
+    AccountRequest.objects.create(user=user, kind=kind, note=note[:300])
+    prof = profile_of(user)
+    prof.status = "deletion_requested" if kind == "deletion" else "closure_requested"
+    prof.save(update_fields=["status"])
+    notify(user, "account", {"message": "Ta demande a été transmise à l'administration. Ton coffre reste sous ton contrôle en attendant."})

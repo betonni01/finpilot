@@ -1,12 +1,43 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Plus, ShieldCheck, Trash2, UserCheck, UserX, Ticket } from 'lucide-react';
-import { api, getConfig } from '../sync/sync';
+import { ApiError, api, getConfig } from '../sync/sync';
 import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Stat, Table, td, useUI } from '../ui/ui';
 
 interface U { id: number; email: string; date_joined: string; last_login: string | null; is_active: boolean; is_staff: boolean; records: number; usage_bytes: number }
 interface Inv { id: number; code: string; note: string; max_uses: number; uses: number; expires_at: string | null; revoked: boolean; valid: boolean; created_at: string }
 const mb = (b: number) => (b < 1048576 ? `${Math.max(b ? 1 : 0, Math.round(b / 1024))} Ko` : (b / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Mo');
 const d = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '—');
+
+function MailCard({ onSaved }: { onSaved: () => void }) {
+  const ui = useUI();
+  const [from, setFrom] = useState('');
+  const [key, setKey] = useState('');
+  const [info, setInfo] = useState<{ enabled: boolean; via_env: boolean; key_set: boolean } | null>(null);
+  useEffect(() => { api('/admin/mail/').then((m) => { setFrom(m.from_email || ''); setInfo(m); }).catch(() => {}); }, []);
+  const save = async (trial: boolean) => {
+    try {
+      const m = await api('/admin/mail/', { method: 'PUT', body: JSON.stringify({ from_email: from, api_key: key }) });
+      setInfo(m); setKey(''); onSaved();
+      if (!trial) { ui.toast(m.enabled ? 'Expéditeur enregistré' : 'Il manque l\'adresse ou la clé'); return; }
+      const t = await api('/admin/mail/test/', { method: 'POST', body: '{}' });
+      ui.toast(`Essai envoyé à ${t.sent_to}`);
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
+  return (
+    <Card title="Codes de mot de passe" subtitle="Chaque personne reçoit le code sur l'e-mail de son compte. L'envoi passe par Resend, gratuit jusqu'à 100 messages par jour.">
+      <div className="space-y-3">
+        {info?.via_env && <p className="text-sm text-emerald-700 dark:text-emerald-400">L'envoi est déjà réglé sur le serveur.</p>}
+        {!info?.enabled && <p className="text-sm text-amber-700 dark:text-amber-300">Rien n'est branché. Crée un compte sur resend.com, ajoute ton domaine, puis colle la clé.</p>}
+        <Field label="Adresse d'expédition" hint="Une adresse de ton domaine, validée dans Resend. Par exemple bonjour@tondomaine.com."><Input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="bonjour@tondomaine.com" /></Field>
+        <Field label="Clé API" hint={info?.key_set ? 'Une clé est déjà enregistrée. Laisse vide pour la garder.' : 'Resend, menu API Keys. Elle commence par re_.'}><Input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" placeholder={info?.key_set ? '••••••••' : 're_…'} /></Field>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => save(false)}>Enregistrer</Button>
+          <Button onClick={() => save(true)}>M'envoyer un essai</Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 export default function Admin() {
   const ui = useUI();
@@ -24,7 +55,14 @@ export default function Admin() {
     try {
       const [u, i, c] = await Promise.all([api('/admin/users/'), api('/admin/invites/'), getConfig()]);
       setUsers(u.users); setMeta(u); setInvites(i.invites); setServer(c?.server ?? ''); setErr('');
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      setErr(status === 401 || status === 0
+        ? "Tu n'es pas connecté au serveur. Ouvre Paramètres, onglet Synchronisation, puis « J'ai déjà un compte »."
+        : status === 403
+        ? "Ce compte n'est pas l'administrateur du serveur. Reconnecte-toi avec l'adresse qui a créé FINPILOT."
+        : (e as Error).message);
+    }
   }, []);
   useEffect(() => { load(); const f = () => document.visibilityState === 'visible' && load(); document.addEventListener('visibilitychange', f); window.addEventListener('focus', f); return () => { document.removeEventListener('visibilitychange', f); window.removeEventListener('focus', f); }; }, [load]);
   const message = (code: string) => `Je t'invite à utiliser FINPILOT, mon application de pilotage financier.\n1. Ouvre ${server}\n2. Choisis « Créer mon compte »\n3. Code d'invitation : ${code}\nTes données sont chiffrées sur ton appareil : personne d'autre, pas même moi, ne peut les lire.`;
@@ -39,8 +77,10 @@ export default function Admin() {
         <Stat label="Comptes" value={String(users.length)} hint={`${active} actif(s)`} />
         <Stat label="Stockage total" value={mb(users.reduce((a, u) => a + u.usage_bytes, 0))} hint={meta ? `quota ${mb(meta.quota_bytes)} par compte` : ''} />
         <Stat label="Inscription" value={meta?.registration === 'invite' ? 'Sur invitation' : meta?.registration === 'open' ? 'Libre' : meta?.registration === 'closed' ? 'Fermée' : '—'} hint="réglage FINPILOT_REGISTRATION" />
-        <Stat label="E-mails de réinitialisation" value={meta?.email_enabled ? 'Actifs' : 'Non configurés'} hint={meta?.email_enabled ? '' : 'tu fournis les codes toi-même'} />
+        <Stat label="E-mails de réinitialisation" value={meta?.email_enabled ? 'Actifs' : 'Non configurés'} hint={meta?.email_enabled ? 'chaque compte reçoit son code' : 'à brancher ci-dessous'} />
       </div>
+
+      <MailCard onSaved={load} />
 
       <Card title={<span className="flex items-center gap-2"><Ticket size={16} />Inviter quelqu'un</span>}>
         <div className="grid gap-3 sm:grid-cols-4">

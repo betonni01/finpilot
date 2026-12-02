@@ -188,13 +188,47 @@ const PAGES: [RegExp, string, string][] = [
   [/parametres|reglages/, '/parametres', 'Paramètres'], [/assistant/, '/assistant', 'Assistant'], [/journal/, '/journal', 'Journal'],
 ];
 
-export const YES = /^(oui|ouais|ouai|yes|ok|okay|d'accord|daccord|confirme|je confirme|valide|vas y|vas-y|c'est bon|enregistre|parfait|exact|c'est ca)\b/;
+export const YES = /^(oui|ouais|ouai|yes|ok|okay|d'accord|daccord|confirme|je confirme|valide|vas y|vas-y|c'est bon|enregistre|parfait|exactement|exact|c'est ca|bien sur|tout a fait)\b/;
 export const NO = /^(non|nan|annule|annuler|stop|laisse tomber|pas maintenant|surtout pas|corrige|modifier|modifie)\b/;
 export function parseConfirm(text: string): boolean | null {
   const t = norm(text).replace(/[.!?,]/g, '');
   if (YES.test(t)) return true;
   if (NO.test(t)) return false;
   return null;
+}
+
+/** Whisper invente souvent une phrase sur un silence ou un bruit. On la jette. */
+const JUNK = /sous[- ]titr|amara\.org|merci d'avoir regard|thanks for watching|thank you for watching|\[musique\]|\(musique\)|♪|transcription automatique|sous-titrage/i;
+export function cleanTranscript(raw: string): string {
+  const t = raw.replace(/\s+/g, ' ').replace(/^[\s.…,;:!?-]+|[\s.…,;:!?-]+$/g, '').trim();
+  if (!t) return '';
+  if (/^(you|thank you|thanks|bye|music|applause|sous-titres?)\.?$/i.test(t)) return '';
+  if (JUNK.test(t) && t.length < 90) return '';
+  return t.replace(/\s*(sous[- ]titres?|merci d'avoir regard[ée]?)[^.]*\.?/gi, '').trim();
+}
+
+const ECHO_STOP = new Set('et ou de des du la le les un une au aux en je tu il me te se mon ma mes que qui ne pas plus sur pour dans ce sa son ses est avec par on nous vous donc alors aussi tout tous toute'.split(' '));
+
+/** Le micro reprend souvent la voix de l'assistant. null = rien de nouveau à traiter. */
+export function stripEcho(heard: string, spoken: string): string | null {
+  const clean = (s: string) => norm(s).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const h = clean(heard);
+  const s = clean(spoken);
+  if (!h) return null;
+  if (s.length < 12) return heard.trim();
+  const spokenWords = new Set(s.split(' ').filter((w) => w.length > 2));
+  const tokens = h.split(' ');
+  const content = (w: string) => w.length > 2 && !/^\d+$/.test(w) && !ECHO_STOP.has(w);
+  const echoed = (w: string) => content(w) && spokenWords.has(w);
+  const meaningful = tokens.filter(content);
+  if (!meaningful.length) return heard.trim();
+  const novel = meaningful.filter((w) => !echoed(w));
+  const overlap = meaningful.filter(echoed).length / meaningful.length;
+  if (overlap < 0.72) return heard.trim();
+  if (!novel.length) return null;
+  const start = tokens.findIndex((w) => content(w) && !echoed(w));
+  const rest = tokens.slice(start).filter((w) => !echoed(w)).join(' ').trim();
+  return rest.length >= 3 ? rest : null;
 }
 
 // ------------------------------------------------------------------ analyse principale
@@ -208,10 +242,12 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   const nav = t.match(/^(?:ouvre|ouvrir|affiche|afficher|montre|montre moi|va|aller|aller a|aller sur|vas|emmene moi)\b(.*)$/);
   if (nav) { for (const [re, to, label] of PAGES) if (re.test(nav[1])) return { type: 'nav', to, label }; }
 
-  // Question explicite : laissée à l'assistant
-  if (/^(?:est ce qu|est-ce qu|combien|quand|quel|quelle|quels|quelles|puis je|puis-je|peux je|comment|pourquoi|qu'est ce|ai je|vais je|dois je|est il|y a t il|ou en)/.test(t) || /\?\s*$/.test(original)) {
-    if (!/^(?:ajoute|note|enregistre|simule)/.test(t)) return { type: 'question', text: original };
-  }
+  // Question : laissée à l'assistant. Une opération déjà faite (« j'ai payé… ») reste une opération.
+  const recorded = /\b(?:j'ai |je )?(?:paye|payee|achete|achetee|recu|touche|gagne|encaisse|depense|depenses|rembourse|prete|emprunte|retire|retrait|transfere|transfert)\b/.test(t);
+  const asks = /^(?:est ce qu|est-ce qu|combien|quand|quel|quelle|quels|quelles|puis je|puis-je|peux je|comment|pourquoi|qu'est ce|c'est quoi|c est quoi|dis moi|donne moi|je veux savoir|ai je|vais je|dois je|est il|y a t il|ou en|resume)/.test(t)
+    || /\?\s*$/.test(original)
+    || (!recorded && /\b(?:combien|c'est quoi|dis moi|il me reste|me restera|puis je|peux je|ou j'en suis)\b/.test(t));
+  if (asks && !/^(?:ajoute|note|enregistre|simule)/.test(t)) return { type: 'question', text: original };
 
   // Simulation
   if (/^(?:simule|simuler|fais une simulation|et si j'achete|et si j'achetais|si j'achete|si j'achetais)/.test(t)) {

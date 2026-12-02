@@ -4,8 +4,8 @@ import { Mic, Square, Send, Check, X, Pencil, Volume2, VolumeX, RotateCcw } from
 import { useData } from '../state';
 import { Button, Modal, cx, useUI, Badge } from '../ui/ui';
 import { TxForm } from '../ui/forms';
-import { ask, type Answer } from '../engine/assistant';
-import { parseConfirm, parseVoice, type VoiceIntent } from '../engine/voice';
+import { ask, linesToSpeak, type Answer } from '../engine/assistant';
+import { parseConfirm, parseVoice, stripEcho, type VoiceIntent } from '../engine/voice';
 import { findDuplicate } from '../engine/insights';
 import { fmt } from '../engine/money';
 import { fmtDate } from '../engine/date';
@@ -59,30 +59,76 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
   const listener = useRef<Listener | null>(null);
   const confirmMode = useRef(false);
   const pendingRef = useRef<Pending | null>(null);
+  const handleRef = useRef<(t: string) => void>(() => {});
+  const confirmRef = useRef<(t: string) => void>(() => {});
+  const [hint, setHint] = useState('');
+  const [loadPct, setLoadPct] = useState<number | null>(null);
+  const spokenRef = useRef('');
+  const followUp = useRef(false);
+  const echoes = useRef(0);
+  const epoch = useRef(0);
+  const later = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startRef = useRef<(forConfirm?: boolean) => void>(() => {});
   pendingRef.current = pending;
+  const cancelLater = () => { if (later.current) { clearTimeout(later.current); later.current = null; } };
 
-  const say = useCallback(async (t: string) => { if (prefs?.speak && !muted) await speak(t, prefs); }, [prefs, muted]);
+  const say = useCallback(async (t: string) => {
+    if (!(prefs?.speak && !muted) || !t) return;
+    spokenRef.current = t;
+    await speak(t, prefs);
+  }, [prefs, muted]);
   const accName = (id?: string) => s.accounts.find((a) => a.id === id)?.name ?? 'non précisé';
   const catName = (id?: string) => s.categories.find((c) => c.id === id)?.name ?? 'sans catégorie';
 
   // ---------------------------------------------------------------- écoute
   const start = useCallback((forConfirm = false) => {
     if (!prefs) return;
+    cancelLater();
+    const mine = ++epoch.current;
     stopSpeaking();
     listener.current?.abort();
     confirmMode.current = forConfirm;
     setErr(''); setPartial('');
-    if (!forConfirm) { setAnswer(null); setPending(null); }
-    listener.current = listen(prefs, {
-      onPartial: setPartial,
-      onState: (st) => { if (st === 'listening' || st === 'processing') setPhase(st); },
-      onLevel: setLevel,
-      onFinal: (t) => { setPartial(''); if (confirmMode.current) handleConfirm(t); else { setText(t); handle(t); } },
-      onError: (m) => { if (!m) return; if (confirmMode.current && pendingRef.current) { setPhase('confirm'); return; } setErr(m); setPhase('error'); },
-    });
+    if (!forConfirm) setPending(null);
+    const arm = () => {
+      if (epoch.current !== mine) return;
+      listener.current = listen(prefs, {
+        onPartial: setPartial,
+        onProgress: (pct) => setLoadPct(pct),
+        onState: (st) => {
+          if (st === 'loading') { setPhase('processing'); setHint('Je prépare le modèle vocal, une seule fois…'); return; }
+          if (st === 'processing') { setPhase('processing'); setHint('Je transcris…'); return; }
+          if (st === 'listening') { setPhase('listening'); setHint(''); setLoadPct(null); }
+        },
+        onLevel: setLevel,
+        onFinal: (t) => {
+          setPartial(''); setLoadPct(null);
+          const fresh = stripEcho(t, spokenRef.current);
+          if (!fresh) {
+            if (echoes.current++ < 1) { followUp.current = true; startRef.current(confirmMode.current); }
+            else { echoes.current = 0; followUp.current = false; setErr(''); setPhase('idle'); }
+            return;
+          }
+          echoes.current = 0;
+          followUp.current = false;
+          if (confirmMode.current) confirmRef.current(fresh); else { setText(fresh); handleRef.current(fresh); }
+        },
+        onError: (m) => {
+          if (!m) return;
+          setLoadPct(null);
+          if (followUp.current && /rien entendu/i.test(m)) { followUp.current = false; setErr(''); setPhase('idle'); return; }
+          if (confirmMode.current && pendingRef.current) { setErr("Je n'ai pas entendu. Dis « oui » ou « non », ou touche Confirmer."); setPhase('confirm'); return; }
+          setErr(m); setPhase('error');
+        },
+      });
+    };
+    // Laisse retomber le haut-parleur avant de rouvrir le micro, sinon la question suivante est l'ancienne réponse.
+    if (spokenRef.current) later.current = setTimeout(arm, 320);
+    else arm();
   }, [prefs]); // eslint-disable-line
+  startRef.current = start;
 
-  useEffect(() => { getVoicePrefs().then(setPrefs); return () => { listener.current?.abort(); stopSpeaking(); }; }, []);
+  useEffect(() => { getVoicePrefs().then(setPrefs); return () => { cancelLater(); epoch.current++; listener.current?.abort(); stopSpeaking(); }; }, []);
   useEffect(() => {
     if (!prefs) return;
     if (initialText) { setText(initialText); handle(initialText); }
@@ -134,9 +180,16 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     if (intent.type === 'question') {
       const a = ask(L, t);
       setAnswer(a); setPhase('answer');
-      // on lit l'essentiel : le verdict ou le chiffre clé (et le point bas pour un achat)
-      const first = a.text[0] ?? '';
-      await say(toSpoken(/^\*\*[🟢🟠🔴]/u.test(first) ? a.text.slice(0, 2) : [first]));
+      const said = toSpoken(linesToSpeak(a));
+      if (said && said === spokenRef.current) {
+        await say('Même réponse qu\'à l\'instant. Pose une question différente.');
+        return;
+      }
+      const mine = epoch.current;
+      await say(said);
+      if (epoch.current !== mine) return;
+      followUp.current = true;
+      later.current = setTimeout(() => { later.current = null; if (epoch.current === mine) startRef.current(); }, 280);
       return;
     }
     const p = describe(intent);
@@ -151,8 +204,9 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     const c = parseConfirm(t);
     if (c === true) return execute();
     if (c === false) { setPending(null); setPhase('idle'); await say('Annulé.'); return; }
-    // nouvelle demande au lieu d'une confirmation
-    setText(t); handle(t);
+    setErr("Je n'ai pas compris. Dis « oui » pour confirmer ou « non » pour annuler, ou touche un bouton.");
+    setPhase('confirm');
+    await say('Dis oui pour confirmer, ou non pour annuler.');
   }
 
   async function execute() {
@@ -194,6 +248,9 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     else setEdit({ kind: i.action === 'repay' ? 'debt_repay' : i.action === 'received' ? 'loan_back' : i.action === 'lend' ? 'loan_out' : 'debt_borrow', amount: i.amount, accountId: i.accountId, date: i.date, debtId: i.debtId, payee: i.person, label: p.title });
   }
 
+  handleRef.current = handle;
+  confirmRef.current = handleConfirm;
+
   const listening = phase === 'listening';
   return (
     <>
@@ -206,7 +263,8 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
               {listening ? <Square size={26} /> : <Mic size={30} />}
             </button>
             <div className="min-h-5 text-center text-sm text-slate-500">
-              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : 'Je t\'écoute…') : phase === 'processing' ? 'Je réfléchis…' : phase === 'confirm' ? 'Vérifie puis confirme' : 'Touche le micro pour parler'}
+              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêts.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : 'Touche le micro pour parler'}
+              {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-400">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}
           </div>
@@ -249,7 +307,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
 }
 
 function Examples({ onPick }: { onPick: (t: string) => void }) {
-  const ex = ["J'ai payé 12 euros 50 de courses chez Lidl", "J'ai reçu mon salaire de 1 200 euros", "J'ai remboursé 50 euros à Koffi", "J'ai retiré 60 euros", 'Combien me reste-t-il à la fin du mois ?', 'Simule un téléphone à 900 euros en 3 fois', 'Ouvre mes dettes'];
+  const ex = ["J'ai payé 12 euros 50 de courses chez Lidl", "J'ai reçu mon salaire de 1 200 euros", "Quel est le solde du livret", "Où en sont mes budgets", "C'est quoi le coffre", 'Combien me reste-t-il à la fin du mois ?', 'Ouvre mes dettes'];
   return (
     <div>
       <div className="mb-1.5 text-xs text-slate-500">Exemples (touche pour essayer) :</div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Download, Upload, ShieldCheck, Trash2, Plus, Lock, Smartphone, Sparkles, Pencil } from 'lucide-react';
 import { useData } from '../state';
-import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Select, Table, Tabs, Toggle, td, useUI, currencyOptions, download } from '../ui/ui';
+import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, SecretInput, Select, Table, Tabs, Toggle, td, useUI, currencyOptions, download } from '../ui/ui';
 import { changeMainCurrency, exportBackup, hashPin, readBackup, remove, restoreBackup, save, updateSettings, wipeAll } from '../db/repo';
 import { nowIso, uid } from '../db/db';
 import { loadDemo } from '../db/demo';
@@ -10,17 +10,18 @@ import { CURRENCIES, fmt } from '../engine/money';
 import type { Category } from '../engine/types';
 import { SyncSettings, VaultCard, useSyncConfig } from './SyncSettings';
 import { VoiceSettings } from './VoiceSettings';
+import AccountOnline from './AccountOnline';
 import { refreshRates, RATES_API } from '../db/rates';
 import { RefreshCw } from 'lucide-react';
 
-type T = 'general' | 'voix' | 'synchro' | 'devises' | 'categories' | 'alertes' | 'securite' | 'sauvegarde';
+type T = 'general' | 'voix' | 'synchro' | 'devises' | 'categories' | 'alertes' | 'securite' | 'compte' | 'sauvegarde';
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<T>('general');
   return (
     <div className="space-y-5">
       <PageHeader title="Paramètres" />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'Général' }, { value: 'synchro', label: 'Synchronisation' }, { value: 'voix', label: 'Assistant vocal' }, { value: 'devises', label: 'Devises et taux' }, { value: 'categories', label: 'Catégories' }, { value: 'alertes', label: 'Alertes et prévisions' }, { value: 'securite', label: 'Sécurité' }, { value: 'sauvegarde', label: 'Sauvegarde et données' }]} />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'Général' }, { value: 'synchro', label: 'Synchronisation' }, { value: 'compte', label: 'Compte en ligne' }, { value: 'voix', label: 'Assistant vocal' }, { value: 'devises', label: 'Devises et taux' }, { value: 'categories', label: 'Catégories' }, { value: 'alertes', label: 'Alertes et prévisions' }, { value: 'securite', label: 'Sécurité' }, { value: 'sauvegarde', label: 'Sauvegarde et données' }]} />
       {tab === 'general' && <General />}
       {tab === 'synchro' && <SyncSettings />}
       {tab === 'voix' && <VoiceSettings />}
@@ -28,6 +29,7 @@ export default function SettingsPage() {
       {tab === 'categories' && <Categories />}
       {tab === 'alertes' && <Alerts />}
       {tab === 'securite' && <Security />}
+      {tab === 'compte' && <AccountOnline />}
       {tab === 'sauvegarde' && <Backup />}
     </div>
   );
@@ -172,7 +174,7 @@ function Security() {
       <Card title={<span className="flex items-center gap-2"><Lock size={16} />Code PIN</span>} subtitle="Demandé après la phrase secrète. Il ne remplace pas le chiffrement.">
         <div className="space-y-3">
           <div className="text-sm">{st.pinHash ? <Badge tone="green">Code PIN actif</Badge> : <Badge tone="amber">Aucun code PIN</Badge>}</div>
-          <div className="grid grid-cols-2 gap-3"><Field label={st.pinHash ? 'Nouveau code (4 à 8 chiffres)' : 'Code (4 à 8 chiffres)'}><Input type="password" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field><Field label="Confirmation"><Input type="password" inputMode="numeric" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field></div>
+          <div className="grid grid-cols-2 gap-3"><Field label={st.pinHash ? 'Nouveau code (4 à 8 chiffres)' : 'Code (4 à 8 chiffres)'}><SecretInput inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field><Field label="Confirmation"><SecretInput inputMode="numeric" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field></div>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={async () => { if (pin.length < 4 || pin !== pin2) return ui.toast('Les codes doivent correspondre (4 chiffres minimum)', 'err'); const h = await hashPin(pin); await updateSettings({ pinHash: h.hash, pinSalt: h.salt }, 'Code PIN défini'); setPin(''); setPin2(''); ui.toast('Code PIN enregistré'); }}>{st.pinHash ? 'Changer le code' : 'Activer le code PIN'}</Button>
             {st.pinHash && <Button variant="ghost" onClick={async () => { if (await ui.confirm({ title: 'Désactiver le code PIN ?', text: "N'importe qui ayant accès à cet appareil pourra ouvrir FINPILOT.", danger: true })) await updateSettings({ pinHash: null, pinSalt: null }, 'Code PIN désactivé'); }}>Désactiver</Button>}
@@ -207,7 +209,7 @@ function Backup() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card title="Exporter une sauvegarde complète" subtitle={s.settings.lastBackupAt ? `Dernière sauvegarde : ${fmtDate(s.settings.lastBackupAt.slice(0, 10), 'long')}` : 'Aucune sauvegarde réalisée'}>
         <div className="space-y-3">
-          <Field label="Mot de passe de chiffrement (recommandé)" hint="Sans ce mot de passe, la sauvegarde ne pourra pas être restaurée. Il n'est conservé nulle part."><Input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="new-password" /></Field>
+          <Field label="Mot de passe de chiffrement (recommandé)" hint="Sans ce mot de passe, la sauvegarde ne pourra pas être restaurée. Il n'est conservé nulle part."><SecretInput value={pwd} onChange={(e) => setPwd(e.target.value)} autoComplete="new-password" /></Field>
           <Toggle checked={docs} onChange={setDocs} label="Inclure les documents et justificatifs" />
           <Button variant="primary" icon={<Download size={16} />} onClick={async () => { const b = await exportBackup(pwd || undefined, docs); download(b, `finpilot-sauvegarde-${new Date().toISOString().slice(0, 10)}${pwd ? '-chiffree' : ''}.json`); ui.toast('Sauvegarde exportée'); }}>Exporter{pwd ? ' (chiffrée)' : ''}</Button>
         </div>
@@ -215,7 +217,7 @@ function Backup() {
       <Card title="Restaurer une sauvegarde" subtitle="Remplace toutes les données actuelles de cet appareil">
         <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 text-sm font-medium ring-1 ring-slate-200 hover:bg-slate-50 dark:ring-slate-700 dark:hover:bg-slate-800"><Upload size={16} />Choisir un fichier<input type="file" accept="application/json,.json" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const text = await f.text(); try { const j = JSON.parse(text); setRestore({ text, encrypted: !!j.encrypted }); } catch { ui.toast('Fichier illisible', 'err'); } }} /></label>
         {restore && <div className="mt-3 space-y-3">
-          {restore.encrypted && <Field label="Mot de passe"><Input type="password" value={rpwd} onChange={(e) => setRpwd(e.target.value)} /></Field>}
+          {restore.encrypted && <Field label="Mot de passe"><SecretInput value={rpwd} onChange={(e) => setRpwd(e.target.value)} /></Field>}
           <Button variant="danger" onClick={async () => {
             try { const data = await readBackup(restore.text, rpwd || undefined); if (!(await ui.confirm({ title: 'Remplacer toutes les données ?', text: 'Les données actuelles de cet appareil seront remplacées par la sauvegarde.', danger: true, confirmLabel: 'Restaurer' }))) return; await restoreBackup(data); setRestore(null); setRpwd(''); ui.toast('Sauvegarde restaurée'); } catch (err) { ui.toast((err as Error).message, 'err'); }
           }}>Restaurer</Button>

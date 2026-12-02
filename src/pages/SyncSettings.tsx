@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Cloud, CloudOff, RefreshCw, LogOut, Bell, BellOff, KeyRound, ShieldCheck, Lock, Trash2 } from 'lucide-react';
 import { db } from '../db/db';
-import { Badge, Button, Card, Field, Input, Tabs, useUI } from '../ui/ui';
+import { Badge, Button, Card, Field, Input, SecretInput, Tabs, useUI } from '../ui/ui';
 import { refreshMe, api, confirmPasswordReset, connect, defaultServer, disconnect, requestPasswordReset, serverInfo, syncNow, updateSyncConfig, type ServerInfo, type SyncConfig } from '../sync/sync';
 import { disablePush, enablePush, pushSupported, scheduleReminders } from '../sync/push';
 import { changeVaultPass, checkPassphrase, lockVault } from '../db/vault';
 import { isVaultOn } from '../db/secure';
+import { HELLO_HELP, bioReady, clearBiometric, enrollPhrases, hasBiometric, readPhrases, rememberMore, type BioReady } from '../security/biometric';
 
 export function useSyncConfig() {
   return useLiveQuery(() => db.meta.get('sync'), []) as SyncConfig | undefined;
@@ -74,6 +75,9 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
   const [vaultPass, setVaultPass] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [bio, setBio] = useState(false);
+  const [ready, setReady] = useState<BioReady>('unsupported');
+  useEffect(() => { bioReady().then(setReady); hasBiometric().then(setBio); }, []);
   useEffect(() => {
     if (!server) return;
     let off = false;
@@ -88,6 +92,10 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
     setBusy(true);
     try {
       const r = await connect({ server, email, password, create, passphrase: pass, mode, vaultPass: vaultPass || undefined, invite });
+      if (ready === 'ready' && (pass || vaultPass)) {
+        const keep = await ui.confirm({ title: 'Retenir les phrases sur cet appareil ?', text: 'La prochaine fois, le visage ou l\'empreinte pourra les remplir. Elles restent sur cet appareil, chiffrées, et ne sont pas envoyées au serveur.' });
+        if (keep) await rememberMore({ vault: vaultPass || undefined, sync: pass || undefined }).catch((e: unknown) => ui.toast((e as Error).message, 'err'));
+      }
       ui.toast(r === 'new' ? (info?.first_user ? 'Compte administrateur créé' : 'Compte créé') : 'Connecté : données synchronisées');
       onDone?.(r);
     } catch (err) { ui.toast((err as Error).message, 'err'); } finally { setBusy(false); }
@@ -97,20 +105,38 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
     <Card title={<span className="flex items-center gap-2"><CloudOff size={16} />{title ?? 'Compte FINPILOT en ligne'}</span>} subtitle="Pour retrouver tes données sur tous tes appareils. Elles sont chiffrées avant de quitter l'appareil.">
       <form onSubmit={go} className="space-y-3">
         <Tabs value={create ? 'new' : 'join'} onChange={(v) => setCreate(v === 'new')} items={[{ value: 'new', label: 'Créer mon compte' }, { value: 'join', label: "J'ai déjà un compte" }]} />
-        <Field label="Adresse du serveur" hint={infoErr ? <span className="text-rose-600">{infoErr}</span> : info ? <span className="text-emerald-600">Serveur joignable{info.first_user ? ' · aucun compte encore : le premier sera administrateur' : info.registration === 'invite' ? ' · inscription sur invitation' : info.registration === 'closed' ? ' · inscriptions fermées' : ''}</span> : "Celle que t'a donnée la personne qui t'a partagé FINPILOT."}><Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://finpilot.mondomaine.fr" required /></Field>
+        <Field label="Adresse du serveur" hint={infoErr ? <span className="text-rose-600">{infoErr}</span> : info ? <span className="text-emerald-600">Serveur joignable{info.first_user ? ' · aucun compte encore : le premier sera administrateur' : info.registration === 'invite' ? ' · inscription sur invitation' : info.registration === 'closed' ? ' · inscriptions fermées' : ' · inscription libre'}</span> : "Celle que t'a donnée la personne qui t'a partagé FINPILOT."}><Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://finpilot.mondomaine.fr" required /></Field>
         {closed && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Ce serveur n'accepte plus de nouveaux comptes. Contacte son administrateur.</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="E-mail"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-          <Field label="Mot de passe" hint={create ? '10 caractères minimum' : <button type="button" className="text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button>}><Input type="password" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+          <Field label="Mot de passe" hint={create ? '10 caractères minimum' : <button type="button" className="text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button>}><SecretInput autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
         </div>
         {needInvite && <Field label="Code d'invitation" hint="Fourni par l'administrateur du serveur."><Input value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} placeholder="ex. K7Q2M9XH4P" required className="font-mono tracking-wider" /></Field>}
-        <Field label="Phrase secrète de chiffrement" hint={create ? "Différente du mot de passe, elle chiffre tes données : personne d'autre (pas même l'administrateur) ne peut les lire. Note-la : sans elle, impossible de les ouvrir sur un autre appareil." : 'Celle choisie à la création du compte.'}><Input type="password" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} required /></Field>
+        {(bio || ready === 'ready') && <Button type="button" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            if (bio) {
+              const s = await readPhrases();
+              if (s.sync) setPass(s.sync);
+              if (s.vault) setVaultPass(s.vault);
+              if (!s.sync && !s.vault) ui.toast('Aucune phrase retenue sur cet appareil', 'err');
+            } else {
+              if (!pass && !vaultPass) return ui.toast('Saisis d\'abord une phrase, puis retiens-la', 'err');
+              await enrollPhrases({ vault: vaultPass || undefined, sync: pass || undefined });
+              setBio(true);
+              ui.toast('Phrases retenues pour le visage ou l\'empreinte');
+            }
+          } catch (e) { ui.toast((e as Error).message, 'err'); }
+          finally { setBusy(false); }
+        }}>{bio ? 'Remplir les phrases avec le visage ou l\'empreinte' : 'Retenir ces phrases avec le visage ou l\'empreinte'}</Button>}
+        {ready === 'no-hello' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{HELLO_HELP}</p>}
+        <Field label="Phrase secrète de chiffrement" hint={create ? "Différente du mot de passe, elle chiffre tes données : personne d'autre (pas même l'administrateur) ne peut les lire. Note-la : sans elle, impossible de les ouvrir sur un autre appareil." : 'Celle choisie à la création du compte. La première fois sur un appareil, elle se tape. Ensuite, le visage ou l\'empreinte peut la retrouver ici.'}><SecretInput autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} required /></Field>
         {!create && (
           <div className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
             <div className="font-medium">Données déjà présentes sur ce profil</div>
             <label className="flex items-start gap-2"><input type="radio" checked={mode === 'replace'} onChange={() => setMode('replace')} className="mt-1" /><span><b>Remplacer</b> par celles du compte (recommandé sur un nouvel appareil)</span></label>
             <label className="flex items-start gap-2"><input type="radio" checked={mode === 'merge'} onChange={() => setMode('merge')} className="mt-1" /><span><b>Fusionner</b> : envoyer aussi celles de ce profil (en cas de doublon, la version du compte est gardée)</span></label>
-            {isVaultOn() && <Field label="Phrase secrète du coffre de ce profil"><Input type="password" value={vaultPass} onChange={(e) => setVaultPass(e.target.value)} /></Field>}
+            {isVaultOn() && <Field label="Phrase secrète du coffre de ce profil"><SecretInput value={vaultPass} onChange={(e) => setVaultPass(e.target.value)} /></Field>}
           </div>
         )}
         <Button variant="primary" disabled={busy || closed} type="submit" icon={<Cloud size={15} />}>{busy ? 'Connexion…' : create ? 'Créer mon compte' : 'Me connecter'}</Button>
@@ -138,8 +164,8 @@ function ForgotPassword({ server, email: e0, onBack }: { server: string; email: 
           </div>
         ) : (
           <>
-            <p className={mailOn ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>{mailOn ? 'Si un compte existe pour cette adresse, un code valable une heure vient d\'être envoyé.' : "Ce serveur n'envoie pas d'e-mails : demande un code de réinitialisation à son administrateur."}</p>
-            <div className="grid gap-2 sm:grid-cols-2"><Input placeholder="Code reçu" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" /><Input type="password" placeholder="Nouveau mot de passe" value={pwd} onChange={(e) => setPwd(e.target.value)} /></div>
+            <p className={mailOn ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>{mailOn ? 'Si un compte existe pour cette adresse, le code a été envoyé sur cette boîte. Chaque personne reçoit le sien.' : "L'envoi des codes n'est pas encore branché : l'administrateur doit indiquer l'expéditeur dans Administration."}</p>
+            <div className="grid gap-2 sm:grid-cols-2"><Input placeholder="Code reçu" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" /><SecretInput placeholder="Nouveau mot de passe" value={pwd} onChange={(e) => setPwd(e.target.value)} /></div>
             <Button variant="primary" onClick={async () => { try { await confirmPasswordReset(server, email, code, pwd); ui.toast('Mot de passe changé : connecte-toi'); onBack(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Changer le mot de passe</Button>
           </>
         )}
@@ -179,7 +205,7 @@ function AccountCard() {
   return (
     <Card title="Compte de synchronisation">
       <div className="space-y-3">
-        <div className="grid gap-2 sm:grid-cols-2"><Input type="password" placeholder="Mot de passe actuel" value={oldP} onChange={(e) => setOldP(e.target.value)} /><Input type="password" placeholder="Nouveau mot de passe" value={newP} onChange={(e) => setNewP(e.target.value)} /></div>
+        <div className="grid gap-2 sm:grid-cols-2"><SecretInput placeholder="Mot de passe actuel" value={oldP} onChange={(e) => setOldP(e.target.value)} /><SecretInput placeholder="Nouveau mot de passe" value={newP} onChange={(e) => setNewP(e.target.value)} /></div>
         <Button size="sm" onClick={() => api('/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: oldP, new_password: newP }) }).then(() => { ui.toast('Mot de passe modifié'); setOldP(''); setNewP(''); }).catch((e) => ui.toast(e.message, 'err'))}>Changer le mot de passe</Button>
         <div className="rounded-lg bg-rose-50 p-3 dark:bg-rose-500/10">
           <p className="text-xs text-rose-700 dark:text-rose-300">Supprimer le compte efface toutes les données stockées sur le serveur. Les données de cet appareil sont conservées.</p>
@@ -195,6 +221,27 @@ function AccountCard() {
   );
 }
 
+function BioRow() {
+  const ui = useUI();
+  const [on, setOn] = useState(false);
+  const [ready, setReady] = useState<BioReady>('unsupported');
+  const [phrase, setPhrase] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { bioReady().then(setReady); hasBiometric().then(setOn); }, []);
+  if (ready === 'unsupported' && !on) return null;
+  const can = ready === 'ready';
+  return (
+    <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+      <div className="flex items-center justify-between"><span>Visage ou empreinte</span><Badge tone={on ? 'green' : 'slate'}>{on ? 'Activé sur cet appareil' : 'Inactif'}</Badge></div>
+      <p className="text-xs text-slate-500">Windows Hello, Face ID ou l'empreinte du téléphone. Un autre appareil redemande les phrases une fois.</p>
+      {!can && !on && <p className="text-xs text-amber-700 dark:text-amber-300">{HELLO_HELP}</p>}
+      {on
+        ? <Button size="sm" variant="ghost" disabled={busy} onClick={async () => { setBusy(true); try { await clearBiometric(); setOn(false); ui.toast('Reconnaissance retirée de cet appareil'); } finally { setBusy(false); } }}>Retirer de cet appareil</Button>
+        : <div className="flex flex-wrap gap-2"><SecretInput placeholder="Phrase du coffre" value={phrase} onChange={(e) => setPhrase(e.target.value)} className="min-w-48 flex-1" /><Button size="sm" disabled={busy || !phrase} onClick={async () => { setBusy(true); try { await enrollPhrases({ vault: phrase }); setOn(true); setPhrase(''); ui.toast('Visage ou empreinte activé'); } catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); } }}>Activer</Button></div>}
+    </div>
+  );
+}
+
 export function VaultCard() {
   const ui = useUI();
   const [p1, setP1] = useState('');
@@ -205,10 +252,11 @@ export function VaultCard() {
     <Card title={<span className="flex items-center gap-2"><KeyRound size={16} />Coffre chiffré sur cet appareil</span>} subtitle="Obligatoire. AES-256-GCM sur chaque enregistrement, documents compris. Il ne se désactive pas.">
       <div className="space-y-3 text-sm">
         <div className="flex items-center justify-between"><span>État</span><Badge tone="green">Activé</Badge></div>
-        <p className="text-xs text-slate-500">La phrase secrète est demandée à chaque ouverture et après verrouillage. Elle n'est pas stockée. Phrase oubliée : cet appareil ne peut plus lire ses données.</p>
-        <div className="grid gap-2 sm:grid-cols-2"><Input type="password" placeholder="Phrase actuelle" value={p1} onChange={(e) => setP1(e.target.value)} autoComplete="current-password" /><Input type="password" placeholder="Nouvelle phrase" value={p2} onChange={(e) => setP2(e.target.value)} autoComplete="new-password" /></div>
+        <p className="text-xs text-slate-500">La phrase secrète est demandée à chaque ouverture et après verrouillage. Sur cet appareil, le visage ou l'empreinte peut la remplacer ensuite. Elle n'est pas envoyée au serveur.</p>
+        <BioRow />
+        <div className="grid gap-2 sm:grid-cols-2"><SecretInput placeholder="Phrase actuelle" value={p1} onChange={(e) => setP1(e.target.value)} autoComplete="current-password" /><SecretInput placeholder="Nouvelle phrase" value={p2} onChange={(e) => setP2(e.target.value)} autoComplete="new-password" /></div>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || !p1 || !p2} onClick={() => run(() => changeVaultPass(p1, p2), 'Phrase secrète modifiée')}>Changer la phrase</Button>
+          <Button disabled={busy || !p1 || !p2} onClick={() => run(async () => { await changeVaultPass(p1, p2); if (await hasBiometric()) await rememberMore({ vault: p2 }); }, 'Phrase secrète modifiée')}>Changer la phrase</Button>
           <Button variant="ghost" icon={<Lock size={15} />} onClick={() => lockVault()}>Verrouiller maintenant</Button>
         </div>
       </div>

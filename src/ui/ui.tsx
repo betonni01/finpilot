@@ -114,6 +114,16 @@ export function Field({ label, children, hint, className }: { label: ReactNode; 
 }
 const inputCls = 'h-10 w-full rounded-lg border-0 bg-white px-3 text-sm ring-1 ring-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-950 dark:ring-slate-700';
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) { return <input {...p} className={cx(inputCls, p.className)} />; }
+/** Mot de passe ou phrase : visible pendant la saisie, avec un bouton pour masquer. */
+export function SecretInput({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
+  const [show, setShow] = useState(true);
+  return (
+    <div className="relative">
+      <input {...p} type={show ? 'text' : 'password'} autoCapitalize="off" autoCorrect="off" spellCheck={false} className={cx(inputCls, 'pr-20', className)} />
+      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white" aria-pressed={show}>{show ? 'Masquer' : 'Afficher'}</button>
+    </div>
+  );
+}
 export function Textarea(p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) { return <textarea {...p} className={cx(inputCls, 'h-auto min-h-[72px] py-2', p.className)} />; }
 export function Select({ options, className, ...p }: SelectHTMLAttributes<HTMLSelectElement> & { options: { value: string; label: string; group?: string }[] }) {
   const groups = [...new Set(options.map((o) => o.group).filter(Boolean))] as string[];

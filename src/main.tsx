@@ -6,6 +6,7 @@ import { DataProvider } from './state';
 import { UIProvider } from './ui/ui';
 import { VaultGate } from './security/Vault';
 import { ProfileGate } from './security/Profiles';
+import { UpdatePrompt } from './pwa/UpdatePrompt';
 
 declare const __SINGLE__: boolean;
 
@@ -19,10 +20,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           </UIProvider>
         </DataProvider>
       </VaultGate>
+      <UpdatePrompt />
     </ProfileGate>
   </React.StrictMode>,
 );
-
-if (!__SINGLE__ && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true })).catch(() => {});
-}

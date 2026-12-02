@@ -5,16 +5,17 @@ import {
   BarChart3, FileText, Settings as Cog, Compass, MessageCircle, Menu, Plus, CalendarDays, Target, History, Lock, X,
 } from 'lucide-react';
 import { useData } from './state';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from './db/db';
 import { cx } from './ui/ui';
 import { TxForm } from './ui/forms';
 import { LockGate, useLock } from './security/Lock';
 import Onboarding from './pages/Onboarding';
 import { SyncBadge, SyncManager } from './sync/SyncManager';
+import { refreshMe } from './sync/sync';
+import { NoticeBell } from './pages/Notices';
+import { ExpiryBanner } from './pages/Abonnement';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
-import { Users as UsersIcon, Shield } from 'lucide-react';
+import { Users as UsersIcon, CreditCard } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
@@ -37,7 +38,8 @@ const Documents = lazy(() => import('./pages/Documents'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const Assistant = lazy(() => import('./pages/Assistant'));
 const Journal = lazy(() => import('./pages/Journal'));
-const Admin = lazy(() => import('./pages/Admin'));
+const Suivi = lazy(() => import('./pages/Suivi'));
+const Abonnement = lazy(() => import('./pages/Abonnement'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -67,6 +69,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/analyses', label: 'Analyses & rapports', icon: <BarChart3 size={18} /> },
     { to: '/documents', label: 'Documents', icon: <FileText size={18} /> },
     { to: '/journal', label: 'Journal des modifications', icon: <History size={18} /> },
+    { to: '/abonnement', label: 'Abonnement', icon: <CreditCard size={18} /> },
     { to: '/parametres', label: 'Paramètres', icon: <Cog size={18} /> },
   ] },
 ];
@@ -95,13 +98,11 @@ function ProfileChip() {
 
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   const { lock } = useLock();
-  const sync = useLiveQuery(() => db.meta.get('sync'), []) as { isStaff?: boolean; access?: string } | undefined;
-  const isStaff = !!sync?.isStaff && !!sync.access;
   return (
     <nav className="scroll-thin flex h-full flex-col gap-4 overflow-y-auto px-3 py-4">
       <div className="px-2"><Logo /></div>
       <ProfileChip />
-      {[...NAV, ...(isStaff ? [{ group: 'Serveur', items: [{ to: '/administration', label: 'Administration', icon: <Shield size={18} /> }] }] : [])].map((g) => (
+      {NAV.map((g) => (
         <div key={g.group}>
           <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{g.group}</div>
           {g.items.map((i) => (
@@ -112,7 +113,7 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
           ))}
         </div>
       ))}
-      <div className="mt-auto"><SyncBadge /></div>
+      <div className="mt-auto space-y-1"><NoticeBell up /><SyncBadge /></div>
       <button onClick={lock} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><Lock size={18} />Verrouiller</button>
     </nav>
   );
@@ -138,6 +139,7 @@ function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
+  useEffect(() => { refreshMe().catch(() => {}); }, []);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if ((e.key === 'n' || e.key === 'N') && !(e.target as HTMLElement)?.closest('input,textarea,select') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAdd(true); } };
     window.addEventListener('keydown', h);
@@ -163,9 +165,10 @@ function Shell() {
         <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-2.5 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/90">
           <button onClick={() => setMenu(true)} className="rounded-lg p-1.5" aria-label="Menu"><Menu /></button>
           <Logo />
-          <div className="flex items-center gap-1"><MicButton className="rounded-lg p-1.5" size={22} /><button onClick={() => nav('/assistant')} className="rounded-lg p-1.5" aria-label="Assistant"><MessageCircle /></button></div>
+          <div className="flex items-center gap-1"><NoticeBell /><MicButton className="rounded-lg p-1.5" size={22} /><button onClick={() => nav('/assistant')} className="rounded-lg p-1.5" aria-label="Assistant"><MessageCircle /></button></div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 sm:px-6 lg:pb-10 lg:pt-8">
+          <ExpiryBanner />
           <Suspense fallback={<div className="py-20 text-center text-sm text-slate-400">Chargement…</div>}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
@@ -177,6 +180,7 @@ function Shell() {
               <Route path="/dettes" element={<Debts />} />
               <Route path="/epargne" element={<Savings />} />
               <Route path="/cotisations" element={<Cotisations />} />
+              <Route path="/suivi/:id/:key" element={<Suivi />} />
               <Route path="/projets" element={<Projects />} />
               <Route path="/engagements" element={<Engagements />} />
               <Route path="/planification" element={<Planning />} />
@@ -185,8 +189,8 @@ function Shell() {
               <Route path="/documents" element={<Documents />} />
               <Route path="/journal" element={<Journal />} />
               <Route path="/parametres" element={<SettingsPage />} />
+              <Route path="/abonnement" element={<Abonnement />} />
               <Route path="/assistant" element={<Assistant />} />
-              <Route path="/administration" element={<Admin />} />
               <Route path="*" element={<Dashboard />} />
             </Routes>
           </Suspense>

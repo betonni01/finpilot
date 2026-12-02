@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { digitize, extractAmount, extractPastDate, parseConfirm, parseVoice, type VoiceContext } from './voice';
+import { cleanTranscript, digitize, extractAmount, extractPastDate, parseConfirm, parseVoice, stripEcho, type VoiceContext } from './voice';
 
 const ctx: VoiceContext = {
   main: 'EUR', ref: '2026-11-27',
@@ -67,6 +67,9 @@ describe('intentions', () => {
   });
   it('questions et incomplets', () => {
     expect(parseVoice('Combien me restera-t-il à la fin du mois ?', ctx).type).toBe('question');
+    expect(parseVoice("Dis moi combien il me reste", ctx).type).toBe('question');
+    expect(parseVoice("C'est quoi mon solde", ctx).type).toBe('question');
+    expect(parseVoice("J'ai payé 12 euros de courses", ctx).type).toBe('tx');
     expect(parseVoice('Est-ce que je peux acheter un ordinateur à 1200 euros en janvier ?', ctx).type).toBe('question');
     expect(parseVoice('ajoute une dépense de courses', ctx)).toMatchObject({ type: 'incomplete', missing: 'le montant' });
   });
@@ -75,5 +78,18 @@ describe('intentions', () => {
     expect(parseConfirm("D'accord.")).toBe(true);
     expect(parseConfirm('Non annule')).toBe(false);
     expect(parseConfirm('peut-être')).toBe(null);
+    expect(parseConfirm('Exactement.')).toBe(true);
+  });
+  it('ignore les phrases inventées par la reconnaissance', () => {
+    expect(cleanTranscript('Sous-titres réalisés par la communauté d\'Amara.org')).toBe('');
+    expect(cleanTranscript('Merci d\'avoir regardé !')).toBe('');
+    expect(cleanTranscript("J'ai payé 12 euros de courses")).toBe("J'ai payé 12 euros de courses");
+  });
+  it('ne reprend pas la voix de l\'assistant comme nouvelle question', () => {
+    const spoken = "Disponible réel aujourd'hui : 150 euros.";
+    expect(stripEcho("Disponible réel aujourd'hui 150 euros", spoken)).toBeNull();
+    expect(stripEcho("et mes dettes", spoken)).toMatch(/dettes/);
+    expect(stripEcho("Disponible réel aujourd'hui 150 euros et mes dettes", spoken)).toBe('dettes');
+    expect(stripEcho("C'est quoi mon solde", spoken)).toMatch(/solde/);
   });
 });

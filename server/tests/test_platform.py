@@ -27,7 +27,14 @@ def portal(email):
     c = APIClient()
     r = c.post("/api/pilotage/login/", {"username": email, "password": PWD}, format="json")
     assert r.status_code == 200, r.data
-    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    if r.data.get("enrollment"):
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+        done = c.post("/api/pilotage/mfa/confirm/", {"code": totp_now(r.data["secret"])}, format="json")
+        assert done.status_code == 200, done.data
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {done.data['access']}", HTTP_X_FINPILOT_MFA=done.data["token"])
+        c.access = done.data["access"]
+        return c
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}", HTTP_X_FINPILOT_MFA=r.data.get("mfa", ""))
     c.access = r.data["access"]
     return c
 
@@ -134,6 +141,7 @@ def test_grace_declare_lockout_and_mfa():
     code = totp_now(setup.data["secret"])
     confirmed = admin.post("/api/pilotage/mfa/confirm/", {"code": code}, format="json")
     assert confirmed.status_code == 200
+    admin.credentials(HTTP_AUTHORIZATION=f"Bearer {admin.access}")
     blocked = admin.get("/api/pilotage/roles/")
     assert blocked.status_code == 403
     admin.credentials(HTTP_AUTHORIZATION=f"Bearer {admin.access}", HTTP_X_FINPILOT_MFA=confirmed.data["token"])
@@ -168,3 +176,24 @@ def test_account_security_and_admin_cannot_see_vault(settings):
     assert note.status_code == 201
     report = admin.get("/api/pilotage/reports/payments/?export=csv")
     assert report.status_code == 200 and "reference" in report.content.decode()
+
+
+@pytest.mark.django_db
+def test_admin_login_requires_authenticator():
+    reg("admin@x.fr")
+    first = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD}, format="json")
+    assert first.status_code == 200 and first.data["enrollment"] is True and "refresh" not in first.data
+    assert first.data["otpauth"].startswith("otpauth://totp/")
+    bare = APIClient()
+    bare.credentials(HTTP_AUTHORIZATION=f"Bearer {first.data['access']}")
+    assert bare.get("/api/pilotage/dashboard/").status_code == 403
+    assert bare.post("/api/pilotage/mfa/confirm/", {"code": "000000"}, format="json").status_code == 400
+    ok = bare.post("/api/pilotage/mfa/confirm/", {"code": totp_now(first.data["secret"])}, format="json")
+    assert ok.status_code == 200 and ok.data["access"] and ok.data["token"]
+    session = APIClient()
+    session.credentials(HTTP_AUTHORIZATION=f"Bearer {ok.data['access']}", HTTP_X_FINPILOT_MFA=ok.data["token"])
+    assert session.get("/api/pilotage/dashboard/").status_code == 200
+    missing = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD}, format="json")
+    assert missing.status_code == 401
+    again = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": totp_now(first.data["secret"])}, format="json")
+    assert again.status_code == 200 and again.data.get("mfa") and not again.data.get("enrollment")

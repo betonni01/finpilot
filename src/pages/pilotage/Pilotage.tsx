@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Shield } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, PageHeader, Select, Stat, Table, Textarea, td, useUI } from '../../ui/ui';
 import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from '../../admin/session';
+import { AuthenticatorQr } from '../../admin/Authenticator';
 
 const NAV = [
   ['tableau', 'Tableau de bord'], ['utilisateurs', 'Utilisateurs'], ['abonnements', 'Abonnements'], ['paiements', 'Paiements'],
@@ -26,12 +27,13 @@ function usePilot(path: string) {
 function MfaBox({ onReady }: { onReady: () => void }) {
   const ui = useUI();
   const [secret, setSecret] = useState('');
+  const [otpauth, setOtpauth] = useState('');
   const [code, setCode] = useState('');
   return (
     <Card title="Double authentification">
-      <p className="mb-3 text-sm text-slate-500">Ajoute FINPILOT dans une application de codes, puis saisis le code à 6 chiffres. Le secret n'est plus affiché ensuite.</p>
-      {!secret ? <Button variant="primary" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/setup/', { method: 'POST', body: '{}' }); setSecret(r.secret); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Générer un secret</Button> : <div className="space-y-2"><p className="break-all font-mono text-sm">{secret}</p><p className="text-xs text-slate-500">otpauth://totp/FINPILOT</p><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" /><Button variant="primary" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/confirm/', { method: 'POST', body: JSON.stringify({ code }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Activer</Button></div>}
-      <div className="mt-3 flex gap-2"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code déjà configuré" /><Button onClick={async () => { try { const r = await adminApi('/pilotage/mfa/verify/', { method: 'POST', body: JSON.stringify({ code }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Confirmer la session</Button></div>
+      <p className="mb-3 text-sm text-slate-500">Saisis le code à 6 chiffres de ton application d'authentification. Pour remplacer l'appareil, génère un nouveau code à scanner.</p>
+      <div className="flex gap-2"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" inputMode="numeric" /><Button onClick={async () => { try { const r = await adminApi('/pilotage/mfa/verify/', { method: 'POST', body: JSON.stringify({ code }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Confirmer la session</Button></div>
+      {!secret ? <Button className="mt-3" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/setup/', { method: 'POST', body: '{}' }); setSecret(r.secret); setOtpauth(r.otpauth); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Nouvel appareil</Button> : <div className="mt-3 space-y-2"><AuthenticatorQr otpauth={otpauth} /><p className="break-all text-center font-mono text-xs text-slate-500">{secret}</p><Button variant="primary" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/confirm/', { method: 'POST', body: JSON.stringify({ code }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Activer ce code</Button></div>}
     </Card>
   );
 }

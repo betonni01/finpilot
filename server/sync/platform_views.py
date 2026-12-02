@@ -28,7 +28,7 @@ from .platform_ops import (
     gate_login, instructions, issue_code, mask_phone, member_of, mfa_token_for, mfa_token_ok, new_totp_secret,
     note_login_failure, note_login_success,
     notify, open_account_request, price_for, profile_of, provider_public, public_tx, report_rows,
-    new_reference, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, token_portal, totp_ok,
+    new_reference, otpauth_uri, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, token_portal, totp_ok,
 )
 from .secrets import hint, open_secret, seal
 from .throttles import AuthThrottle
@@ -80,12 +80,34 @@ def pilot_login(request):
     if not member or not member.active:
         note_login_failure(request, username)
         return _err("Identifiants refusés.", 401)
-    if member.totp_enabled and not totp_ok(open_secret(member.totp_enc), request.data.get("code", "")):
+    if not member.totp_enabled:
+        secret = new_totp_secret()
+        member.totp_pending_enc = seal(secret)
+        member.save(update_fields=["totp_pending_enc"])
+        refresh = RefreshToken.for_user(user)
+        refresh["portal"] = "enroll"
+        return Response({
+            "enrollment": True,
+            "access": str(refresh.access_token),
+            "secret": secret,
+            "otpauth": otpauth_uri(user.email, secret),
+            "email": user.email,
+        })
+    code = request.data.get("code", "")
+    if not str(code).strip():
         return _err("Code d'authentification requis.", 401)
+    if not totp_ok(open_secret(member.totp_enc), code):
+        note_login_failure(request, username)
+        return _err("Code incorrect.", 401)
     refresh = RefreshToken.for_user(user)
     refresh["portal"] = "admin"
     note_login_success(request, username, str(refresh))
-    return Response({"access": str(refresh.access_token), "refresh": str(refresh), "email": user.email})
+    return Response({
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+        "email": user.email,
+        "mfa": mfa_token_for(user),
+    })
 
 
 # ------------------------------------------------------------------ utilisateur : catalogue et abonnement
@@ -985,12 +1007,13 @@ def mfa_setup(request):
     member.totp_pending_enc = seal(secret)
     member.save(update_fields=["totp_pending_enc"])
     email = request.user.email
-    return Response({"secret": secret, "otpauth": f"otpauth://totp/FINPILOT:{email}?secret={secret}&issuer=FINPILOT"})
+    return Response({"secret": secret, "otpauth": otpauth_uri(email, secret)})
 
 
 @api_view(["POST"])
 def mfa_confirm(request):
-    if token_portal(request) != "admin":
+    portal = token_portal(request)
+    if portal not in ("admin", "enroll"):
         return _err("Connexion au portail d'administration requise.", 403)
     member = member_of(request.user)
     if not member or not member.totp_pending_enc:
@@ -1003,7 +1026,13 @@ def mfa_confirm(request):
     member.totp_enabled = True
     member.save()
     audit(request, "mfa.enable", "user", request.user.pk)
-    return Response({"token": mfa_token_for(request.user), "mfa": True})
+    body = {"token": mfa_token_for(request.user), "mfa": True}
+    if portal == "enroll":
+        refresh = RefreshToken.for_user(request.user)
+        refresh["portal"] = "admin"
+        body["access"] = str(refresh.access_token)
+        body["refresh"] = str(refresh)
+    return Response(body)
 
 
 @api_view(["POST"])

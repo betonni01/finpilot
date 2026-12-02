@@ -17,10 +17,17 @@ def auth(r):
 
 
 def portal(email):
+    from sync.platform_ops import totp_now
     c = APIClient()
     r = c.post("/api/pilotage/login/", {"username": email, "password": PWD}, format="json")
     assert r.status_code == 200, r.data
-    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    if r.data.get("enrollment"):
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+        done = c.post("/api/pilotage/mfa/confirm/", {"code": totp_now(r.data["secret"])}, format="json")
+        assert done.status_code == 200, done.data
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {done.data['access']}", HTTP_X_FINPILOT_MFA=done.data["token"])
+        return c
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}", HTTP_X_FINPILOT_MFA=r.data.get("mfa", ""))
     return c
 
 

@@ -352,12 +352,20 @@ def totp_now(secret_b32: str, drift=0) -> str:
 
 
 def totp_ok(secret_b32: str, code: str) -> bool:
-    code = str(code or "").strip()
+    code = "".join(ch for ch in str(code or "") if ch.isdigit())
+    if len(code) != 6:
+        return False
     return any(hmac.compare_digest(totp_now(secret_b32, d), code) for d in (-1, 0, 1))
 
 
 def new_totp_secret() -> str:
     return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+
+
+def otpauth_uri(email: str, secret: str) -> str:
+    from urllib.parse import quote
+    label = quote(f"FINPILOT:{email}")
+    return f"otpauth://totp/{label}?secret={secret}&issuer={quote('FINPILOT')}&algorithm=SHA1&digits=6&period=30"
 
 
 def mfa_token_for(user) -> str:

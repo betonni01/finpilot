@@ -50,7 +50,7 @@ export async function adminApi(path: string, init: RequestInit = {}, retry = tru
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
   const access = adminAccess();
-  if (access) headers.set('Authorization', `Bearer ${access}`);
+  if (access && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${access}`);
   const mfa = sessionStorage.getItem(MFA);
   if (mfa) headers.set('X-Finpilot-Mfa', mfa);
   const res = await fetch(`${adminServer()}/api${path}`, { ...init, headers });

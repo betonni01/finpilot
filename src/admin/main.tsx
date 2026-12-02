@@ -64,8 +64,9 @@ function Login({ onDone }: { onDone: () => void }) {
     <div className="admin-root admin-login">
       <div className="admin-login-card">
         <div className="admin-mark">F</div>
+        <span className="brand">FINPILOT</span>
         <h1>Administration</h1>
-        <p className="hint">{enroll ? 'Scanne le code, puis saisis les 6 chiffres.' : 'Réservé aux personnes autorisées.'}</p>
+        <p className="hint">{enroll ? 'Scanne le code, puis saisis les 6 chiffres.' : 'Accès réservé à l\'équipe.'}</p>
         {enroll ? (
           <form onSubmit={activate} className="admin-form">
             <p className="admin-note">Google Authenticator, Microsoft Authenticator ou une autre application TOTP.</p>

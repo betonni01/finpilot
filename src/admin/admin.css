@@ -333,19 +333,32 @@
 .admin-root .text-slate-500,
 .admin-root .text-slate-600 { color: var(--muted); }
 
-.admin-root input,
-.admin-root select,
-.admin-root textarea {
+.admin-app input,
+.admin-app select,
+.admin-app textarea {
   border-color: var(--line-strong) !important;
   border-radius: var(--radius-sm) !important;
   background: #fff !important;
   box-shadow: none !important;
 }
 
-.admin-root input:focus,
-.admin-root select:focus,
-.admin-root textarea:focus {
+.admin-app input:focus,
+.admin-app select:focus,
+.admin-app textarea:focus {
   border-color: var(--emerald) !important;
+  box-shadow: 0 0 0 4px var(--emerald-ring) !important;
+}
+
+.admin-login input {
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 14px !important;
+  background: rgba(15, 23, 42, 0.55) !important;
+  color: #f8fafc !important;
+  box-shadow: none !important;
+}
+
+.admin-login input:focus {
+  border-color: rgba(16, 185, 129, 0.7) !important;
   box-shadow: 0 0 0 4px var(--emerald-ring) !important;
 }
 

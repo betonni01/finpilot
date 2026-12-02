@@ -1170,7 +1170,32 @@ def pilot_promos(request):
         promo = PromoCode.objects.create(code=code, percent=int(request.data.get("percent") or 0), amount_off=int(request.data.get("amount_off") or 0), currency=str(request.data.get("currency", ""))[:8], max_uses=int(request.data.get("max_uses") or 0), active=True, plan=Plan.objects.filter(code=request.data.get("plan")).first())
         audit(request, "promo.create", "promo", promo.code)
         return Response({"id": promo.id, "code": promo.code}, status=201)
-    return Response({"promos": [{"id": p.id, "code": p.code, "percent": p.percent, "amount_off": p.amount_off, "currency": p.currency, "uses": p.uses, "max_uses": p.max_uses, "active": p.active, "plan": p.plan.code if p.plan_id else ""} for p in PromoCode.objects.order_by("-id")]})
+    return Response({"promos": [_promo_row(p) for p in PromoCode.objects.order_by("-id")]})
+
+
+def _promo_row(p):
+    return {"id": p.id, "code": p.code, "percent": p.percent, "amount_off": p.amount_off, "currency": p.currency, "uses": p.uses, "max_uses": p.max_uses, "active": p.active, "plan": p.plan.code if p.plan_id else ""}
+
+
+@api_view(["PATCH"])
+def pilot_promo(request, pk):
+    _, deny = guard(request, "subscriptions.manage")
+    if deny:
+        return deny
+    promo = PromoCode.objects.filter(pk=pk).first()
+    if not promo:
+        return _err("Introuvable.", 404)
+    if "active" in request.data:
+        promo.active = bool(request.data.get("active"))
+    if "percent" in request.data:
+        promo.percent = int(request.data.get("percent") or 0)
+    if "amount_off" in request.data:
+        promo.amount_off = int(request.data.get("amount_off") or 0)
+    if "max_uses" in request.data:
+        promo.max_uses = int(request.data.get("max_uses") or 0)
+    promo.save()
+    audit(request, "promo.update", "promo", promo.code, after={"active": promo.active})
+    return Response(_promo_row(promo))
 
 
 @api_view(["PATCH"])

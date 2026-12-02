@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Bell, CreditCard, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, Menu, ScrollText, Settings, Shield, SlidersHorizontal, Ticket, TriangleAlert, Users, Wallet } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../../ui/ui';
 import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from '../../admin/session';
@@ -24,6 +25,38 @@ const ICONS: Record<string, typeof Shield> = {
   roles: Shield, journal: ScrollText, incidents: TriangleAlert, rapports: FileBarChart, sauvegardes: Database, parametres: Settings,
 };
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR') : '-');
+const dayLabel = (value: unknown) => {
+  const parts = String(value).slice(0, 10).split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}` : String(value);
+};
+
+function Trend({ data, xKey, yKey, color, kind }: { data: Record<string, unknown>[]; xKey: string; yKey: string; color: string; kind: 'line' | 'bar' }) {
+  if (!data.length) return <p className="text-sm text-slate-500">Pas encore de données sur cette période.</p>;
+  const axis = { fontSize: 11, fill: '#64748b' };
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        {kind === 'line' ? (
+          <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.18} vertical={false} />
+            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={24} tickFormatter={dayLabel} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={56} allowDecimals={false} />
+            <Tooltip labelFormatter={(v) => dayLabel(v)} />
+            <Line type="monotone" dataKey={yKey} stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} />
+          </LineChart>
+        ) : (
+          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.18} vertical={false} />
+            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={16} tickFormatter={dayLabel} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+            <Tooltip labelFormatter={(v) => dayLabel(v)} />
+            <Bar dataKey={yKey} fill={color} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+          </BarChart>
+        )}
+      </ResponsiveContainer>
+    </div>
+  );
+}
 
 function usePilot(path: string) {
   const [data, setData] = useState<any>(null);
@@ -69,8 +102,10 @@ function Tableau() {
         <Stat label="Paiements" value={`${data.payments.succeeded} ok`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Card title="Par pays">{data.by_country.map((r: any) => <div key={r.country} className="flex justify-between text-sm"><span>{r.country}</span><span>{r.n}</span></div>)}</Card>
-        <Card title="Par formule">{data.by_plan.map((r: any) => <div key={r.plan__code} className="flex justify-between text-sm"><span>{r.plan__code}</span><span>{r.n}</span></div>)}</Card>
+        <Card title="Inscriptions" subtitle="30 derniers jours"><Trend data={data.curves?.days ?? []} xKey="date" yKey="inscriptions" color="#0f9d58" kind="line" /></Card>
+        <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#16243d" kind="line" /></Card>
+        <Card title="Utilisateurs par pays"><Trend data={data.by_country} xKey="country" yKey="n" color="#24406b" kind="bar" /></Card>
+        <Card title="Abonnements par formule"><Trend data={(data.by_plan as any[]).map((r) => ({ formule: r.plan__code, n: r.n }))} xKey="formule" yKey="n" color="#0f9d58" kind="bar" /></Card>
         <Card title="Abonnements">{Object.entries(data.subscriptions).map(([k, n]) => <div key={k} className="flex justify-between text-sm"><span>{k}</span><span>{String(n)}</span></div>)}</Card>
         <Card title="Fonds de groupe" subtitle="En transit pour les tontines. Ce n'est pas le chiffre d'affaires.">{data.group_funds.map((r: any) => <div key={r.currency} className="text-sm">{r.gross.toLocaleString('fr-FR')} {r.currency}</div>)}{!data.group_funds.length && <p className="text-sm text-slate-500">Aucun.</p>}</Card>
       </div>
@@ -120,31 +155,84 @@ function Utilisateurs() {
   );
 }
 
+function PlanCard({ p, onSaved }: { p: any; onSaved: () => void }) {
+  const ui = useUI();
+  const [name, setName] = useState(p.name);
+  const [description, setDescription] = useState(p.description || '');
+  const [trial, setTrial] = useState(String(p.trial_days ?? 0));
+  const [grace, setGrace] = useState(String(p.grace_days ?? 0));
+  const [prices, setPrices] = useState<any[]>(p.prices || []);
+  async function save() {
+    try {
+      await pilot(`/plans/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ name, description, trial_days: Number(trial) || 0, grace_days: Number(grace) || 0, prices: prices.map((x) => ({ country: x.country || '', cycle: x.cycle, amount: Number(x.amount) || 0, currency: x.currency, active: x.active !== false })), reason: 'mise à jour de la formule' }) });
+      ui.toast('Formule mise à jour.');
+      onSaved();
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  }
+  return (
+    <Card title={name || p.code} subtitle={p.code} action={<Badge tone={p.active ? 'green' : 'slate'}>{p.active ? 'Active' : 'Inactive'}</Badge>}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Nom"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <Field label="Jours d'essai"><Input value={trial} onChange={(e) => setTrial(e.target.value)} /></Field>
+        <Field label="Jours de grâce"><Input value={grace} onChange={(e) => setGrace(e.target.value)} /></Field>
+      </div>
+      <div className="mt-3 space-y-2">
+        {prices.map((x, i) => <div key={`${x.cycle}-${x.currency}-${x.country}-${i}`} className="grid items-center gap-2 sm:grid-cols-4"><span className="text-sm">{x.cycle === 'yearly' ? 'Annuel' : 'Mensuel'} · {x.currency}{x.country ? ` · ${x.country}` : ''}</span><Input className="sm:col-span-2" value={String(x.amount)} onChange={(e) => setPrices(prices.map((row, j) => j === i ? { ...row, amount: e.target.value } : row))} /></div>)}
+      </div>
+      <div className="mt-3 flex gap-2">
+        <Button variant="primary" onClick={save}>Enregistrer</Button>
+        <Button onClick={async () => { try { await pilot(`/plans/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active, reason: 'activation' }) }); onSaved(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.active ? 'Désactiver' : 'Activer'}</Button>
+      </div>
+    </Card>
+  );
+}
+
 function Abonnements() {
   const ui = useUI();
   const { data, load } = usePilot('/plans/');
-  const subs = usePilot('/subscriptions/?expiring=1');
+  const promos = usePilot('/promos/');
   const [userId, setUserId] = useState('');
   const [plan, setPlan] = useState('essentiel');
   const [days, setDays] = useState('30');
   const [reason, setReason] = useState('');
+  const [status, setStatus] = useState('');
+  const [subs, setSubs] = useState<any[]>([]);
+  const [code, setCode] = useState('');
+  const [percent, setPercent] = useState('10');
+  const loadSubs = useCallback(async () => { setSubs((await pilot(`/subscriptions/?status=${status}`)).subscriptions); }, [status]);
+  useEffect(() => { loadSubs().catch((e) => ui.toast((e as Error).message, 'err')); }, [loadSubs]); // eslint-disable-line
+  const touch = async (id: number, body: Record<string, unknown>) => {
+    try { await pilot(`/subscriptions/${id}/`, { method: 'POST', body: JSON.stringify(body) }); ui.toast('Abonnement mis à jour.'); loadSubs(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
   if (!data) return null;
+  const planOptions = (data.plans as any[]).map((p) => ({ value: p.code, label: p.name }));
   return (
     <div className="space-y-4">
-      {data.plans.map((p: any) => <Card key={p.id} title={`${p.name} · ${p.code}`} subtitle={p.description} action={<Badge tone={p.active ? 'green' : 'slate'}>{p.active ? 'Active' : 'Inactive'}</Badge>}>
-        <p className="text-xs text-slate-500">Essai {p.trial_days} j · grâce {p.grace_days} j · {p.prices.map((x: any) => `${x.amount} ${x.currency}/${x.cycle}${x.country ? ' ' + x.country : ''}`).join(' · ')}</p>
-        <div className="mt-2"><Button size="sm" onClick={async () => { await pilot(`/plans/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active, reason: 'activation' }) }); load(); }}>{p.active ? 'Désactiver' : 'Activer'}</Button></div>
-      </Card>)}
+      {data.plans.map((p: any) => <PlanCard key={p.id} p={p} onSaved={load} />)}
       <Card title="Attribution exceptionnelle">
         <div className="grid gap-2 sm:grid-cols-4">
           <Field label="Identifiant utilisateur"><Input value={userId} onChange={(e) => setUserId(e.target.value)} /></Field>
-          <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={(data.plans as any[]).map((p) => ({ value: p.code, label: p.name }))} /></Field>
+          <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={planOptions} /></Field>
           <Field label="Jours"><Input value={days} onChange={(e) => setDays(e.target.value)} /></Field>
           <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </div>
-        <Button className="mt-2" variant="primary" onClick={async () => { try { await pilot('/subscriptions/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), plan, days: Number(days), reason, cycle: 'monthly' }) }); ui.toast('Abonnement accordé'); subs.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Accorder</Button>
+        <Button className="mt-2" variant="primary" onClick={async () => { try { await pilot('/subscriptions/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), plan, days: Number(days), reason, cycle: 'monthly' }) }); ui.toast('Abonnement accordé.'); loadSubs(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Accorder</Button>
       </Card>
-      <Card title="Échéances proches">{(subs.data?.subscriptions ?? []).map((s: any) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{s.email} · {s.plan_name} · {s.status} · {when(s.expires_at)}</span><span className="flex gap-1"><Button size="sm" onClick={() => pilot(`/subscriptions/${s.id}/`, { method: 'POST', body: JSON.stringify({ action: 'extend', days: 30, reason: 'prolongation' }) }).then(subs.load)}>30 jours</Button><Button size="sm" onClick={() => pilot(`/subscriptions/${s.id}/`, { method: 'POST', body: JSON.stringify({ action: 'suspend', reason: 'suspension' }) }).then(subs.load)}>Suspendre</Button></span></div>)}</Card>
+      <Card title="Abonnements en cours">
+        <Select className="mb-3 max-w-xs" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Tous les états' }, { value: 'active', label: 'Actif' }, { value: 'trialing', label: 'Essai' }, { value: 'grace', label: 'Grâce' }, { value: 'suspended', label: 'Suspendu' }, { value: 'cancelled', label: 'Résilié' }]} />
+        <div className="space-y-3">{subs.map((s) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm"><span>{s.email} · {s.plan_name} · {s.status} · {when(s.expires_at)}</span><span className="flex flex-wrap gap-1"><Button size="sm" onClick={() => touch(s.id, { action: 'extend', days: 30, reason: 'prolongation' })}>+ 30 jours</Button><Button size="sm" onClick={() => touch(s.id, { action: 'suspend', reason: 'suspension' })}>Suspendre</Button><Button size="sm" onClick={() => touch(s.id, { action: 'reactivate', reason: 'réactivation' })}>Réactiver</Button><Button size="sm" variant="ghost" onClick={() => touch(s.id, { action: 'cancel', reason: 'résiliation' })}>Résilier</Button></span></div>)}{!subs.length && <p className="text-sm text-slate-500">Aucun abonnement pour ce filtre.</p>}</div>
+      </Card>
+      <Card title="Codes de réduction">
+        <div className="grid gap-2 sm:grid-cols-4">
+          <Field label="Code"><Input value={code} onChange={(e) => setCode(e.target.value)} /></Field>
+          <Field label="Réduction (%)"><Input value={percent} onChange={(e) => setPercent(e.target.value)} /></Field>
+          <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={[{ value: '', label: 'Toutes' }, ...planOptions]} /></Field>
+          <div className="flex items-end"><Button onClick={async () => { try { await pilot('/promos/', { method: 'POST', body: JSON.stringify({ code, percent: Number(percent) || 0, plan }) }); setCode(''); ui.toast('Code créé.'); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></div>
+        </div>
+        <div className="mt-3 space-y-2">{(promos.data?.promos ?? []).map((p: any) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{p.code} · {p.percent ? `${p.percent} %` : `${p.amount_off} ${p.currency}`} · {p.uses}/{p.max_uses || '∞'} · {p.plan || 'toutes'}</span><Button size="sm" onClick={async () => { try { await pilot(`/promos/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) }); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.active ? 'Désactiver' : 'Activer'}</Button></div>)}</div>
+      </Card>
     </div>
   );
 }
@@ -166,46 +254,148 @@ function Paiements() {
   );
 }
 
+function ProviderCard({ p, onSaved }: { p: any; onSaved: () => void }) {
+  const ui = useUI();
+  const [name, setName] = useState(p.name);
+  const [fee, setFee] = useState(String(p.fee_percent ?? 0));
+  const [fixed, setFixed] = useState(String(p.fee_fixed ?? 0));
+  const [secret, setSecret] = useState('');
+  const [hook, setHook] = useState('');
+  async function save(extra: Record<string, unknown> = {}) {
+    try {
+      await pilot(`/providers/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ name, fee_percent: fee, fee_fixed: Number(fixed) || 0, secret, webhook_secret: hook, ...extra }) });
+      setSecret(''); setHook(''); ui.toast('Prestataire mis à jour.'); onSaved();
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  }
+  return (
+    <Card title={name || p.code} subtitle={p.code}>
+      <div className="mb-2 flex flex-wrap items-center gap-2 text-sm"><Badge tone={p.active ? 'green' : 'slate'}>{p.active ? 'Actif' : 'Inactif'}</Badge><Badge>{p.mode}</Badge>{p.secret_set && <span>Clé {p.secret_hint}</span>}{p.webhook_set && <span>Notification {p.webhook_hint}</span>}</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Nom"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Frais (%)"><Input value={fee} onChange={(e) => setFee(e.target.value)} /></Field>
+        <Field label="Frais fixes"><Input value={fixed} onChange={(e) => setFixed(e.target.value)} /></Field>
+        <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Nouvelle clé API, jamais réaffichée" />
+        <Input type="password" value={hook} onChange={(e) => setHook(e.target.value)} placeholder="Secret de notification" />
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" variant="primary" onClick={() => save()}>Enregistrer</Button>
+        <Button size="sm" onClick={() => save({ active: !p.active })}>{p.active ? 'Désactiver' : 'Activer'}</Button>
+        {p.code !== 'sandbox' && <Button size="sm" onClick={() => save({ mode: p.mode === 'live' ? 'test' : 'live', active: p.mode !== 'live' })}>{p.mode === 'live' ? 'Repasser en test' : 'Mode production'}</Button>}
+      </div>
+    </Card>
+  );
+}
+
 function Prestataires() {
   const { data, load } = usePilot('/providers/');
   const ui = useUI();
-  const [secret, setSecret] = useState('');
-  const [hook, setHook] = useState('');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
   if (!data) return null;
-  return <div className="space-y-3">{data.providers.map((p: any) => <Card key={p.id} title={p.name} subtitle={`Frais ${p.fee_percent} % + ${p.fee_fixed} · confirmation moyenne ${p.avg_confirm_seconds}s`}>
-    <div className="flex flex-wrap items-center gap-2 text-sm"><Badge tone={p.active ? 'green' : 'slate'}>{p.active ? 'Actif' : 'Inactif'}</Badge><Badge>{p.mode}</Badge>{p.secret_set && <span>Clé {p.secret_hint}</span>}{p.webhook_set && <span>Notification {p.webhook_hint}</span>}</div>
-    <div className="mt-2 grid gap-2 sm:grid-cols-2"><Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="Nouvelle clé API, jamais réaffichée" /><Input type="password" value={hook} onChange={(e) => setHook(e.target.value)} placeholder="Secret de notification" /></div>
-    <div className="mt-2 flex flex-wrap gap-2">
-      <Button size="sm" onClick={async () => { await pilot(`/providers/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active, secret, webhook_secret: hook }) }); setSecret(''); setHook(''); load(); }}>Enregistrer</Button>
-      {p.code !== 'sandbox' && <Button size="sm" onClick={async () => { try { await pilot(`/providers/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ mode: p.mode === 'live' ? 'test' : 'live', active: p.mode !== 'live' }) }); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.mode === 'live' ? 'Repasser en test' : 'Mode production'}</Button>}
-    </div>
-  </Card>)}</div>;
+  return <div className="space-y-3">
+    <Card title="Nouveau prestataire"><div className="flex flex-wrap gap-2"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" /><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom" /><Button onClick={async () => { try { await pilot('/providers/', { method: 'POST', body: JSON.stringify({ code, name }) }); setCode(''); setName(''); ui.toast('Prestataire créé.'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Ajouter</Button></div></Card>
+    {data.providers.map((p: any) => <ProviderCard key={p.id} p={p} onSaved={load} />)}
+  </div>;
+}
+
+function CountryCard({ c, methods, providers, onSaved }: { c: any; methods: any[]; providers: any[]; onSaved: () => void }) {
+  const ui = useUI();
+  const [name, setName] = useState(c.name);
+  const [currency, setCurrency] = useState(c.currency);
+  const [dial, setDial] = useState(c.dial || '');
+  const [note, setNote] = useState(c.billing_note || '');
+  const [method, setMethod] = useState('mtn');
+  const [label, setLabel] = useState('');
+  const [provider, setProvider] = useState(providers[0]?.code || 'mtn');
+  const mine = methods.filter((m) => m.country === c.code);
+  async function save(extra: Record<string, unknown> = {}) {
+    try { await pilot(`/countries/${c.code}/`, { method: 'PATCH', body: JSON.stringify({ name, currency, dial, billing_note: note, ...extra }) }); ui.toast('Pays mis à jour.'); onSaved(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); }
+  }
+  return (
+    <Card title={`${name} (${c.code})`} action={<Button size="sm" onClick={() => save({ active: !c.active })}>{c.active ? 'Désactiver' : 'Activer'}</Button>}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Nom"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Devise"><Input value={currency} onChange={(e) => setCurrency(e.target.value)} /></Field>
+        <Field label="Indicatif"><Input value={dial} onChange={(e) => setDial(e.target.value)} /></Field>
+        <Field label="Note de facturation"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      </div>
+      <Button className="mt-2" variant="primary" size="sm" onClick={() => save()}>Enregistrer</Button>
+      <div className="mt-3 space-y-1 text-sm">{mine.map((m) => <div key={m.id} className="flex items-center justify-between"><span>{m.label} · {m.provider}</span><Button size="sm" variant="ghost" onClick={async () => { try { await pilot('/methods/', { method: 'POST', body: JSON.stringify({ country: c.code, code: m.code, label: m.label, provider: m.provider, active: !m.active }) }); onSaved(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{m.active ? 'Couper' : 'Activer'}</Button></div>)}{!mine.length && <p className="text-slate-500">Aucun moyen de paiement.</p>}</div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-4">
+        <Input value={method} onChange={(e) => setMethod(e.target.value)} placeholder="Code" />
+        <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Libellé" />
+        <Select value={provider} onChange={(e) => setProvider(e.target.value)} options={providers.map((p) => ({ value: p.code, label: p.name }))} />
+        <Button onClick={async () => { try { await pilot('/methods/', { method: 'POST', body: JSON.stringify({ country: c.code, code: method, label: label || method, provider, active: true }) }); setLabel(''); ui.toast('Moyen ajouté.'); onSaved(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Ajouter</Button>
+      </div>
+    </Card>
+  );
 }
 
 function Pays() {
   const { data, load } = usePilot('/countries/');
-  const [code, setCode] = useState(''); const [name, setName] = useState(''); const [currency, setCurrency] = useState('XOF'); const [dial, setDial] = useState('+');
+  const providers = usePilot('/providers/');
+  const ui = useUI();
+  const [code, setCode] = useState(''); const [name, setName] = useState(''); const [currency, setCurrency] = useState('XOF'); const [dial, setDial] = useState('+229');
   if (!data) return null;
-  return <div className="space-y-3"><Card title="Nouveau pays"><div className="grid gap-2 sm:grid-cols-4"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" /><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom" /><Input value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="Devise" /><Input value={dial} onChange={(e) => setDial(e.target.value)} placeholder="Indicatif" /></div><Button className="mt-2" onClick={async () => { await pilot('/countries/', { method: 'POST', body: JSON.stringify({ code, name, currency, dial, languages: ['fr'] }) }); load(); }}>Ajouter</Button></Card>
-    {data.countries.map((c: any) => <Card key={c.code} title={`${c.name} (${c.code})`} subtitle={`${c.currency} · ${c.dial} · ${c.languages.join(', ')} · ${c.date_format}`} action={<Button size="sm" onClick={async () => { await pilot(`/countries/${c.code}/`, { method: 'PATCH', body: JSON.stringify({ active: !c.active }) }); load(); }}>{c.active ? 'Désactiver' : 'Activer'}</Button>}>
-      <p className="text-xs text-slate-500">{data.methods.filter((m: any) => m.country === c.code).map((m: any) => m.label).join(' · ') || 'Aucun moyen'}</p>
-    </Card>)}</div>;
+  return <div className="space-y-3"><Card title="Nouveau pays"><div className="grid gap-2 sm:grid-cols-4"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" /><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom" /><Input value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="Devise" /><Input value={dial} onChange={(e) => setDial(e.target.value)} placeholder="Indicatif" /></div><Button className="mt-2" onClick={async () => { try { await pilot('/countries/', { method: 'POST', body: JSON.stringify({ code, name, currency, dial, languages: ['fr'] }) }); ui.toast('Pays ajouté.'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Ajouter</Button></Card>
+    {data.countries.map((c: any) => <CountryCard key={c.code} c={c} methods={data.methods} providers={providers.data?.providers ?? []} onSaved={load} />)}</div>;
+}
+
+function FeatureCard({ f, onSaved }: { f: any; onSaved: () => void }) {
+  const ui = useUI();
+  const [name, setName] = useState(f.name);
+  const [message, setMessage] = useState(f.unavailable_message || '');
+  async function save(extra: Record<string, unknown> = {}) {
+    try { await pilot('/features/', { method: 'PATCH', body: JSON.stringify({ code: f.code, name, unavailable_message: message, ...extra }) }); ui.toast('Fonction mise à jour.'); onSaved(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); }
+  }
+  return (
+    <Card title={name || f.code} subtitle={f.code} action={<Button size="sm" onClick={() => save({ enabled: !f.enabled })}>{f.enabled ? 'Désactiver' : 'Activer'}</Button>}>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label="Nom affiché"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Message si indisponible"><Input value={message} onChange={(e) => setMessage(e.target.value)} /></Field>
+      </div>
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <Field label="Diffusion"><Select value={f.rollout} onChange={(e) => save({ rollout: e.target.value })} options={[{ value: 'on', label: 'Tout le monde' }, { value: 'off', label: 'Coupée' }, { value: 'test', label: 'Essai interne' }, { value: 'country', label: 'Pays choisis' }]} /></Field>
+        <Button variant="primary" onClick={() => save()}>Enregistrer</Button>
+      </div>
+    </Card>
+  );
 }
 
 function Fonctions() {
   const { data, load } = usePilot('/features/');
   if (!data) return null;
-  return <div className="space-y-2">{data.features.map((f: any) => <Card key={f.code} title={f.name} subtitle={f.code} action={<Button size="sm" onClick={async () => { await pilot('/features/', { method: 'PATCH', body: JSON.stringify({ code: f.code, enabled: !f.enabled }) }); load(); }}>{f.enabled ? 'Désactiver' : 'Activer'}</Button>}><div className="flex gap-2"><Select value={f.rollout} onChange={async (e) => { await pilot('/features/', { method: 'PATCH', body: JSON.stringify({ code: f.code, rollout: e.target.value }) }); load(); }} options={['on', 'off', 'test', 'country'].map((v) => ({ value: v, label: v === 'on' ? 'Tout le monde' : v === 'off' ? 'Coupée' : v === 'test' ? 'Essai interne' : 'Pays choisis' }))} /></div></Card>)}</div>;
+  return <div className="space-y-2">{data.features.map((f: any) => <FeatureCard key={f.code} f={f} onSaved={load} />)}</div>;
+}
+
+function TemplateCard({ t, onSaved }: { t: any; onSaved: () => void }) {
+  const ui = useUI();
+  const [subject, setSubject] = useState(t.subject || '');
+  const [body, setBody] = useState(t.body || '');
+  return (
+    <div className="space-y-2 border-b border-slate-100 py-3">
+      <p className="text-xs text-slate-500">{t.kind} · {t.channel}</p>
+      <Field label="Objet"><Input value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
+      <Field label="Texte"><Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
+      <div className="flex gap-2">
+        <Button size="sm" variant="primary" onClick={async () => { try { await pilot(`/templates/${t.id}/`, { method: 'PUT', body: JSON.stringify({ subject, body, active: t.active }) }); ui.toast('Modèle enregistré.'); onSaved(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Enregistrer</Button>
+        <Button size="sm" onClick={async () => { try { await pilot(`/templates/${t.id}/`, { method: 'PUT', body: JSON.stringify({ subject, body, active: !t.active }) }); onSaved(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{t.active ? 'Désactiver' : 'Activer'}</Button>
+      </div>
+    </div>
+  );
 }
 
 function Notifications() {
+  const ui = useUI();
   const tpl = usePilot('/templates/');
   const msg = usePilot('/messages/');
   const [userId, setUserId] = useState('');
   const [body, setBody] = useState('');
   return <div className="space-y-4">
-    <Card title="Message technique ciblé"><div className="flex gap-2"><Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="Identifiant" /><Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" /><Button onClick={() => pilot('/notify/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), body }) })}>Envoyer</Button></div></Card>
-    <Card title="Modèles">{(tpl.data?.templates ?? []).map((t: any) => <p key={t.id} className="text-sm"><b>{t.kind}</b> · {t.channel} · {t.active ? 'actif' : 'inactif'}. {t.subject}</p>)}</Card>
+    <Card title="Message à un utilisateur"><div className="flex gap-2"><Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="Identifiant" /><Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" /><Button onClick={async () => { try { await pilot('/notify/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), body }) }); ui.toast('Message envoyé.'); setBody(''); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Envoyer</Button></div></Card>
+    <Card title="Modèles de messages">{(tpl.data?.templates ?? []).map((t: any) => <TemplateCard key={t.id} t={t} onSaved={tpl.load} />)}</Card>
     <Card title="Envois">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="flex justify-between gap-2 text-xs"><span>{m.channel} · {m.kind} · {m.destination} · {m.status} {m.error}</span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}</Card>
   </div>;
 }
@@ -247,16 +437,50 @@ function Incidents() {
 }
 
 function Parametres() {
+  const ui = useUI();
   const { data, load } = usePilot('/settings/');
-  const [msg, setMsg] = useState('');
-  if (!data) return null;
-  return <Card title="Plateforme" subtitle={data.version_label}>
-    <div className="space-y-2 text-sm"><p>{data.name} {data.legal_name}</p><p>Conservation {data.retention_days} jours · anonymisation après {data.anonymize_after_days} jours · {data.max_login_attempts} essais / {data.lockout_minutes} min</p>
-      <Button onClick={async () => { await pilot('/settings/', { method: 'PUT', body: JSON.stringify({ maintenance: !data.maintenance, maintenance_message: msg || data.maintenance_message }) }); load(); }}>{data.maintenance ? 'Sortir de maintenance' : 'Activer la maintenance'}</Button>
-      <Input value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Message d'indisponibilité" />
-      {data.legal.map((d: any) => <p key={d.id}><b>{d.kind}</b> v{d.version} {d.active ? '(en vigueur)' : ''}</p>)}
+  const [form, setForm] = useState<any>(null);
+  const [legalKind, setLegalKind] = useState('terms');
+  const [legalVersion, setLegalVersion] = useState('');
+  const [legalBody, setLegalBody] = useState('');
+  useEffect(() => {
+    if (data) setForm({ name: data.name || '', legal_name: data.legal_name || '', support_email: data.support_email || '', announcement: data.announcement || '', maintenance_message: data.maintenance_message || '', retention_days: String(data.retention_days ?? ''), anonymize_after_days: String(data.anonymize_after_days ?? ''), max_login_attempts: String(data.max_login_attempts ?? ''), lockout_minutes: String(data.lockout_minutes ?? '') });
+  }, [data]);
+  if (!data || !form) return null;
+  const set = (key: string, value: string) => setForm({ ...form, [key]: value });
+  async function save(extra: Record<string, unknown> = {}) {
+    try {
+      await pilot('/settings/', { method: 'PUT', body: JSON.stringify({ ...form, retention_days: Number(form.retention_days) || 0, anonymize_after_days: Number(form.anonymize_after_days) || 0, max_login_attempts: Number(form.max_login_attempts) || 0, lockout_minutes: Number(form.lockout_minutes) || 0, ...extra }) });
+      ui.toast('Paramètres enregistrés.');
+      load();
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  }
+  return <div className="space-y-4"><Card title="Plateforme" subtitle={data.version_label}>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="Nom"><Input value={form.name} onChange={(e) => set('name', e.target.value)} /></Field>
+      <Field label="Raison sociale"><Input value={form.legal_name} onChange={(e) => set('legal_name', e.target.value)} /></Field>
+      <Field label="E-mail de support"><Input value={form.support_email} onChange={(e) => set('support_email', e.target.value)} /></Field>
+      <Field label="Annonce visible"><Input value={form.announcement} onChange={(e) => set('announcement', e.target.value)} /></Field>
+      <Field label="Conservation (jours)"><Input value={form.retention_days} onChange={(e) => set('retention_days', e.target.value)} /></Field>
+      <Field label="Anonymisation après (jours)"><Input value={form.anonymize_after_days} onChange={(e) => set('anonymize_after_days', e.target.value)} /></Field>
+      <Field label="Essais de connexion"><Input value={form.max_login_attempts} onChange={(e) => set('max_login_attempts', e.target.value)} /></Field>
+      <Field label="Blocage (minutes)"><Input value={form.lockout_minutes} onChange={(e) => set('lockout_minutes', e.target.value)} /></Field>
+      <Field label="Message de maintenance" className="sm:col-span-2"><Input value={form.maintenance_message} onChange={(e) => set('maintenance_message', e.target.value)} /></Field>
     </div>
-  </Card>;
+    <div className="mt-3 flex flex-wrap gap-2">
+      <Button variant="primary" onClick={() => save()}>Enregistrer</Button>
+      <Button onClick={() => save({ maintenance: !data.maintenance })}>{data.maintenance ? 'Sortir de maintenance' : 'Activer la maintenance'}</Button>
+    </div>
+  </Card>
+  <Card title="Documents légaux">
+    {data.legal.map((d: any) => <p key={d.id} className="text-sm"><b>{d.kind === 'privacy' ? 'Confidentialité' : 'Conditions'}</b> v{d.version} {d.active ? '(en vigueur)' : ''}</p>)}
+    <div className="mt-3 grid gap-2">
+      <Select value={legalKind} onChange={(e) => setLegalKind(e.target.value)} options={[{ value: 'terms', label: 'Conditions' }, { value: 'privacy', label: 'Confidentialité' }]} />
+      <Input value={legalVersion} onChange={(e) => setLegalVersion(e.target.value)} placeholder="Version, ex. 1.1" />
+      <Textarea rows={4} value={legalBody} onChange={(e) => setLegalBody(e.target.value)} placeholder="Nouveau texte. Il remplace la version en vigueur." />
+      <Button onClick={async () => { try { await pilot('/legal/', { method: 'POST', body: JSON.stringify({ kind: legalKind, version: legalVersion, body: legalBody }) }); setLegalBody(''); ui.toast('Document publié.'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Publier</Button>
+    </div>
+  </Card></div>;
 }
 
 function Rapports() {

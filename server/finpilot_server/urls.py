@@ -96,5 +96,6 @@ urlpatterns = [
     path("api/pilotage/reports/<str:kind>/", platform_views.pilot_report),
     path("api/pilotage/backups/", platform_views.pilot_backups),
     path("api/pilotage/promos/", platform_views.pilot_promos),
+    path("api/pilotage/promos/<int:pk>/", platform_views.pilot_promo),
     path("api/pilotage/requests/<int:pk>/", platform_views.pilot_requests),
 ]

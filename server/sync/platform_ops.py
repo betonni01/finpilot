@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
 from django.db.models import Count, Sum
+from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -862,6 +863,24 @@ def dashboard(params):
     stuck = MoneyTx.objects.filter(status="pending", created_at__lt=now - timedelta(minutes=30)).count()
     if stuck:
         alerts.append({"kind": "payments", "title": f"{stuck} paiement(s) bloqué(s)", "severity": "warn"})
+    days = []
+    cursor = start.date()
+    last = end.date()
+    while cursor <= last and len(days) < 90:
+        days.append(cursor.isoformat())
+        cursor += timedelta(days=1)
+
+    def day_key(value):
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        return value.isoformat()
+
+    signup_map = {day_key(row["day"]): row["n"] for row in period_users.annotate(day=TruncDate("date_joined")).values("day").annotate(n=Count("id"))}
+    revenue_map: dict[str, dict[str, int]] = {}
+    for row in platform.filter(created_at__gte=start, created_at__lte=end).annotate(day=TruncDate("created_at")).values("day", "currency").annotate(amount=Sum("amount")):
+        revenue_map.setdefault(row["currency"], {})[day_key(row["day"])] = row["amount"] or 0
+    curve_currency = max(revenue_map, key=lambda code: sum(revenue_map[code].values())) if revenue_map else "XOF"
+    curves = [{"date": day, "inscriptions": signup_map.get(day, 0), "montant": revenue_map.get(curve_currency, {}).get(day, 0)} for day in days]
     return {
         "from": start, "to": end,
         "users": {"total": users.count(), "active": active_users, "inactive": users.filter(is_active=False).count(), "new": period_users.count()},
@@ -877,6 +896,7 @@ def dashboard(params):
         "churn_rate": round(cancelled / base, 3),
         "usage": usage,
         "alerts": alerts,
+        "curves": {"currency": curve_currency, "days": curves},
     }
 
 

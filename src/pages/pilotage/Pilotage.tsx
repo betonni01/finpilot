@@ -102,10 +102,10 @@ function Tableau() {
         <Stat label="Paiements" value={`${data.payments.succeeded} ok`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
-        <Card title="Inscriptions" subtitle="30 derniers jours"><Trend data={data.curves?.days ?? []} xKey="date" yKey="inscriptions" color="#059669" kind="line" /></Card>
-        <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#0f172a" kind="line" /></Card>
-        <Card title="Utilisateurs par pays"><Trend data={data.by_country} xKey="country" yKey="n" color="#0ea5e9" kind="bar" /></Card>
-        <Card title="Abonnements par formule"><Trend data={(data.by_plan as any[]).map((r) => ({ formule: r.plan__code, n: r.n }))} xKey="formule" yKey="n" color="#059669" kind="bar" /></Card>
+        <Card title="Inscriptions" subtitle="30 derniers jours"><Trend data={data.curves?.days ?? []} xKey="date" yKey="inscriptions" color="#0f9d58" kind="line" /></Card>
+        <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#16243d" kind="line" /></Card>
+        <Card title="Utilisateurs par pays"><Trend data={data.by_country} xKey="country" yKey="n" color="#24406b" kind="bar" /></Card>
+        <Card title="Abonnements par formule"><Trend data={(data.by_plan as any[]).map((r) => ({ formule: r.plan__code, n: r.n }))} xKey="formule" yKey="n" color="#0f9d58" kind="bar" /></Card>
         <Card title="Abonnements">{Object.entries(data.subscriptions).map(([k, n]) => <div key={k} className="flex justify-between text-sm"><span>{k}</span><span>{String(n)}</span></div>)}</Card>
         <Card title="Fonds de groupe" subtitle="En transit pour les tontines. Ce n'est pas le chiffre d'affaires.">{data.group_funds.map((r: any) => <div key={r.currency} className="text-sm">{r.gross.toLocaleString('fr-FR')} {r.currency}</div>)}{!data.group_funds.length && <p className="text-sm text-slate-500">Aucun.</p>}</Card>
       </div>
@@ -518,12 +518,7 @@ export default function Pilotage() {
     <div className="admin-app">
       {open && <button className="admin-backdrop" aria-label="Fermer le menu" onClick={() => setOpen(false)} />}
       <aside className={`admin-side no-print${open ? ' open' : ''}`}>
-        <div className="admin-brand">
-          <span className="admin-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><path d="M4 17 L9 11 L12 14 L20 5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /><circle cx="20" cy="5" r="1.6" fill="currentColor" /></svg>
-          </span>
-          <div><strong>FINPILOT</strong><span>Administration</span></div>
-        </div>
+        <div className="admin-brand"><span className="admin-mark">F</span><div><strong>FINPILOT</strong><span>Administration</span></div></div>
         <nav className="admin-nav" onClick={() => setOpen(false)}>
           {GROUPS.map((g) => (
             <div key={g.label} className="admin-group">
@@ -539,8 +534,8 @@ export default function Pilotage() {
       <div className="admin-column">
         <header className="admin-header">
           <button className="admin-menu" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Menu size={18} /></button>
-          <div><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p>Les coffres personnels restent privés.</p></div>
-          <button className="admin-out" onClick={() => { clearAdminSession(); location.reload(); }}>Déconnexion</button>
+          <div><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p>Coffres personnels illisibles · opérations de plateforme uniquement</p></div>
+          <button className="admin-out" onClick={() => { clearAdminSession(); location.reload(); }}>Se déconnecter</button>
         </header>
         <main className="admin-main"><div className="admin-main-inner"><Page /></div></main>
       </div>

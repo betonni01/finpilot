@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Copie le moteur ONNX (WebAssembly) dans public/ort pour la reconnaissance vocale privée, sans CDN externe. */
@@ -22,10 +22,29 @@ function copyOrt() {
 }
 const isolation = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 
+/** Le portail publié n'est pas une page de la PWA : son HTML devient la racine de son propre site. */
+function adminSite() {
+  return {
+    name: 'finpilot-admin-site',
+    closeBundle() {
+      mkdirSync('dist-admin', { recursive: true });
+      for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png']) {
+        if (existsSync('public/' + f)) copyFileSync('public/' + f, 'dist-admin/' + f);
+      }
+      if (existsSync('dist-admin/admin.html')) {
+        copyFileSync('dist-admin/admin.html', 'dist-admin/index.html');
+        unlinkSync('dist-admin/admin.html');
+      }
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const single = mode === 'single';
+  const admin = mode === 'admin';
   return {
     base: './',
+    publicDir: admin ? false : 'public',
     resolve: single ? { alias: { 'virtual:pwa-register': '/src/stubs/pwa-register.ts', '@huggingface/transformers': '/src/stubs/transformers.ts' } } : undefined,
     worker: { format: 'es' },
     define: { __SINGLE__: JSON.stringify(single) },
@@ -34,7 +53,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       ...(single
         ? [viteSingleFile()]
-        : [
+        : admin
+          ? [adminSite()]
+          : [
             copyOrt(),
             VitePWA({
               registerType: 'prompt',
@@ -60,9 +81,10 @@ export default defineConfig(({ mode }) => {
           ]),
     ],
     build: {
-      outDir: single ? 'dist-single' : 'dist',
+      outDir: single ? 'dist-single' : admin ? 'dist-admin' : 'dist',
+      emptyOutDir: true,
       chunkSizeWarningLimit: 3000,
-      rollupOptions: single ? undefined : { input: { main: resolve('index.html'), admin: resolve('admin.html') } },
+      rollupOptions: admin ? { input: { admin: resolve('admin.html') } } : undefined,
     },
     server: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },
     preview: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },

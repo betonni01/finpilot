@@ -19,7 +19,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: FINPILOT_CORS_ORIGINS
-        value: https://finpilot-pilotage.web.app,https://finpilot-pilotage.firebaseapp.com
+        value: https://finpilot-pilotage.web.app,https://finpilot-pilotage.firebaseapp.com,https://finpilot-pilotage-admin.web.app,https://finpilot-pilotage-admin.firebaseapp.com
       - key: FINPILOT_PUBLIC_URL
         value: https://finpilot-pilotage.web.app
       - key: FINPILOT_REGISTRATION

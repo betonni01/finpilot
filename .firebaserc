@@ -1,5 +1,13 @@
 {
   "projects": {
     "default": "finpilot-pilotage"
+  },
+  "targets": {
+    "finpilot-pilotage": {
+      "hosting": {
+        "app": ["finpilot-pilotage"],
+        "admin": ["finpilot-pilotage-admin"]
+      }
+    }
   }
 }

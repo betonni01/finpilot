@@ -4,6 +4,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
+from corsheaders.defaults import default_headers
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -87,6 +88,7 @@ SIMPLE_JWT = {
 
 CORS_ALLOWED_ORIGINS = env_list("FINPILOT_CORS_ORIGINS")
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
+CORS_ALLOW_HEADERS = list(default_headers) + ["x-finpilot-mfa"]
 
 # Inscription : "open" (libre, pour les essais), "invite" (code requis) ou "closed". Le tout premier compte devient administrateur.
 FINPILOT_REGISTRATION = os.environ.get("FINPILOT_REGISTRATION", "open").lower()

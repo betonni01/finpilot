@@ -92,7 +92,7 @@ export function Board({ view, updated, onForget }: { view: TontineView; updated?
                     const v = paidFor(p.id, d);
                     const st = v >= view.amount ? 'ok' : v > 0 ? 'part' : d < ref ? 'late' : 'todo';
                     const ben = view.type === 'tontine' && order[all.indexOf(d) % order.length]?.id === p.id;
-                    return <td key={d} className="px-1 py-1 text-center"><span className={`inline-flex h-8 min-w-12 items-center justify-center rounded-lg px-1 text-xs font-medium ${st === 'ok' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : st === 'part' ? 'bg-amber-100 text-amber-800' : st === 'late' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500 dark:bg-slate-800'} ${ben ? 'ring-2 ring-violet-400' : ''}`}>{st === 'ok' ? '✓' : st === 'part' ? fmt(v, view.currency, { compact: true }) : st === 'late' ? 'retard' : '—'}</span></td>;
+                    return <td key={d} className="px-1 py-1 text-center"><span className={`inline-flex h-8 min-w-12 items-center justify-center rounded-lg px-1 text-xs font-medium ${st === 'ok' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : st === 'part' ? 'bg-amber-100 text-amber-800' : st === 'late' ? 'bg-rose-100 text-rose-700' : 'bg-slate-100 text-slate-500 dark:bg-slate-800'} ${ben ? 'ring-2 ring-violet-400' : ''}`}>{st === 'ok' ? '✓' : st === 'part' ? fmt(v, view.currency, { compact: true }) : st === 'late' ? 'retard' : '-'}</span></td>;
                   })}
                 </tr>
               ))}

@@ -46,7 +46,7 @@ export default function Accounts() {
   const selAcc = s.accounts.find((a) => a.id === sel);
   return (
     <div className="space-y-5">
-      <PageHeader title="Comptes et portefeuilles" subtitle="Banque, espèces, mobile money, épargne et comptes de projets, chacun dans sa devise"
+      <PageHeader title="Comptes" subtitle="Banque, espèces, Mobile Money et épargne, chacun dans sa devise."
         actions={<>
           <Button icon={<ArrowLeftRight size={16} />} onClick={() => setTr({ kind: 'transfer' })}>Transfert</Button>
           <Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau compte</Button>
@@ -125,7 +125,7 @@ function AccountForm({ initial, onClose }: { initial: Partial<Account> | null; o
     if (!a.name?.trim()) return ui.toast('Nom requis', 'err');
     const at = nowIso();
     await save('accounts', { id: uid(), createdAt: at, updatedAt: at, ...a, name: a.name.trim() } as Account, initial?.id ? `Compte modifié : ${a.name}` : `Compte créé : ${a.name}`);
-    ui.toast('Compte enregistré'); onClose();
+    ui.toast(initial?.id ? 'Compte mis à jour.' : 'Compte enregistré.'); onClose();
   }
   async function remove() {
     const acc = a as Account;

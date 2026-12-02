@@ -74,7 +74,7 @@ export function VoiceSettings() {
             <>
               <Field label="Voix"><Select value={p.voiceURI ?? ''} onChange={(e) => set({ voiceURI: e.target.value || undefined })} options={[{ value: '', label: 'Voix française (sur l\'appareil si possible)' }, ...voices.map((v) => ({ value: v.voiceURI, label: v.localService ? v.name : `${v.name} (en ligne)` }))]} /></Field>
               <Field label={`Vitesse : ${p.rate.toFixed(2).replace('.', ',')}`}><input type="range" min={0.7} max={1.5} step={0.05} value={p.rate} onChange={(e) => set({ rate: Number(e.target.value) })} className="w-full accent-emerald-500" /></Field>
-              <Button size="sm" onClick={() => speak('Ton disponible réel est de 412 euros. Prochain revenu le 28.', p)}>Tester la voix</Button>
+              <Button size="sm" onClick={() => speak('Ton disponible est de 15 000 francs. Prochain revenu le 28.', p)}>Tester la voix</Button>
             </>
           ) : <p className="text-xs text-slate-500">La synthèse vocale n'est pas disponible dans ce navigateur.</p>}
         </div>

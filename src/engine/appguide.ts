@@ -99,7 +99,7 @@ export function answerApp(L: Ledger, qRaw: string, scope: 'entity' | 'topic' = '
   const topics: { re: RegExp; to: string; label: string; explain: string; data?: () => string[] }[] = [
     { re: /coffre|phrase secrete|chiffrement|code pin|verrou/, to: '/parametres', label: 'Paramètres', explain: 'Le coffre chiffre toutes tes données sur cet appareil avec ta phrase secrète (AES-256-GCM). Le code PIN ne la remplace pas : il s\'ajoute après.' },
     { re: /synchron|sauvegarde en ligne|serveur|cloud/, to: '/parametres', label: 'Synchronisation', explain: 'La synchronisation est facultative. Tes enregistrements partent chiffrés : le serveur ne voit ni les montants, ni les libellés, ni les documents.' },
-    { re: /assistant vocal|reconnaissance|micro|voix/, to: '/parametres', label: 'Voix', explain: 'À la voix, une opération (« j\'ai payé 12 euros de courses ») se confirme avant d\'être enregistrée. Une question est répondue avec tes chiffres, sans rien inventer.' },
+    { re: /assistant vocal|reconnaissance|micro|voix/, to: '/parametres', label: 'Voix', explain: 'À la voix, une opération (« j\'ai payé 2 000 francs de transport ») se confirme avant d\'être enregistrée. Une question est répondue avec tes chiffres.' },
     { re: /taux|devises?|parite|conversion/, to: '/parametres', label: 'Devises', explain: `La devise principale est ${L.main}. Un taux manquant compte pour zéro dans les totaux : il se met à jour dans Paramètres.`, data: () => rates(L) },
     { re: /seuil|reserve de securite/, to: '/parametres', label: 'Paramètres', explain: 'La réserve de sécurité est retirée du disponible, pour ne pas tout dépenser.', data: () => [`Réserve de sécurité : **${M(L.s.settings.safetyThreshold)}**. Verrouillage automatique : ${L.s.settings.autoLockMin ? L.s.settings.autoLockMin + ' min' : 'désactivé'}.`] },
     { re: /rappel|notification/, to: '/parametres', label: 'Paramètres', explain: 'Les rappels signalent les échéances à venir.', data: () => [`Rappels ${L.s.settings.notifications ? 'activés' : 'coupés'}, fenêtre de ${L.s.settings.reminderDays} jour(s).`] },
@@ -108,10 +108,10 @@ export function answerApp(L: Ledger, qRaw: string, scope: 'entity' | 'topic' = '
     { re: /journal|historique des modif|audit/, to: '/journal', label: 'Journal', explain: 'Le journal garde la trace des créations, modifications et suppressions sur cet appareil.' },
     { re: /simulation|simulateur|et si/, to: '/simulations', label: 'Simulations', explain: 'Une simulation teste un achat sans rien enregistrer. Dis « simule un téléphone à 900 euros en 3 fois ».' },
     { re: /planification|projection|prevision|scenario/, to: '/planification', label: 'Planification', explain: 'La planification projette le solde jour par jour, en scénario optimiste, réaliste et pessimiste. Les revenus incertains ne comptent qu\'en optimiste.' },
-    { re: /centre de decision|decision|etaler|etalement/, to: '/decision', label: 'Centre de décision', explain: 'Le centre de décision étale plusieurs opérations dans le temps pour éviter de passer sous le seuil de sécurité.' },
+    { re: /centre de decision|decision|etaler|etalement/, to: '/decision', label: 'Décisions', explain: 'Décisions étale plusieurs opérations dans le temps, pour éviter de passer sous ta réserve.' },
     { re: /analyses?|statistiques|graphiques/, to: '/analyses', label: 'Analyses', explain: 'Les analyses montrent l\'évolution des revenus, des dépenses et des catégories, à partir des opérations enregistrées.' },
     { re: /budget/, to: '/budgets', label: 'Budgets', explain: 'Un budget plafonne une catégorie sur la semaine, le mois ou l\'année. L\'application prévient aux seuils que tu as choisis.', data: () => budgets(L, M) },
-    { re: /echeance|engagement|abonnement|facture recurrente|prochaine/, to: '/engagements', label: 'Engagements', explain: 'Un engagement est une règle récurrente (loyer, salaire, abonnement). Il alimente le calendrier et le disponible.', data: () => upcoming(L, M) },
+    { re: /echeance|engagement|abonnement|facture recurrente|prochaine/, to: '/engagements', label: 'Engagements', explain: 'Un engagement est une opération prévue (loyer, revenu, abonnement). Il alimente le calendrier et le disponible.', data: () => upcoming(L, M) },
     { re: /calendrier|agenda/, to: '/calendrier', label: 'Calendrier', explain: 'Le calendrier affiche les engagements jour par jour, y compris ceux en retard ou payés en partie.', data: () => upcoming(L, M) },
     { re: /cotisation|tontine|association/, to: '/cotisations', label: 'Cotisations', explain: 'Une cotisation suit un groupe (tontine, famille, association). L\'organisateur note les versements et peut donner un lien : les autres comptes voient la grille, sans pouvoir la modifier. Celui qui a versé signe, l\'organisateur aussi, puis il clôture le tour.', data: () => { const list = L.s.cotisations.filter((c) => !c.archived); return list.length ? list.slice(0, 4).map((c) => cotisLine(L, c)) : ['Aucune cotisation en cours.']; } },
     { re: /objectif|fonds d'urgence/, to: '/epargne', label: 'Épargne', explain: 'Un objectif d\'épargne a une cible. L\'argent sur un compte non liquide n\'entre pas dans le disponible.', data: () => goalsList(L) },
@@ -137,7 +137,7 @@ export function answerApp(L: Ledger, qRaw: string, scope: 'entity' | 'topic' = '
   }
 
   if (how && /depense|operation|transaction/.test(q)) {
-    return { text: ['Pour noter une dépense, dis « j\'ai payé 12 euros de courses », ou saisis-la dans Transactions. Rien n\'est enregistré sans ta confirmation.'], level: 'info', actions: link('Transactions', '/transactions') };
+    return { text: ['Pour noter une dépense, dis « j\'ai payé 2 000 francs de transport », ou saisis-la dans Transactions. Rien n\'est enregistré sans ta confirmation.'], level: 'info', actions: link('Transactions', '/transactions') };
   }
   if (how && /compte/.test(q)) {
     return { text: ['Un compte se crée dans Comptes : nom, type, devise et solde de départ. Décoche « liquide » pour une épargne qui ne doit pas gonfler le disponible.'], level: 'info', actions: link('Comptes', '/comptes') };

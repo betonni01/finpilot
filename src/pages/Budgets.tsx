@@ -99,7 +99,7 @@ function BudgetForm({ initial, onClose }: { initial: Partial<Budget> | null; onC
   async function submit() {
     if (!b.amount) return ui.toast('Montant requis', 'err');
     await save('budgets', { id: uid(), createdAt: nowIso(), ...b } as Budget, initial?.id ? 'Budget modifié' : 'Budget créé');
-    ui.toast('Budget enregistré'); onClose();
+    ui.toast(initial?.id ? 'Votre budget a été mis à jour.' : 'Budget enregistré.'); onClose();
   }
   return (
     <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier le budget' : 'Nouveau budget'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>

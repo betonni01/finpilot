@@ -37,7 +37,7 @@ export default function Assistant() {
   };
   return (
     <div className="space-y-5">
-      <PageHeader title="Assistant financier" subtitle="Pose une question en français : les réponses sont calculées par le moteur financier à partir de tes données réelles, sans rien inventer." />
+      <PageHeader title="Assistant" subtitle="Pose une question. La réponse vient de tes chiffres." />
       <Card pad={false} className="flex min-h-[60vh] flex-col">
         <div className="scroll-thin flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           {!msgs.length && (

@@ -71,7 +71,7 @@ export default function Decision() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Centre de décision" subtitle="Rassemble tes décisions financières, observe leurs conséquences combinées et obtiens un calendrier réaliste. Rien n'est écrit dans tes comptes tant que tu ne valides pas." />
+      <PageHeader title="Décisions" subtitle="Regroupe plusieurs choix et vois ce que ça change. Rien n'est enregistré tant que tu ne valides pas." />
       <Card title="Mes décisions envisagées" action={<Button size="sm" icon={<Plus size={14} />} onClick={() => setOps([...ops, { id: uid(), label: 'Nouvelle décision', kindHint: 'autre', amount: 5000, date: t0, direction: 'out', mode: 'comptant', priority: 2 }])}>Ajouter</Button>} pad={false}>
         <div className="px-4 pb-3 sm:px-5">
           <Table head={['Décision', 'Type', 'Lien', 'Montant', 'Date souhaitée', 'Au plus tard', 'Priorité', '']}>
@@ -79,7 +79,7 @@ export default function Decision() {
               <tr key={op.id}>
                 <td className={td}><Input className="h-8 min-w-40" value={op.label} onChange={(e) => set(op.id, { label: e.target.value })} /></td>
                 <td className={td}><Select className="h-8 min-w-32" value={op.kindHint} onChange={(e) => set(op.id, { kindHint: e.target.value as Op['kindHint'], linkId: undefined })} options={KINDS} /></td>
-                <td className={td}>{linkOptions(op.kindHint).length ? <Select className="h-8 min-w-32" value={op.linkId ?? ''} onChange={(e) => set(op.id, { linkId: e.target.value || undefined })} options={[{ value: '', label: '—' }, ...linkOptions(op.kindHint)]} /> : <span className="text-xs text-slate-400">—</span>}</td>
+                <td className={td}>{linkOptions(op.kindHint).length ? <Select className="h-8 min-w-32" value={op.linkId ?? ''} onChange={(e) => set(op.id, { linkId: e.target.value || undefined })} options={[{ value: '', label: 'Aucun' }, ...linkOptions(op.kindHint)]} /> : <span className="text-xs text-slate-400">Aucun</span>}</td>
                 <td className={td + ' min-w-32'}><MoneyInput value={op.amount} onChange={(v) => set(op.id, { amount: v ?? 0 })} currency={main} /></td>
                 <td className={td}><Input type="date" className="h-8" value={op.date} onChange={(e) => set(op.id, { date: e.target.value, earliest: e.target.value })} /></td>
                 <td className={td}><Input type="date" className="h-8" value={op.latest ?? ''} onChange={(e) => set(op.id, { latest: e.target.value || null })} /></td>
@@ -109,7 +109,7 @@ export default function Decision() {
             {opt.placed.filter((p) => !p.date).map((p) => <li key={p.op.id} className="text-sm text-rose-600">{p.op.label} : non finançable sur 18 mois avec ce montant.</li>)}
           </ul>
           <Table className="mt-3" head={['Décision', 'Date proposée', 'Décalage', 'Niveau']}>
-            {opt.placed.map((p) => <tr key={p.op.id}><td className={td}>{p.op.label}</td><td className={td + ' text-xs'}>{p.date ? fmtDate(p.date, 'long') : '—'}</td><td className={td + ' text-xs'}>{p.date ? (p.shiftDays ? `+${p.shiftDays} j` : 'aucun') : '—'}</td><td className={td}><LevelBadge level={p.level} /></td></tr>)}
+            {opt.placed.map((p) => <tr key={p.op.id}><td className={td}>{p.op.label}</td><td className={td + ' text-xs'}>{p.date ? fmtDate(p.date, 'long') : '-'}</td><td className={td + ' text-xs'}>{p.date ? (p.shiftDays ? `+${p.shiftDays} j` : 'aucun') : '-'}</td><td className={td}><LevelBadge level={p.level} /></td></tr>)}
           </Table>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="soft" icon={<Wand2 size={15} />} onClick={() => setOps(ops.map((x) => { const p = opt.placed.find((y) => y.op.id === x.id); return p?.date ? { ...x, date: p.date, earliest: p.date } : x; }))}>Reprendre ces dates</Button>

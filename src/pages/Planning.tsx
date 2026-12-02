@@ -50,7 +50,7 @@ export default function Planning() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Planification financière" subtitle="Projection jour par jour : les dates réelles des revenus, charges, remboursements et épargnes sont prises en compte." actions={<Toggle checked={variable} onChange={setVariable} label="Inclure les dépenses variables estimées" />} />
+      <PageHeader title="Planification" subtitle="Ton solde, jour par jour, avec les dates réelles de tes revenus et de tes charges." actions={<Toggle checked={variable} onChange={setVariable} label="Inclure les dépenses variables estimées" />} />
       <Tabs value={h} onChange={setH} items={H} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`Disponible dans ${H.find((x) => x.value === h)?.label}`} value={M(data.r.end.free)} tone={data.r.end.free < 0 ? 'bad' : 'brand'} hint={`solde total ${M(data.r.end.balance)}`} />

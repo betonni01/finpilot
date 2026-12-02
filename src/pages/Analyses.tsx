@@ -13,7 +13,7 @@ export default function Analyses() {
   const [tab, setTab] = useState<'stats' | 'mensuel' | 'annuel' | 'exports'>('stats');
   return (
     <div className="space-y-5">
-      <PageHeader title="Analyses et rapports" subtitle="Statistiques, rapports mensuels et annuels, exports PDF, Excel et CSV" />
+      <PageHeader title="Analyses" subtitle="Tes revenus, tes dépenses et ton épargne, mois par mois." />
       <div className="no-print"><Tabs value={tab} onChange={setTab} items={[{ value: 'stats', label: 'Statistiques' }, { value: 'mensuel', label: 'Rapport mensuel' }, { value: 'annuel', label: 'Rapport annuel' }, { value: 'exports', label: 'Exports' }]} /></div>
       {tab === 'stats' && <Stats />}
       {tab === 'mensuel' && <Monthly />}
@@ -47,7 +47,7 @@ function Stats() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Revenus moyens (3 derniers mois)" value={fmt(Math.round(avgIn), main)} tone="good" />
         <Stat label="Dépenses moyennes (3 derniers mois)" value={fmt(Math.round(avgOut), main)} tone="bad" />
-        <Stat label="Taux d'épargne moyen" value={avgIn ? `${Math.round(((avgIn - avgOut) / avgIn) * 100)} %` : '—'} hint="(revenus − consommation) / revenus" />
+        <Stat label="Taux d'épargne moyen" value={avgIn ? `${Math.round(((avgIn - avgOut) / avgIn) * 100)} %` : '-'} hint="(revenus − consommation) / revenus" />
         <Stat label="Dépense moyenne par jour" value={fmt(Math.round(sum(exp.map((t) => L.txMain(t))) / 90), main)} hint="90 derniers jours" />
       </div>
       <Card title="Revenus, dépenses et solde mensuel (12 mois)"><BarsChart data={series} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} /></Card>

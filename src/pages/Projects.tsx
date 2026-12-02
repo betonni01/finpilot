@@ -22,9 +22,9 @@ export default function Projects() {
   const cur = s.projects.find((p) => p.id === sel);
   return (
     <div className="space-y-5">
-      <PageHeader title="Projets" subtitle="Finances de chaque projet, séparées de tes finances personnelles. Un apport personnel est enregistré comme tel, pas comme une dépense ordinaire."
+      <PageHeader title="Projets" subtitle="L'argent de chaque projet reste à part. Un apport personnel n'est pas une dépense du quotidien."
         actions={<>{cur && <Button onClick={() => setSel(null)}>Tous les projets</Button>}<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau projet</Button></>} />
-      {!cur && (!list.length ? <Card><Empty icon={<FolderKanban size={36} />} title="Aucun projet" text="Boutique, atelier, activité indépendante, projet associatif… Pilote le budget, les financements et la trésorerie de chacun." action={<Button variant="primary" onClick={() => setForm({})}>Créer un projet</Button>} /></Card> : (
+      {!cur && (!list.length ? <Card><Empty icon={<FolderKanban size={36} />} title="Aucun projet" text="Boutique, atelier ou activité. Suis les rentrées et les dépenses de chacun." action={<Button variant="primary" onClick={() => setForm({})}>Créer un projet</Button>} /></Card> : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {list.map((p) => {
             const st = L.projectStats(p);
@@ -117,7 +117,7 @@ function ProjectDetail({ p, onEdit }: { p: Project; onEdit: () => void }) {
         <Stat label="Recettes générées" value={fmt(st.revenues, c)} tone="good" hint={`prévues : ${fmt(st.plannedIncome, c)}`} />
         <Stat label="Financements et apports" value={fmt(st.financing, c)} hint={`dont personnel ${fmt(st.personalContrib, c)}`} />
         <Stat label="Résultat financier" value={fmt(st.result, c, { sign: true })} tone={st.result >= 0 ? 'good' : 'bad'} hint={st.financing ? `rentabilité ${(roi * 100).toFixed(0)} % des fonds engagés` : undefined} />
-        <Stat label="Objectif financier" value={p.target ? fmt(p.target, c) : '—'} hint={p.target ? `atteint à ${Math.round((st.revenues / p.target) * 100)} %` : monthlyNet ? `flux mensuel planifié ${fmt(monthlyNet, c, { sign: true })}` : undefined} />
+        <Stat label="Objectif financier" value={p.target ? fmt(p.target, c) : '-'} hint={p.target ? `atteint à ${Math.round((st.revenues / p.target) * 100)} %` : monthlyNet ? `flux mensuel planifié ${fmt(monthlyNet, c, { sign: true })}` : undefined} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Budget par phase">

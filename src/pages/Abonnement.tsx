@@ -10,7 +10,7 @@ type Pay = { reference: string; status: string; amount: number; currency: string
 type Sub = { plan: string; plan_name: string; status: string; cycle: string; expires_at: string | null; grace_until: string | null; price_amount: number; currency: string; cancel_at_period_end: boolean } | null;
 
 const STATUS: Record<string, string> = { active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', pending: 'En attente', succeeded: 'Confirmé', failed: 'Échoué', declared: 'Déclaré', refunded: 'Remboursé' };
-const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '—');
+const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '-');
 
 export function ExpiryBanner() {
   const [text, setText] = useState('');
@@ -77,6 +77,7 @@ export default function Abonnement() {
   const [cycle, setCycle] = useState<'monthly' | 'yearly'>('monthly');
   const [promo, setPromo] = useState('');
   const [pending, setPending] = useState<Pay | null>(null);
+  const [hint, setHint] = useState('');
   const load = async (c = country) => {
     const [cat, me] = await Promise.all([api(`/billing/catalog/?country=${c}`), api('/billing/me/')]);
     setCountries(cat.countries); setPlans(cat.plans); setMethods(cat.methods); setMethod(cat.methods[0]?.code ?? '');
@@ -87,22 +88,22 @@ export default function Abonnement() {
   const choose = async (code: string, trial = false) => {
     try {
       const r = await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: code, cycle, country, phone, method, promo, trial }) });
-      if (r.payment) { setPending(r.payment); ui.toast(r.instructions?.hint || 'Paiement lancé', 'info'); }
+      if (r.payment) { setPending(r.payment); setHint(r.instructions?.hint || ''); ui.toast('Le paiement est en attente de confirmation.', 'info'); }
       else { ui.toast(r.trial ? 'Période d\'essai activée' : 'Formule mise à jour'); load(); }
     } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
   const simulate = async () => {
     if (!pending) return;
-    try { await api(`/payments/${pending.reference}/simulate/`, { method: 'POST', body: '{}' }); setPending(null); ui.toast('Abonnement activé'); load(); }
+    try { await api(`/payments/${pending.reference}/simulate/`, { method: 'POST', body: '{}' }); setPending(null); setHint(''); ui.toast('Abonnement activé'); load(); }
     catch (e) { ui.toast((e as Error).message, 'err'); }
   };
   return (
     <div className="space-y-5">
-      <PageHeader title="Abonnement" subtitle="La formule ouvre des fonctions. Elle ne donne à personne l'accès à ton coffre." />
+      <PageHeader title="Abonnement" subtitle="La formule ouvre des fonctions. Elle n'ouvre pas ton coffre." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Formule" value={sub?.plan_name ?? '—'} hint={sub ? STATUS[sub.status] ?? sub.status : 'Sans compte serveur'} />
+        <Stat label="Formule" value={sub?.plan_name ?? '-'} hint={sub ? STATUS[sub.status] ?? sub.status : 'Sans compte serveur'} />
         <Stat label="Échéance" value={when(sub?.expires_at)} hint={sub?.grace_until ? `Grâce jusqu'au ${when(sub.grace_until)}` : sub?.cancel_at_period_end ? 'Résiliation en fin de période' : ''} />
-        <Stat label="Montant" value={sub ? fmt(sub.price_amount, sub.currency) : '—'} hint={sub?.cycle === 'yearly' ? 'par an' : 'par mois'} />
+        <Stat label="Montant" value={sub ? fmt(sub.price_amount, sub.currency) : '-'} hint={sub?.cycle === 'yearly' ? 'par an' : 'par mois'} />
         <Stat label="Paiements" value={String(pays.length)} hint="abonnement seulement" />
       </div>
       <Card title="Souscrire ou renouveler" subtitle="Le montant est fixé par le serveur. En mode test, tu confirmes toi-même : aucun prélèvement réel.">
@@ -110,10 +111,10 @@ export default function Abonnement() {
           <Field label="Pays"><Select value={country} onChange={(e) => { setCountry(e.target.value); load(e.target.value); }} options={countries.map((c) => ({ value: c.code, label: `${c.name} · ${c.currency}` }))} /></Field>
           <Field label="Période"><Select value={cycle} onChange={(e) => setCycle(e.target.value as 'monthly')} options={[{ value: 'monthly', label: 'Mensuel' }, { value: 'yearly', label: 'Annuel' }]} /></Field>
           <Field label="Mobile Money"><Select value={method} onChange={(e) => setMethod(e.target.value)} options={methods.map((m) => ({ value: m.code, label: m.label }))} /></Field>
-          <Field label="Numéro"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+225…" /></Field>
+          <Field label="Numéro"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Numéro Mobile Money" /></Field>
         </div>
         <Field label="Code de réduction" className="mt-3 max-w-xs"><Input value={promo} onChange={(e) => setPromo(e.target.value)} /></Field>
-        {pending && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><Badge tone="amber">{pending.reference}</Badge><span>{fmt(pending.amount, pending.currency)} en attente</span>{pending.test_mode !== false && <Button size="sm" variant="primary" onClick={simulate}>Confirmer le paiement test</Button>}</div>}
+        {pending && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><Badge tone="amber">{pending.reference}</Badge><span>{fmt(pending.amount, pending.currency)} en attente</span>{hint && <span className="text-slate-500">{hint}</span>}{pending.test_mode !== false && <Button size="sm" variant="primary" onClick={simulate}>Confirmer le paiement test</Button>}</div>}
       </Card>
       <div className="grid gap-3 lg:grid-cols-2">
         {plans.map((p) => {

@@ -225,7 +225,7 @@ function Backup() {
       </Card>
       <Card title="Stockage">
         <div className="space-y-2 text-sm">
-          <div className="flex justify-between"><span>Espace utilisé</span><span>{est.usage != null ? `${(est.usage / 1e6).toFixed(1)} Mo` : '—'}{est.quota ? ` sur ${(est.quota / 1e9).toFixed(1)} Go` : ''}</span></div>
+          <div className="flex justify-between"><span>Espace utilisé</span><span>{est.usage != null ? `${(est.usage / 1e6).toFixed(1)} Mo` : '-'}{est.quota ? ` sur ${(est.quota / 1e9).toFixed(1)} Go` : ''}</span></div>
           <div className="flex justify-between"><span>Stockage persistant</span>{est.persisted ? <Badge tone="green">Accordé</Badge> : <Badge tone="amber">Non garanti</Badge>}</div>
           <p className="text-xs text-slate-500">Si le stockage n'est pas persistant, le navigateur peut effacer les données en cas de manque d'espace : installe l'application et fais des sauvegardes régulières.</p>
           <div className="flex justify-between"><span>Volume</span><span>{s.txs.length} opérations · {s.rules.length} engagements · {s.accounts.length} comptes</span></div>

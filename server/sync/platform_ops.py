@@ -75,7 +75,7 @@ ROLES = {
     ]),
 }
 TEMPLATES = {
-    "signup": ("Bienvenue sur FINPILOT", "Bonjour,\nTon compte {email} est créé. Vérifie cette adresse depuis l'application pour sécuriser la récupération."),
+    "signup": ("Ton compte FINPILOT est créé", "Bonjour,\nTon compte {email} est créé. Vérifie cette adresse depuis l'application pour sécuriser la récupération."),
     "payment": ("Paiement FINPILOT", "Ton paiement {reference} de {amount} {currency} est {status}."),
     "contribution": ("Cotisation FINPILOT", "Le paiement {reference} ({label}) est {status}."),
     "renewal": ("Renouvellement d'abonnement", "Ton abonnement {plan} est renouvelé jusqu'au {until}."),
@@ -195,7 +195,10 @@ def _seed():
         AdminRole.objects.update_or_create(code=code, defaults={"name": name, "permissions": perms})
     for kind, (subject, body) in TEMPLATES.items():
         for channel in ("email", "sms", "app"):
-            NotifTemplate.objects.get_or_create(kind=kind, channel=channel, defaults={"subject": subject, "body": body, "active": channel != "sms" or kind in ("security", "expiry", "payment")})
+            row, created = NotifTemplate.objects.get_or_create(kind=kind, channel=channel, defaults={"subject": subject, "body": body, "active": channel != "sms" or kind in ("security", "expiry", "payment")})
+            if not created and kind == "signup" and row.subject == "Bienvenue sur FINPILOT":
+                row.subject = subject
+                row.save(update_fields=["subject"])
     config()
     if not LegalDoc.objects.filter(kind="terms", active=True).exists():
         LegalDoc.objects.create(kind="terms", version="1.0", body="L'usage de FINPILOT est personnel. Les fonds de tontine ne sont pas des revenus de la plateforme.", active=True)

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import '../index.css';
-import { UIProvider, Button, Card, Field, Input } from '../ui/ui';
+import './admin.css';
+import { UIProvider, Button, Field, Input } from '../ui/ui';
 import Pilotage from '../pages/pilotage/Pilotage';
 import { adminAccess, adminApi, rememberMfa, saveAdminSession } from './session';
 import { AuthenticatorQr } from './Authenticator';
@@ -60,32 +61,30 @@ function Login({ onDone }: { onDone: () => void }) {
     }
   };
   return (
-    <div className="flex min-h-full items-center justify-center bg-slate-950 px-4 py-10">
-      <Card className="w-full max-w-md">
-        <div className="mb-4">
-          <div className="text-sm font-bold tracking-wide">FINPILOT</div>
-          <h1 className="text-lg font-semibold">Portail d'administration</h1>
-          <p className="mt-1 text-sm text-slate-500">Réservé aux personnes autorisées. Une application d'authentification est exigée.</p>
-        </div>
+    <div className="admin-root admin-login">
+      <div className="admin-login-card">
+        <div className="admin-mark">F</div>
+        <h1>Administration</h1>
+        <p className="hint">{enroll ? 'Scanne le code, puis saisis les 6 chiffres.' : 'Réservé aux personnes autorisées.'}</p>
         {enroll ? (
-          <form onSubmit={activate} className="space-y-3">
-            <p className="text-sm text-slate-600">Scanne ce code avec Google Authenticator, Microsoft Authenticator ou une autre application TOTP, puis saisis les 6 chiffres.</p>
+          <form onSubmit={activate} className="admin-form">
+            <p className="admin-note">Google Authenticator, Microsoft Authenticator ou une autre application TOTP.</p>
             <AuthenticatorQr otpauth={enroll.otpauth} />
-            <p className="break-all text-center font-mono text-xs text-slate-500">Saisie manuelle : {enroll.secret}</p>
-            <Field label="Code à 6 chiffres"><Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required /></Field>
-            {err && <p className="text-sm text-rose-600">{err}</p>}
+            <p className="admin-secret">Saisie manuelle : {enroll.secret}</p>
+            <Field label="Code"><Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" required /></Field>
+            {err && <p className="admin-error">{err}</p>}
             <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Vérification…' : 'Activer et entrer'}</Button>
           </form>
         ) : (
-          <form onSubmit={submit} className="space-y-3">
+          <form onSubmit={submit} className="admin-form">
             <Field label="Adresse"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
             <Field label="Mot de passe"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
-            {needCode && <Field label="Code d'authentification"><Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="6 chiffres" required /></Field>}
-            {err && <p className="text-sm text-rose-600">{err}</p>}
-            <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Connexion…' : 'Entrer dans le portail'}</Button>
+            {needCode && <Field label="Code"><Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" required /></Field>}
+            {err && <p className="admin-error">{err}</p>}
+            <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</Button>
           </form>
         )}
-      </Card>
+      </div>
     </div>
   );
 }
@@ -93,7 +92,7 @@ function Login({ onDone }: { onDone: () => void }) {
 function Gate() {
   const [ok, setOk] = useState(!!adminAccess());
   if (!ok) return <Login onDone={() => setOk(true)} />;
-  return <HashRouter><Pilotage /></HashRouter>;
+  return <div className="admin-root"><HashRouter><Pilotage /></HashRouter></div>;
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

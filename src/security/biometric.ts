@@ -27,7 +27,7 @@ function prfBytes(cred: PublicKeyCredential): Uint8Array | null {
   return raw && raw.byteLength >= 32 ? new Uint8Array(raw).slice(0, 32) : null;
 }
 
-export const HELLO_HELP = "La reconnaissance faciale n'est pas activée pour ce navigateur. Dans Windows : Paramètres, Comptes, Options de connexion, Reconnaissance faciale (Windows Hello). Ensuite rouvre FINPILOT dans Chrome ou Edge, pas dans une fenêtre intégrée.";
+export const HELLO_HELP = "Le visage n'est pas disponible ici. Active Windows Hello, puis ouvre FINPILOT dans Chrome ou Edge.";
 
 export type BioReady = 'ready' | 'no-hello' | 'unsupported';
 

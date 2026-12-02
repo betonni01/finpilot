@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Shield } from 'lucide-react';
-import { Badge, Button, Card, Empty, Field, Input, PageHeader, Select, Stat, Table, Textarea, td, useUI } from '../../ui/ui';
+import { NavLink, useLocation } from 'react-router-dom';
+import { Bell, CreditCard, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, Menu, ScrollText, Settings, Shield, SlidersHorizontal, Ticket, TriangleAlert, Users, Wallet } from 'lucide-react';
+import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../../ui/ui';
 import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from '../../admin/session';
 import { AuthenticatorQr } from '../../admin/Authenticator';
 
@@ -11,7 +11,19 @@ const NAV = [
   ['support', 'Support'], ['roles', 'Rôles'], ['journal', 'Journal'], ['incidents', 'Incidents'],
   ['parametres', 'Paramètres'], ['rapports', 'Rapports'], ['sauvegardes', 'Sauvegardes'], ['invitations', 'Invitations'],
 ] as const;
-const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR') : '—');
+const GROUPS: { label: string; ids: string[] }[] = [
+  { label: 'Opérations', ids: ['tableau', 'utilisateurs', 'abonnements', 'paiements', 'invitations'] },
+  { label: 'Offre', ids: ['prestataires', 'pays', 'fonctions'] },
+  { label: 'Communication', ids: ['notifications', 'support'] },
+  { label: 'Contrôle', ids: ['roles', 'journal', 'incidents', 'rapports', 'sauvegardes', 'parametres'] },
+];
+const LABEL = Object.fromEntries(NAV) as Record<string, string>;
+const ICONS: Record<string, typeof Shield> = {
+  tableau: LayoutDashboard, utilisateurs: Users, abonnements: CreditCard, paiements: Wallet, invitations: Ticket,
+  prestataires: Landmark, pays: Globe, fonctions: SlidersHorizontal, notifications: Bell, support: LifeBuoy,
+  roles: Shield, journal: ScrollText, incidents: TriangleAlert, rapports: FileBarChart, sauvegardes: Database, parametres: Settings,
+};
+const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR') : '-');
 
 function usePilot(path: string) {
   const [data, setData] = useState<any>(null);
@@ -42,7 +54,7 @@ function Tableau() {
   const { data, err, load } = usePilot('/dashboard/');
   if (err) return <Err text={err} />;
   if (!data) return null;
-  const money = (rows: { currency: string; amount?: number; gross?: number; net?: number }[], key: 'amount' | 'gross' | 'net') => rows.map((r) => `${(r[key] ?? 0).toLocaleString('fr-FR')} ${r.currency}`).join(' · ') || '—';
+  const money = (rows: { currency: string; amount?: number; gross?: number; net?: number }[], key: 'amount' | 'gross' | 'net') => rows.map((r) => `${(r[key] ?? 0).toLocaleString('fr-FR')} ${r.currency}`).join(' · ') || '-';
   return (
     <div className="space-y-4">
       <div className="flex justify-end"><Button onClick={load}>Actualiser</Button></div>
@@ -50,7 +62,7 @@ function Tableau() {
         <Stat label="Utilisateurs" value={String(data.users.total)} hint={`${data.users.active} actifs · ${data.users.new} nouveaux`} />
         <Stat label="Inactifs" value={String(data.users.inactive)} />
         <Stat label="Abonnés payants" value={String(data.subscribers)} />
-        <Stat label="Résiliation" value={data.churn_rate == null ? '—' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
+        <Stat label="Résiliation" value={data.churn_rate == null ? '-' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
         <Stat label="Chiffre d'affaires" value={money(data.revenue, 'gross')} hint="Abonnements confirmés, hors fonds de tontine" />
         <Stat label="Revenu net" value={money(data.revenue, 'net')} />
         <Stat label="MRR" value={money(data.mrr, 'amount')} hint={`ARR ${money(data.arr, 'amount')}`} />
@@ -90,8 +102,8 @@ function Utilisateurs() {
   return (
     <div className="space-y-4">
       <div className="flex gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button onClick={load}>Chercher</Button></div>
-      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '—'}</td><td className={td}>{u.plan || '—'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{u.status}</Badge> : <Badge tone="red">{u.status}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
-      {one && <Card title={one.email} subtitle={`Inscrit ${when(one.date_joined)} · dernière connexion ${when(one.last_login)} · téléphone ${one.phone || '—'}`}>
+      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '-'}</td><td className={td}>{u.plan || '-'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{u.status}</Badge> : <Badge tone="red">{u.status}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
+      {one && <Card title={one.email} subtitle={`Inscrit ${when(one.date_joined)} · dernière connexion ${when(one.last_login)} · téléphone ${one.phone || '-'}`}>
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
         <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -101,7 +113,7 @@ function Utilisateurs() {
           <Button variant="danger" onClick={async () => { if (await ui.confirm({ title: 'Anonymiser ce compte ?', text: 'Le coffre synchronisé est effacé. Les paiements restent, sans l\'identité.', danger: true, typed: 'ANONYMISER' })) act('anonymize'); }}>Anonymiser</Button>
         </div>
         <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => { await pilot(`/users/${one.id}/notes/`, { method: 'POST', body: JSON.stringify({ body: note }) }); setNote(''); open(one.id); }}>Noter</Button></div>
-        <div className="mt-3 space-y-1 text-sm">{one.notes?.map((n: any) => <p key={n.id}>{when(n.at)} · {n.body}</p>)}{one.requests?.map((r: any) => <p key={r.id}><Badge>{r.kind}</Badge> {r.status} — {r.note} <Button size="sm" onClick={async () => { await pilot(`/requests/${r.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); open(one.id); }}>Clore</Button></p>)}</div>
+        <div className="mt-3 space-y-1 text-sm">{one.notes?.map((n: any) => <p key={n.id}>{when(n.at)} · {n.body}</p>)}{one.requests?.map((r: any) => <p key={r.id}><Badge>{r.kind}</Badge> {r.status}. {r.note} <Button size="sm" onClick={async () => { await pilot(`/requests/${r.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); open(one.id); }}>Clore</Button></p>)}</div>
         <Table head={['Paiement', 'Fonds', 'Montant', 'Statut']} className="mt-3">{(one.payments ?? []).map((p: any) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{p.fund}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.status}</td></tr>)}</Table>
       </Card>}
     </div>
@@ -149,7 +161,7 @@ function Paiements() {
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Les lignes « group » appartiennent aux tontines. Elles sont séparées du chiffre d'affaires FINPILOT.</p>
       <div className="flex gap-2"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v || 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
-      <Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']} className="mt-2">{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{p.fund}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '—'}</td><td className={td}>{p.status}{p.disputed ? ' · litige' : ''}</td><td className={td + ' whitespace-nowrap'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>
+      <Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']} className="mt-2">{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{p.fund}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}>{p.status}{p.disputed ? ' · litige' : ''}</td><td className={td + ' whitespace-nowrap'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>
     </div>
   );
 }
@@ -193,7 +205,7 @@ function Notifications() {
   const [body, setBody] = useState('');
   return <div className="space-y-4">
     <Card title="Message technique ciblé"><div className="flex gap-2"><Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="Identifiant" /><Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" /><Button onClick={() => pilot('/notify/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), body }) })}>Envoyer</Button></div></Card>
-    <Card title="Modèles">{(tpl.data?.templates ?? []).map((t: any) => <p key={t.id} className="text-sm"><b>{t.kind}</b> · {t.channel} · {t.active ? 'actif' : 'inactif'} — {t.subject}</p>)}</Card>
+    <Card title="Modèles">{(tpl.data?.templates ?? []).map((t: any) => <p key={t.id} className="text-sm"><b>{t.kind}</b> · {t.channel} · {t.active ? 'actif' : 'inactif'}. {t.subject}</p>)}</Card>
     <Card title="Envois">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="flex justify-between gap-2 text-xs"><span>{m.channel} · {m.kind} · {m.destination} · {m.status} {m.error}</span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}</Card>
   </div>;
 }
@@ -268,28 +280,41 @@ function Invitations() {
   const [note, setNote] = useState('');
   const load = async () => setRows((await adminApi('/admin/invites/')).invites);
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []);
-  return <Card title="Invitations"><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div>{rows.map((i) => <p key={i.id} className="mt-2 font-mono text-sm">{i.code} · {i.note || '—'} · {i.uses}/{i.max_uses} {i.valid ? '' : '· inactive'}</p>)}</Card>;
+  return <Card title="Invitations"><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div>{rows.map((i) => <p key={i.id} className="mt-2 font-mono text-sm">{i.code} · {i.note || '-'} · {i.uses}/{i.max_uses} {i.valid ? '' : '· inactive'}</p>)}</Card>;
 }
 
 const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, prestataires: Prestataires, pays: Pays, fonctions: Fonctions, notifications: Notifications, support: Support, roles: Roles, journal: Journal, incidents: Incidents, parametres: Parametres, rapports: Rapports, sauvegardes: Sauvegardes, invitations: Invitations };
 
 export default function Pilotage() {
   const loc = useLocation();
-  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
   const key = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
   const Page = PAGES[key] ?? Tableau;
   return (
-    <div className="flex min-h-full bg-slate-50 dark:bg-slate-950">
-      <aside className="no-print hidden w-60 shrink-0 border-r border-slate-200 bg-white p-3 lg:block dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-3 px-2"><div className="text-sm font-bold">FINPILOT</div><div className="text-[10px] text-slate-500">Portail d'administration</div></div>
-        {NAV.map(([id, label]) => <NavLink key={id} to={id === 'tableau' ? '/' : `/${id}`} end className={({ isActive }) => `block rounded-lg px-2 py-1.5 text-sm ${isActive ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300'}`}>{label}</NavLink>)}
-        <button onClick={() => { clearAdminSession(); location.reload(); }} className="mt-4 px-2 text-left text-sm text-slate-500">Quitter le portail</button>
+    <div className="admin-app">
+      {open && <button className="admin-backdrop" aria-label="Fermer le menu" onClick={() => setOpen(false)} />}
+      <aside className={`admin-side no-print${open ? ' open' : ''}`}>
+        <div className="admin-brand"><span className="admin-mark">F</span><div><strong>FINPILOT</strong><span>Administration</span></div></div>
+        <nav className="admin-nav" onClick={() => setOpen(false)}>
+          {GROUPS.map((g) => (
+            <div key={g.label} className="admin-group">
+              <p>{g.label}</p>
+              {g.ids.map((id) => {
+                const Icon = ICONS[id] ?? Shield;
+                return <NavLink key={id} to={id === 'tableau' ? '/' : `/${id}`} end className={({ isActive }) => `admin-link${isActive ? ' active' : ''}`}><Icon />{LABEL[id]}</NavLink>;
+              })}
+            </div>
+          ))}
+        </nav>
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-5 sm:px-6">
-        <div className="mb-3 lg:hidden"><Select value={key} onChange={(e) => nav(e.target.value === 'tableau' ? '/' : `/${e.target.value}`)} options={NAV.map(([id, label]) => ({ value: id, label }))} /></div>
-        <PageHeader title="Administration" subtitle="Espace réservé. Les finances personnelles du coffre restent illisibles." />
-        <Page />
-      </main>
+      <div className="admin-column">
+        <header className="admin-header">
+          <button className="admin-menu" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Menu size={18} /></button>
+          <div><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p>Les coffres personnels restent illisibles.</p></div>
+          <button className="admin-out" onClick={() => { clearAdminSession(); location.reload(); }}>Déconnexion</button>
+        </header>
+        <main className="admin-main"><div className="admin-main-inner"><Page /></div></main>
+      </div>
     </div>
   );
 }

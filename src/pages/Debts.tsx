@@ -40,7 +40,7 @@ export default function Debts() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Dettes et créances" subtitle="Ce que tu dois rembourser et ce que les autres te doivent. Chaque remboursement met à jour la dette et le compte concerné."
+      <PageHeader title="Dettes et créances" subtitle="Ce que tu dois, et ce qu'on te doit. Un remboursement met à jour la dette et le compte."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({ direction: tab === 'creance' ? 'creance' : 'dette' })}>{tab === 'creance' ? 'Nouvelle créance' : 'Nouvelle dette'}</Button>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Dettes restantes" value={fmt(L.totalDebts(), main)} tone={L.totalDebts() ? 'bad' : 'good'} />
@@ -112,7 +112,7 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
     if (file) row.docIds = [...(row.docIds ?? []), (await addDoc(file, dette ? 'Reconnaissances de dette' : 'Preuves de prêt', { type: 'debt', id: row.id })).id];
     if (initial?.id) await save('debts', row, 'Dette modifiée');
     else await createDebt(row, cash && acc ? { accountId: acc, date: row.createdAt } : undefined);
-    ui.toast('Enregistré'); onClose();
+    ui.toast(initial?.id ? (dette ? 'Dette mise à jour.' : 'Créance mise à jour.') : (dette ? 'Dette enregistrée.' : 'Créance enregistrée.')); onClose();
   }
   return (
     <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier' : dette ? 'Nouvelle dette' : 'Nouvelle créance'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
@@ -152,7 +152,7 @@ function PayForm({ d, onClose }: { d: Debt | null; onClose: () => void }) {
   useEffect(() => { if (d) { const a = o.accounts[0]?.value ?? ''; setAcc(a); setDate(today()); setNote(''); convertBetween(L.debtRemaining(d), d.currency, L.accCur(a)).then(setAmount); } }, [d]); // eslint-disable-line
   if (!d) return null;
   return (
-    <Modal open onClose={onClose} title={d.direction === 'dette' ? `Rembourser ${d.person}` : `Remboursement de ${d.person}`} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!amount) return; await recordDebtPayment(d, amount, acc, date, note); ui.toast('Remboursement enregistré'); onClose(); }}>Enregistrer</Button></>}>
+    <Modal open onClose={onClose} title={d.direction === 'dette' ? `Rembourser ${d.person}` : `Remboursement de ${d.person}`} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!amount) return; await recordDebtPayment(d, amount, acc, date, note); ui.toast('Remboursement enregistré.'); onClose(); }}>Enregistrer</Button></>}>
       <div className="space-y-3">
         <p className="text-sm text-slate-500">Reste dû : <b>{fmt(L.debtRemaining(d), d.currency)}</b>. Un paiement partiel est possible.</p>
         <div className="grid grid-cols-2 gap-3"><Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency={L.accCur(acc)} /></Field><Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field></div>

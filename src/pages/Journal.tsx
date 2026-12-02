@@ -16,7 +16,7 @@ export default function Journal() {
   }, [ent, q]) ?? [];
   return (
     <div className="space-y-5">
-      <PageHeader title="Journal des modifications" subtitle="Chaque création, modification ou suppression est horodatée avec son motif et l'état avant/après." />
+      <PageHeader title="Journal" subtitle="Ce qui a été ajouté, modifié ou supprimé, avec la date et le motif." />
       <Card>
         <div className="grid gap-2 sm:grid-cols-2">
           <Input placeholder="Rechercher dans les motifs…" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -39,8 +39,8 @@ export default function Journal() {
       </Card>
       <Modal open={!!detail} onClose={() => setDetail(null)} wide title={detail?.summary || 'Détail'}>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><div className="mb-1 text-xs font-medium text-slate-500">Avant</div><pre className="scroll-thin max-h-[50vh] overflow-auto rounded-lg bg-slate-50 p-3 text-[11px] dark:bg-slate-800">{detail?.before ? JSON.stringify(detail.before, null, 2) : '—'}</pre></div>
-          <div><div className="mb-1 text-xs font-medium text-slate-500">Après</div><pre className="scroll-thin max-h-[50vh] overflow-auto rounded-lg bg-slate-50 p-3 text-[11px] dark:bg-slate-800">{detail?.after ? JSON.stringify(detail.after, null, 2) : '—'}</pre></div>
+          <div><div className="mb-1 text-xs font-medium text-slate-500">Avant</div><pre className="scroll-thin max-h-[50vh] overflow-auto rounded-lg bg-slate-50 p-3 text-[11px] dark:bg-slate-800">{detail?.before ? JSON.stringify(detail.before, null, 2) : '-'}</pre></div>
+          <div><div className="mb-1 text-xs font-medium text-slate-500">Après</div><pre className="scroll-thin max-h-[50vh] overflow-auto rounded-lg bg-slate-50 p-3 text-[11px] dark:bg-slate-800">{detail?.after ? JSON.stringify(detail.after, null, 2) : '-'}</pre></div>
         </div>
       </Modal>
     </div>

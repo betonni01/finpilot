@@ -34,7 +34,7 @@ export default function Savings() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Épargne et objectifs" subtitle="L'épargne n'est pas une dépense : elle reste à toi, mais elle est réservée et retirée de ton disponible réel."
+      <PageHeader title="Épargne" subtitle="L'argent mis de côté reste à toi. Il sort seulement du montant que tu peux dépenser."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvel objectif</Button>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Épargne totale" value={fmt(L.totalSavings(), main)} tone="good" />
@@ -65,7 +65,7 @@ export default function Savings() {
         </div>
       </Card>
 
-      {!goals.length ? <Card><Empty icon={<PiggyBank size={36} />} title="Aucun objectif" text="Fonds d'urgence, ordinateur, voyage au Bénin, capital de projet…" action={<Button variant="primary" onClick={() => setForm({})}>Créer un objectif</Button>} /></Card> : (
+      {!goals.length ? <Card><Empty icon={<PiggyBank size={36} />} title="Aucun objectif" text="Fonds d'urgence, téléphone, voyage ou capital." action={<Button variant="primary" onClick={() => setForm({})}>Créer un objectif</Button>} /></Card> : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {goals.map((g) => {
             const saved = L.goalSaved(g);
@@ -82,7 +82,7 @@ export default function Savings() {
                 <div className="mt-2"><Progress value={g.target ? saved / g.target : 0} tone="brand" /></div>
                 <div className="mt-2 space-y-0.5 text-xs text-slate-500">
                   <div>Reste {fmt(left, g.currency)}{g.deadline && <> · avant le {fmtDate(g.deadline)}</>}</div>
-                  {planned > 0 ? <div>Versements programmés {fmt(planned, g.currency)}/mois → atteint {eta ? `en ${fmtDate(eta, 'month')}` : '—'} {g.deadline && (onTrack ? <Badge tone="green">dans les temps</Badge> : <Badge tone="red">en retard</Badge>)}</div> : <div>Aucun versement programmé</div>}
+                  {planned > 0 ? <div>Versements programmés {fmt(planned, g.currency)}/mois → atteint {eta ? `en ${fmtDate(eta, 'month')}` : '-'} {g.deadline && (onTrack ? <Badge tone="green">dans les temps</Badge> : <Badge tone="red">en retard</Badge>)}</div> : <div>Aucun versement programmé</div>}
                   {g.deadline && left > 0 && <div>Pour tenir l'échéance : <b>{fmt(need, g.currency)}/mois</b></div>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1">
@@ -122,7 +122,7 @@ function GoalForm({ initial, onClose }: { initial: Partial<Goal> | null; onClose
   useEffect(() => { if (initial) setG({ currency: main, priority: 2, isEmergency: false, archived: false, ...initial }); }, [initial]); // eslint-disable-line
   const set = (p: Partial<Goal>) => setG((x) => ({ ...x, ...p }));
   return (
-    <Modal open={!!initial} onClose={onClose} title={initial?.id ? "Modifier l'objectif" : 'Nouvel objectif'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!g.name || !g.target) return ui.toast('Nom et montant cible requis', 'err'); await save('goals', { id: uid(), createdAt: nowIso(), ...g } as Goal, 'Objectif enregistré'); ui.toast('Objectif enregistré'); onClose(); }}>Enregistrer</Button></>}>
+    <Modal open={!!initial} onClose={onClose} title={initial?.id ? "Modifier l'objectif" : 'Nouvel objectif'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!g.name || !g.target) return ui.toast('Nom et montant cible requis', 'err'); await save('goals', { id: uid(), createdAt: nowIso(), ...g } as Goal, 'Objectif enregistré'); ui.toast('Objectif enregistré.'); onClose(); }}>Enregistrer</Button></>}>
       <div className="space-y-3">
         <Field label="Nom"><Input value={g.name ?? ''} onChange={(e) => set({ name: e.target.value })} autoFocus placeholder="ex. Voyage au Bénin" /></Field>
         <div className="grid grid-cols-2 gap-3"><Field label="Montant cible"><MoneyInput value={g.target ?? null} onChange={(v) => set({ target: v ?? 0 })} currency={g.currency ?? main} /></Field><Field label="Devise"><Select value={g.currency} onChange={(e) => set({ currency: e.target.value })} options={currencyOptions} /></Field></div>
@@ -146,7 +146,7 @@ function MoveForm({ m, onClose }: { m: { g: Goal; dir: 1 | -1 } | null; onClose:
   if (!m) return null;
   const { g, dir } = m;
   return (
-    <Modal open onClose={onClose} title={`${dir > 0 ? 'Versement' : 'Retrait'} : ${g.name}`} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!amount) return; await goalMovement(g, dir * amount, date, note, acc || undefined); ui.toast('Mouvement enregistré'); onClose(); }}>Enregistrer</Button></>}>
+    <Modal open onClose={onClose} title={`${dir > 0 ? 'Versement' : 'Retrait'} : ${g.name}`} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={async () => { if (!amount) return; await goalMovement(g, dir * amount, date, note, acc || undefined); ui.toast(dir > 0 ? 'Versement enregistré.' : 'Retrait enregistré.'); onClose(); }}>Enregistrer</Button></>}>
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3"><Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency={g.currency} /></Field><Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field></div>
         {g.accountId && <Field label={dir > 0 ? 'Depuis le compte (transfert vers le compte épargne)' : 'Vers le compte'} hint="Laisse vide si l'argent est déjà sur le compte d'épargne."><Select value={acc} onChange={(e) => setAcc(e.target.value)} options={[{ value: '', label: 'Aucun mouvement de compte' }, ...o.accounts.filter((a) => a.value !== g.accountId)]} /></Field>}

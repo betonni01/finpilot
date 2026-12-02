@@ -75,8 +75,8 @@ function Setup({ migrate, onDone }: { migrate: boolean; onDone: () => Promise<vo
     <PhraseForm
       title={migrate ? 'Protège tes données' : 'Crée ton coffre'}
       text={migrate
-        ? 'Des données sont déjà sur cet appareil, avec la clé en clair. Choisis une phrase secrète : elles seront chiffrées, et la clé en clair sera effacée.'
-        : 'Choisis la phrase de ce téléphone. Juste après, tu pourras créer un compte ou en rejoindre un. La phrase n\'est pas le mot de passe du compte.'}
+        ? 'Des données sont déjà sur cet appareil, avec la clé en clair. Choisis une phrase : elles seront chiffrées, et la clé en clair sera effacée.'
+        : 'Choisis une phrase secrète. Elle reste sur cet appareil. Ce n\'est pas le mot de passe du compte.'}
       submitLabel={migrate ? 'Chiffrer maintenant' : 'Créer le coffre'}
       extra={ready === 'ready'
         ? <label className="flex items-start gap-2 text-left text-sm text-slate-300"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="mt-1" /><span>Sur cet appareil, rouvrir ensuite avec le visage ou l'empreinte</span></label>
@@ -112,7 +112,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-slate-950 px-6 text-white">
       <form onSubmit={go} className="w-full max-w-sm space-y-4">
-        <div className="flex flex-col items-center gap-2 text-center"><div className="rounded-2xl bg-slate-800 p-3"><KeyRound className="text-emerald-400" /></div><h1 className="text-lg font-semibold">{linked ? 'Coffre FINPILOT' : 'Pas encore de compte'}</h1><p className="text-sm text-slate-400">{wait > 0 ? `Trop d'essais. Réessaie dans ${wait} s.` : linked ? `Ce téléphone a déjà un coffre pour ${linked}. Saisis sa phrase pour l'ouvrir.` : 'Ce téléphone a déjà un coffre local, sans compte. Pour créer un compte, ouvre un coffre neuf. L\'ancien reste sur le téléphone.'}</p></div>
+        <div className="flex flex-col items-center gap-2 text-center"><div className="rounded-2xl bg-slate-800 p-3"><KeyRound className="text-emerald-400" /></div><h1 className="text-lg font-semibold">{linked ? 'Coffre FINPILOT' : 'Pas encore de compte'}</h1><p className="text-sm text-slate-400">{wait > 0 ? `Trop d'essais. Réessaie dans ${wait} s.` : linked ? `Un coffre existe déjà pour ${linked}. Saisis sa phrase pour l'ouvrir.` : 'Un coffre local existe déjà, sans compte. Pour créer un compte, ouvre un coffre neuf. L\'ancien reste sur cet appareil.'}</p></div>
         {!linked && <button type="button" onClick={freshStart} className="h-12 w-full rounded-xl bg-emerald-500 font-semibold text-slate-950">Créer un compte</button>}
         <SecretField autoFocus={!!linked} autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder={linked ? 'Phrase secrète' : 'Phrase du coffre déjà créé'} />
         {err && <p className="text-sm text-rose-400">{err}</p>}
@@ -121,7 +121,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
         {!bio && ready === 'no-hello' && <p className="text-left text-xs text-amber-300">{HELLO_HELP}</p>}
         <button disabled={busy || !pass || wait > 0} className={`h-12 w-full rounded-xl font-semibold disabled:opacity-40 ${linked ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-white ring-1 ring-slate-700'}`}>{busy ? 'Vérification…' : 'Déverrouiller'}</button>
         {linked && <button type="button" onClick={freshStart} className="w-full text-center text-sm text-slate-300 underline">Nouveau coffre pour une autre personne</button>}
-        <p className="text-center text-xs text-slate-500">{linked ? 'Phrase oubliée : les données de cet appareil sont irrécupérables. Restaure une sauvegarde chiffrée, ou resynchronise depuis ton compte avec la même phrase de synchronisation.' : 'Créer un compte n\'efface pas le coffre déjà présent : il est gardé à part sur ce téléphone.'}</p>
+        <p className="text-center text-xs text-slate-500">{linked ? 'Phrase oubliée : les données de cet appareil sont irrécupérables. Restaure une sauvegarde chiffrée, ou resynchronise depuis ton compte avec la même phrase.' : 'Créer un compte n\'efface pas le coffre déjà présent. Il reste à part sur cet appareil.'}</p>
       </form>
     </div>
   );

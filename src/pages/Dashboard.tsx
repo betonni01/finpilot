@@ -65,7 +65,7 @@ export default function Dashboard() {
             <div className="border-b border-slate-100 p-5 sm:border-b-0 sm:border-r dark:border-slate-800">
               <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Disponible réel</div>
               <div className={cx('num mt-1 text-4xl font-semibold tracking-tight', lvlTone === 'bad' ? 'text-rose-600' : lvlTone === 'warn' ? 'text-amber-600' : 'text-slate-900 dark:text-white')}>{M(avail.value)}</div>
-              <p className="mt-1 text-xs text-slate-500">Ce que tu peux dépenser {avail.next ? `d'ici le ${fmtDate(avail.next.date, 'day')}` : `jusqu'au ${fmtDate(avail.until, 'day')}`} sans toucher à tes obligations ni à ta réserve.</p>
+              <p className="mt-1 text-xs text-slate-500">Ce que tu peux dépenser {avail.next ? `d'ici le ${fmtDate(avail.next.date, 'day')}` : `jusqu'au ${fmtDate(avail.until, 'day')}`}, sans piocher dans tes échéances ni dans ta réserve.</p>
               <dl className="mt-4 space-y-1.5 text-sm">
                 <Row k="Liquidités sur les comptes" v={M(avail.liquid)} />
                 <Row k="− Épargne affectée" v={M(-avail.alloc)} muted />
@@ -77,7 +77,7 @@ export default function Dashboard() {
             <div className="p-5">
               <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Reste à vivre mensuel</div>
               <div className={cx('num mt-1 text-3xl font-semibold tracking-tight', rav.reste < 0 ? 'text-rose-600' : '')}>{M(rav.reste)}</div>
-              <p className="mt-1 text-xs text-slate-500">Revenus certains moins obligations récurrentes, par mois.</p>
+              <p className="mt-1 text-xs text-slate-500">Ce qu'il reste chaque mois, une fois les charges prévues retirées.</p>
               <div className="scroll-thin mt-3 max-h-48 space-y-1 overflow-y-auto pr-1 text-sm">
                 <Row k="Revenus mensuels" v={M(rav.totalIncome)} strong />
                 {rav.charges.sort((a, b) => b.amount - a.amount).map((c, i) => <Row key={i} k={c.label} v={M(-c.amount)} muted badge={c.kind !== 'Charge' ? c.kind : undefined} />)}

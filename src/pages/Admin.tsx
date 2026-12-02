@@ -6,7 +6,7 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, PageHeader, Stat, Tabl
 interface U { id: number; email: string; date_joined: string; last_login: string | null; is_active: boolean; is_staff: boolean; records: number; usage_bytes: number }
 interface Inv { id: number; code: string; note: string; max_uses: number; uses: number; expires_at: string | null; revoked: boolean; valid: boolean; created_at: string }
 const mb = (b: number) => (b < 1048576 ? `${Math.max(b ? 1 : 0, Math.round(b / 1024))} Ko` : (b / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Mo');
-const d = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '—');
+const d = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '-');
 
 function MailCard({ onSaved }: { onSaved: () => void }) {
   const ui = useUI();
@@ -65,7 +65,7 @@ export default function Admin() {
     }
   }, []);
   useEffect(() => { load(); const f = () => document.visibilityState === 'visible' && load(); document.addEventListener('visibilitychange', f); window.addEventListener('focus', f); return () => { document.removeEventListener('visibilitychange', f); window.removeEventListener('focus', f); }; }, [load]);
-  const message = (code: string) => `Je t'invite à utiliser FINPILOT, mon application de pilotage financier.\n1. Ouvre ${server}\n2. Choisis « Créer mon compte »\n3. Code d'invitation : ${code}\nTes données sont chiffrées sur ton appareil : personne d'autre, pas même moi, ne peut les lire.`;
+  const message = (code: string) => `Je t'invite sur FINPILOT, pour suivre ton argent.\n1. Ouvre ${server}\n2. Choisis « Créer mon compte »\n3. Code d'invitation : ${code}\nTes données restent chiffrées sur ton appareil.`;
   const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); ui.toast('Copié'); } catch { ui.toast('Copie impossible : sélectionne le texte', 'err'); } };
 
   if (err) return <div className="space-y-5"><PageHeader title="Administration" /><Card><Empty icon={<ShieldCheck size={36} />} title="Accès réservé à l'administrateur du serveur" text={err} /></Card></div>;
@@ -76,7 +76,7 @@ export default function Admin() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Comptes" value={String(users.length)} hint={`${active} actif(s)`} />
         <Stat label="Stockage total" value={mb(users.reduce((a, u) => a + u.usage_bytes, 0))} hint={meta ? `quota ${mb(meta.quota_bytes)} par compte` : ''} />
-        <Stat label="Inscription" value={meta?.registration === 'invite' ? 'Sur invitation' : meta?.registration === 'open' ? 'Libre' : meta?.registration === 'closed' ? 'Fermée' : '—'} hint="réglage FINPILOT_REGISTRATION" />
+        <Stat label="Inscription" value={meta?.registration === 'invite' ? 'Sur invitation' : meta?.registration === 'open' ? 'Libre' : meta?.registration === 'closed' ? 'Fermée' : '-'} hint="réglage FINPILOT_REGISTRATION" />
         <Stat label="E-mails de réinitialisation" value={meta?.email_enabled ? 'Actifs' : 'Non configurés'} hint={meta?.email_enabled ? 'chaque compte reçoit son code' : 'à brancher ci-dessous'} />
       </div>
 
@@ -93,7 +93,7 @@ export default function Admin() {
           <Table className="mt-4" head={['Code', 'Pour', 'Utilisé', 'Expire', 'État', '']}>
             {invites.map((i) => (
               <tr key={i.id}>
-                <td className={td + ' font-mono font-medium tracking-wider'}>{i.code}</td><td className={td}>{i.note || '—'}</td><td className={td}>{i.uses}/{i.max_uses}</td><td className={td + ' text-xs'}>{i.expires_at ? d(i.expires_at) : 'jamais'}</td>
+                <td className={td + ' font-mono font-medium tracking-wider'}>{i.code}</td><td className={td}>{i.note || '-'}</td><td className={td}>{i.uses}/{i.max_uses}</td><td className={td + ' text-xs'}>{i.expires_at ? d(i.expires_at) : 'jamais'}</td>
                 <td className={td}>{i.valid ? <Badge tone="green">Valide</Badge> : i.revoked ? <Badge>Révoqué</Badge> : <Badge tone="amber">Épuisé ou expiré</Badge>}</td>
                 <td className={td + ' whitespace-nowrap text-right'}>{i.valid && <><Button size="sm" variant="ghost" icon={<Copy size={13} />} onClick={() => copy(message(i.code))}>Message</Button><Button size="sm" variant="ghost" onClick={async () => { await api(`/admin/invites/${i.id}/`, { method: 'DELETE' }); load(); }}>Révoquer</Button></>}</td>
               </tr>

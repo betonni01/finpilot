@@ -43,9 +43,9 @@ const Abonnement = lazy(() => import('./pages/Abonnement'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
 const NAV: { group: string; items: NavItem[] }[] = [
-  { group: 'Pilotage', items: [
+  { group: 'Accueil', items: [
     { to: '/', label: 'Tableau de bord', icon: <LayoutDashboard size={18} /> },
-    { to: '/decision', label: 'Centre de décision', icon: <Compass size={18} /> },
+    { to: '/decision', label: 'Décisions', icon: <Compass size={18} /> },
     { to: '/assistant', label: 'Assistant', icon: <MessageCircle size={18} /> },
   ] },
   { group: 'Opérations', items: [
@@ -66,9 +66,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/projets', label: 'Projets', icon: <FolderKanban size={18} /> },
   ] },
   { group: 'Analyser', items: [
-    { to: '/analyses', label: 'Analyses & rapports', icon: <BarChart3 size={18} /> },
+    { to: '/analyses', label: 'Analyses', icon: <BarChart3 size={18} /> },
     { to: '/documents', label: 'Documents', icon: <FileText size={18} /> },
-    { to: '/journal', label: 'Journal des modifications', icon: <History size={18} /> },
+    { to: '/journal', label: 'Journal', icon: <History size={18} /> },
     { to: '/abonnement', label: 'Abonnement', icon: <CreditCard size={18} /> },
     { to: '/parametres', label: 'Paramètres', icon: <Cog size={18} /> },
   ] },
@@ -78,7 +78,7 @@ function Logo() {
   return (
     <div className="flex items-center gap-2.5">
       <svg viewBox="0 0 512 512" className="h-8 w-8"><rect width="512" height="512" rx="112" fill="#0f172a" /><path d="M96 368 L208 256 L272 312 L416 160" fill="none" stroke="#34d399" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><circle cx="416" cy="160" r="28" fill="#34d399" /></svg>
-      <div className="leading-tight"><div className="text-sm font-bold tracking-wide">FINPILOT</div><div className="text-[10px] text-slate-500">Pilotage financier</div></div>
+      <div className="leading-tight"><div className="text-sm font-bold tracking-wide">FINPILOT</div><div className="text-[10px] text-slate-500">Ton argent</div></div>
     </div>
   );
 }

@@ -80,7 +80,8 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
       const r: Rule = { id: uid(), label, kind: kind as RuleKind, amount: tx.amount, accountId: tx.accountId, toAccountId: tx.toAccountId, categoryId: tx.categoryId, freq, interval: 1, startDate: freq === 'weekly' ? addDays(tx.date, 7) : addMonths(tx.date, freq === 'monthly' ? 1 : freq === 'quarterly' ? 3 : 12), endDate: null, certainty: 'certaine', essential: !!o.cat(tx.categoryId)?.essential, active: true, payee: tx.payee, projectId: tx.projectId, createdAt: nowIso(), updatedAt: nowIso() };
       await save('rules', r, `Récurrence créée : ${label}`);
     }
-    ui.toast(editing ? 'Opération mise à jour' : 'Opération enregistrée');
+    const done = kind === 'income' ? 'Revenu enregistré.' : kind === 'expense' ? 'Dépense enregistrée.' : kind === 'transfer' ? 'Transfert enregistré.' : kind === 'debt_repay' || kind === 'loan_back' ? 'Remboursement enregistré.' : kind === 'debt_borrow' ? 'Dette enregistrée.' : kind === 'loan_out' ? 'Créance enregistrée.' : 'Opération enregistrée.';
+    ui.toast(editing ? 'Opération mise à jour.' : done);
     onClose();
   }
 
@@ -110,21 +111,21 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
           <Field label={`Montant reçu (${toCur})`} hint={fxKnown ? 'Calculé avec le taux enregistré. Si tu le corriges, ce taux est conservé quand le montant envoyé change.' : 'Taux inconnu : saisis le montant réellement reçu. Il ne sera pas remis à zéro.'}><MoneyInput value={t.toAmount ?? null} onChange={(v) => { const next = v ?? 0; if (t.amount) manualRate.current = next / t.amount; set({ toAmount: next }); }} currency={toCur} /></Field>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Libellé"><Input value={t.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="ex. Courses Intermarché" /></Field>
+          <Field label="Libellé"><Input value={t.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="ex. Marché, crédit, transport" /></Field>
           <Field label={kind === 'income' ? 'Source / payeur' : 'Bénéficiaire'}><Input value={t.payee ?? ''} onChange={(e) => set({ payee: e.target.value })} /></Field>
         </div>
         {kind !== 'transfer' && (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Mode de paiement"><Select value={t.method ?? ''} onChange={(e) => set({ method: e.target.value || undefined })} options={[{ value: '', label: '—' }, ...METHODS]} /></Field>
+            <Field label="Mode de paiement"><Select value={t.method ?? ''} onChange={(e) => set({ method: e.target.value || undefined })} options={[{ value: '', label: 'Non précisé' }, ...METHODS]} /></Field>
             {kind === 'expense'
-              ? <Field label="Priorité"><Select value={t.priority ?? ''} onChange={(e) => set({ priority: (e.target.value || undefined) as Tx['priority'] })} options={[{ value: '', label: '—' }, { value: 'essentielle', label: 'Essentielle' }, { value: 'utile', label: 'Utile' }, { value: 'confort', label: 'Confort' }]} /></Field>
+              ? <Field label="Priorité"><Select value={t.priority ?? ''} onChange={(e) => set({ priority: (e.target.value || undefined) as Tx['priority'] })} options={[{ value: '', label: 'Non précisé' }, { value: 'essentielle', label: 'Essentielle' }, { value: 'utile', label: 'Utile' }, { value: 'confort', label: 'Confort' }]} /></Field>
               : kind === 'income' ? <Field label="Imposable"><div className="flex h-10 items-center"><Toggle checked={!!t.taxable} onChange={(v) => set({ taxable: v })} label={t.taxable ? 'Oui' : 'Non'} /></div></Field> : <div />}
           </div>
         )}
         {(kind === 'expense' || kind === 'income') && o.projects.length > 0 && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Projet associé" hint={t.projectId && L.isPersonal(t.accountId) && kind === 'expense' ? 'Payé depuis un compte personnel : compté comme apport au projet, pas comme consommation.' : undefined}><Select value={t.projectId ?? ''} onChange={(e) => set({ projectId: e.target.value || undefined, phaseId: undefined })} options={[{ value: '', label: 'Aucun' }, ...o.projects]} /></Field>
-            {project?.phases.length ? <Field label="Phase"><Select value={t.phaseId ?? ''} onChange={(e) => set({ phaseId: e.target.value || undefined })} options={[{ value: '', label: '—' }, ...project.phases.map((p) => ({ value: p.id, label: p.name }))]} /></Field> : <div />}
+            {project?.phases.length ? <Field label="Phase"><Select value={t.phaseId ?? ''} onChange={(e) => set({ phaseId: e.target.value || undefined })} options={[{ value: '', label: 'Aucune' }, ...project.phases.map((p) => ({ value: p.id, label: p.name }))]} /></Field> : <div />}
           </div>
         )}
         <Field label="Commentaire"><Textarea value={t.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} rows={2} /></Field>
@@ -163,7 +164,8 @@ export function RuleForm({ open, onClose, initial }: { open: boolean; onClose: (
     if (r.kind === 'transfer' && !r.toAccountId) return ui.toast('Choisis le compte de destination', 'err');
     const row = { id: uid(), createdAt: nowIso(), updatedAt: nowIso(), ...r } as Rule;
     await save('rules', row, initial?.id ? `Engagement modifié : ${row.label}` : `Engagement créé : ${row.label}`);
-    ui.toast('Enregistré');
+    const done = r.kind === 'income' ? 'Revenu enregistré.' : r.kind === 'expense' ? 'Dépense planifiée.' : r.kind === 'saving' ? 'Épargne enregistrée.' : r.kind === 'debt_repay' || r.kind === 'loan_back' ? 'Remboursement enregistré.' : 'Engagement enregistré.';
+    ui.toast(initial?.id ? 'Engagement mis à jour.' : done);
     onClose();
   }
   const k = r.kind as RuleKind;
@@ -172,7 +174,7 @@ export function RuleForm({ open, onClose, initial }: { open: boolean; onClose: (
       <div className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <Field label="Type"><Select value={k} onChange={(e) => set({ kind: e.target.value as RuleKind })} options={(Object.keys(RULE_KIND_LABEL) as RuleKind[]).map((x) => ({ value: x, label: RULE_KIND_LABEL[x] }))} /></Field>
-          <Field label="Nom"><Input value={r.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="ex. Loyer, Salaire" /></Field>
+          <Field label="Nom"><Input value={r.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="ex. Loyer, vente, tontine" /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Montant"><MoneyInput value={r.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={cur} /></Field>
@@ -221,7 +223,7 @@ export function ExecuteForm({ open, onClose, rule, date, remaining }: { open: bo
   async function go(full?: boolean) {
     if (!amount) return ui.toast('Montant requis', 'err');
     await executeOccurrence(rule!, date!, { amount, actualDate: d, accountId: acc, note, full });
-    ui.toast(income ? 'Encaissement enregistré' : 'Paiement enregistré');
+    ui.toast(income ? 'Encaissement enregistré.' : 'Paiement enregistré.');
     onClose();
   }
   return (

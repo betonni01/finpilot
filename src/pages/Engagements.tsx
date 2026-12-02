@@ -34,7 +34,7 @@ export default function Engagements() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Engagements et opérations planifiées" subtitle="Revenus récurrents, factures, loyers, abonnements, remboursements, cotisations, épargne programmée. Une opération planifiée n'est jamais considérée comme payée tant que tu ne l'as pas confirmée."
+      <PageHeader title="Engagements" subtitle="Revenus, loyers, factures et épargne prévus. Rien n'est compté comme payé tant que tu ne le confirmes pas."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvelle opération planifiée</Button>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="En retard" value={String(late.length)} tone={late.length ? 'bad' : 'default'} hint={late.length ? fmt(sum(late.map((p) => L.conv(p.remaining, L.accCur(p.rule.accountId)))), main) : 'aucun'} />
@@ -99,7 +99,7 @@ export default function Engagements() {
                         <td className={td}><div className="font-medium">{r.label}</div><div className="flex gap-1 text-xs text-slate-500">{o.cat(r.categoryId)?.name}{r.essential && <Badge tone="violet">essentielle</Badge>}{r.kind === 'income' && <Badge tone={r.certainty === 'certaine' ? 'green' : 'amber'}>{r.certainty}</Badge>}{!r.active && <Badge>suspendue</Badge>}</div></td>
                         <td className={td}><Money v={r.amount} cur={L.accCur(r.accountId)} /></td>
                         <td className={td + ' whitespace-nowrap text-xs'}>{FREQ_LABEL[r.freq]}{r.interval > 1 ? ` (×${r.interval})` : ''}{r.endDate ? ` → ${fmtDate(r.endDate)}` : ''}</td>
-                        <td className={td + ' whitespace-nowrap text-xs'}>{r.active ? fmtDate(nextOf(r)) || 'terminée' : '—'}</td>
+                        <td className={td + ' whitespace-nowrap text-xs'}>{r.active ? fmtDate(nextOf(r)) || 'terminée' : '-'}</td>
                         <td className={td + ' text-xs'}>{o.accName(r.accountId)}</td>
                         <td className={td + ' whitespace-nowrap text-right'}>
                           <button className="rounded p-1.5 text-slate-400 hover:text-slate-700" title="Modifier" onClick={() => setForm(r)}><Pencil size={15} /></button>
@@ -113,7 +113,7 @@ export default function Engagements() {
               </Card>
             );
           })}
-          {!s.rules.length && <Card><Empty icon={<Repeat size={36} />} title="Aucune opération planifiée" text="Ajoute ton salaire, ton loyer, tes factures et abonnements." action={<Button variant="primary" onClick={() => setForm({})}>Ajouter</Button>} /></Card>}
+          {!s.rules.length && <Card><Empty icon={<Repeat size={36} />} title="Aucune opération planifiée" text="Ajoute un revenu, un loyer ou une facture." action={<Button variant="primary" onClick={() => setForm({})}>Ajouter</Button>} /></Card>}
         </div>
       )}
 
@@ -135,7 +135,7 @@ export default function Engagements() {
                   <tr key={h.id}><td className={td + ' text-xs'}>{fmtDate(h.date)}{h.actualDate && h.actualDate !== h.date ? <div className="text-slate-500">le {fmtDate(h.actualDate)}</div> : null}</td>
                     <td className={td}>{r?.label ?? 'Règle supprimée'}</td>
                     <td className={td}>{h.status === 'paid' ? <Badge tone="green">Exécutée</Badge> : h.status === 'partial' ? <Badge tone="amber">Partielle</Badge> : <Badge>Annulée</Badge>}</td>
-                    <td className={td}>{r ? <Money v={h.paidAmount} cur={L.accCur(r.accountId)} /> : '—'}</td>
+                    <td className={td}>{r ? <Money v={h.paidAmount} cur={L.accCur(r.accountId)} /> : '-'}</td>
                     <td className={td + ' text-right'}>{r && h.status === 'cancelled' && <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} onClick={() => resetOccurrence(r, h.date)}>Rétablir</Button>}</td></tr>
                 );
               })}

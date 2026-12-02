@@ -31,7 +31,7 @@ export default function Cotisations() {
   useEffect(() => { loadFollows().then(setFollows).catch(() => {}); }, []);
   return (
     <div className="space-y-5">
-      <PageHeader title="Cotisations et gestion collective" subtitle="Tontines, associations, cotisations familiales, contributions à un événement. Ta part apparaît automatiquement dans tes engagements."
+      <PageHeader title="Tontines et cotisations" subtitle="Tontines, associations et tours. Ta part apparaît dans tes engagements."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvelle cotisation</Button>} />
       {!list.length ? <Card><Empty icon={<Users size={36} />} title="Aucune cotisation" text="Crée une tontine ou une cotisation pour suivre qui a payé, les retards et le solde collectif." action={<Button variant="primary" onClick={() => setForm({})}>Créer</Button>} /></Card> : (
         <>
@@ -101,7 +101,7 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
                     const st = v >= c.amount ? 'ok' : v > 0 ? 'part' : d < L.ref ? 'late' : 'todo';
                     const bIdx = allPeriods.indexOf(d);
                     const isBen = beneficiary(bIdx)?.id === p.id;
-                    return <td key={d} className="px-1 py-1 text-center"><button title={isBen ? 'Bénéficiaire de ce tour' : ''} onClick={() => setCell({ pid: p.id, period: d })} className={cx('h-8 w-full min-w-12 rounded-lg text-xs font-medium', st === 'ok' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : st === 'part' ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' : st === 'late' ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800', isBen && 'ring-2 ring-violet-400')}>{st === 'ok' ? '✓' : st === 'part' ? fmt(v, c.currency, { compact: true }) : st === 'late' ? 'retard' : '—'}</button></td>;
+                    return <td key={d} className="px-1 py-1 text-center"><button title={isBen ? 'Bénéficiaire de ce tour' : ''} onClick={() => setCell({ pid: p.id, period: d })} className={cx('h-8 w-full min-w-12 rounded-lg text-xs font-medium', st === 'ok' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : st === 'part' ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300' : st === 'late' ? 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800', isBen && 'ring-2 ring-violet-400')}>{st === 'ok' ? '✓' : st === 'part' ? fmt(v, c.currency, { compact: true }) : st === 'late' ? 'retard' : '-'}</button></td>;
                   })}
                   <td className="py-2 pl-3 text-right"><Money v={sum(pays.filter((x) => x.participantId === p.id).map((x) => x.amount))} cur={c.currency} /></td>
                 </tr>
@@ -157,14 +157,14 @@ function PayCell({ c, cell, onClose }: { c: Cotisation; cell: { pid: string; per
   const p = c.participants.find((x) => x.id === cell.pid);
   const existing = s.cotisPayments.filter((x) => x.cotisationId === c.id && x.participantId === cell.pid && x.period === cell.period);
   return (
-    <Modal open onClose={onClose} title={`${p?.name} · ${fmtDate(cell.period, 'long')}`} footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button><Button variant="primary" onClick={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement de ${p?.name}`); publishCotisation(c, { notify: true }).catch(() => ui.toast('Versement noté. Le suivi en ligne n\'a pas pu être mis à jour.', 'err')); ui.toast('Versement enregistré'); onClose(); }}>Enregistrer le versement</Button></>}>
+    <Modal open onClose={onClose} title={`${p?.name} · ${fmtDate(cell.period, 'long')}`} footer={<><Button variant="ghost" onClick={onClose}>Fermer</Button><Button variant="primary" onClick={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement de ${p?.name}`); publishCotisation(c, { notify: true }).catch(() => ui.toast('Versement noté. Le suivi en ligne n\'a pas pu être mis à jour.', 'err')); ui.toast('Versement enregistré.'); onClose(); }}>Enregistrer le versement</Button></>}>
       <div className="space-y-3">
         {cell.pid === c.myParticipantId && <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">Pour ta propre part, utilise plutôt « Payer ma part » : le compte sera débité automatiquement.</p>}
         {existing.length > 0 && <ul className="space-y-1 text-sm">{existing.map((e) => <li key={e.id} className="flex items-center justify-between"><span>{fmtDate(e.date)} : {fmt(e.amount, c.currency)}</span><button className="text-slate-400 hover:text-rose-600" onClick={() => remove('cotisPayments', e.id, 'Versement supprimé')}><Trash2 size={14} /></button></li>)}</ul>}
         <div className="grid grid-cols-2 gap-3"><Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency={c.currency} /></Field><Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field></div>
         <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
           <p className="mb-2 text-xs text-slate-500">Paiement Mobile Money de cette part. Le reçu est sur le compte connecté. La grille locale n'est mise à jour qu'après confirmation.</p>
-          <MobilePay amount={amount ?? c.amount} currency={c.currency} label={c.name} groupRef={c.id} expected={c.amount} allowPartial={c.allowPartial !== false} onDone={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement Mobile Money de ${p?.name}`); publishCotisation(c, { notify: true }).catch(() => {}); ui.toast('Versement confirmé'); onClose(); }} />
+          <MobilePay amount={amount ?? c.amount} currency={c.currency} label={c.name} groupRef={c.id} expected={c.amount} allowPartial={c.allowPartial !== false} onDone={async () => { if (!amount) return; await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: cell.pid, period: cell.period, amount, date } as CotisPayment, `Versement Mobile Money de ${p?.name}`); publishCotisation(c, { notify: true }).catch(() => {}); ui.toast('Versement confirmé.'); onClose(); }} />
         </div>
       </div>
     </Modal>
@@ -206,7 +206,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
     const row = { id: uid(), createdAt: nowIso(), ...c, participants, myParticipantId: me?.id ?? null } as Cotisation;
     await saveCotisation(row, mine && !!c.accountId);
     if (row.shareId && row.shareKey) await publishCotisation(row).catch(() => ui.toast('Enregistré. Le suivi en ligne n\'a pas pu être mis à jour.', 'err'));
-    ui.toast('Cotisation enregistrée'); onClose();
+    ui.toast('Cotisation enregistrée.'); onClose();
   }
   return (
     <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier la cotisation' : 'Nouvelle cotisation'} footer={<>{initial?.id && <Button variant="ghost" className="mr-auto" onClick={async () => { await save('cotisations', { ...(initial as Cotisation), archived: true }, 'Cotisation archivée'); if (usedMonthly) await save('rules', { ...usedMonthly, active: false }, 'Engagement désactivé'); onClose(); }}>Archiver</Button>}<Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>

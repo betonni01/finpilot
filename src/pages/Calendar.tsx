@@ -51,7 +51,7 @@ export default function CalendarPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Calendrier financier" subtitle="Salaires, factures, remboursements, cotisations, épargne, échéances de projets" />
+      <PageHeader title="Calendrier" subtitle="Revenus, factures, cotisations et échéances." />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2"><Button size="sm" variant="ghost" icon={<ChevronLeft size={16} />} onClick={() => move(-1)} /><span className="min-w-44 text-center font-medium capitalize">{title}</span><Button size="sm" variant="ghost" icon={<ChevronRight size={16} />} onClick={() => move(1)} /><Button size="sm" onClick={() => { setCursor(today()); setSel(today()); }}>Aujourd'hui</Button></div>
         <Tabs value={view} onChange={setView} items={[{ value: 'mois', label: 'Mois' }, { value: 'semaine', label: 'Semaine' }, { value: 'jour', label: 'Jour' }]} />

@@ -19,10 +19,10 @@ export default function Onboarding() {
   const [step, setStep] = useState(-1);
   const [joinMode, setJoinMode] = useState(false);
   const [name, setName] = useState(s.settings.userName || (activeProfile().name !== 'Mon profil' ? activeProfile().name : ''));
-  const [cur, setCur] = useState(s.settings.mainCurrency);
+  const [cur, setCur] = useState('XOF');
   const [thr, setThr] = useState<number | null>(15000);
-  const [accs, setAccs] = useState<AccDraft[]>([{ name: 'Compte courant', type: 'banque', currency: 'EUR', balance: null }, { name: 'Espèces', type: 'especes', currency: 'EUR', balance: null }]);
-  const [income, setIncome] = useState<{ amount: number | null; day: number; label: string }>({ amount: null, day: 28, label: 'Salaire' });
+  const [accs, setAccs] = useState<AccDraft[]>([{ name: 'Mobile Money', type: 'mobile', currency: 'XOF', balance: null }, { name: 'Espèces', type: 'especes', currency: 'XOF', balance: null }]);
+  const [income, setIncome] = useState<{ amount: number | null; day: number; label: string }>({ amount: null, day: 28, label: 'Revenu' });
   const [rent, setRent] = useState<{ amount: number | null; day: number }>({ amount: null, day: 5 });
   const [busy, setBusy] = useState(false);
 
@@ -38,7 +38,7 @@ export default function Onboarding() {
       }
       const main = created[0];
       const dayIn = (d: number) => { const t = today(); const base = t.slice(0, 8) + String(Math.min(d, 28)).padStart(2, '0'); return base >= t ? base : addMonths(base, 1); };
-      if (main && income.amount) await save('rules', { id: uid(), label: income.label || 'Salaire', kind: 'income', amount: income.amount, accountId: main, freq: 'monthly', interval: 1, startDate: dayIn(income.day), certainty: 'certaine', essential: false, active: true, categoryId: 'salaire', createdAt: at, updatedAt: at }, 'Revenu récurrent');
+      if (main && income.amount) await save('rules', { id: uid(), label: income.label || 'Revenu', kind: 'income', amount: income.amount, accountId: main, freq: 'monthly', interval: 1, startDate: dayIn(income.day), certainty: 'certaine', essential: false, active: true, categoryId: 'salaire', createdAt: at, updatedAt: at }, 'Revenu récurrent');
       if (main && rent.amount) await save('rules', { id: uid(), label: 'Loyer', kind: 'expense', amount: rent.amount, accountId: main, freq: 'monthly', interval: 1, startDate: dayIn(rent.day), certainty: 'certaine', essential: true, active: true, categoryId: 'loyer', createdAt: at, updatedAt: at }, 'Charge récurrente');
       await updateSettings({ userName: name.trim(), safetyThreshold: thr ?? 0, onboarded: true }, 'Configuration initiale');
       if (name.trim()) updateProfile(activeProfile().id, { name: name.trim() });
@@ -60,13 +60,13 @@ export default function Onboarding() {
     <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-4 py-10">
       <div className="mb-8 text-center">
         <svg viewBox="0 0 512 512" className="mx-auto h-14 w-14"><rect width="512" height="512" rx="112" fill="#0f172a" /><path d="M96 368 L208 256 L272 312 L416 160" fill="none" stroke="#34d399" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><circle cx="416" cy="160" r="28" fill="#34d399" /></svg>
-        <h1 className="mt-4 text-2xl font-semibold tracking-tight">Bienvenue dans FINPILOT</h1>
-        <p className="mt-1 text-sm text-slate-500">Ton centre de pilotage financier. Tes données restent sur cet appareil.</p>
+        <h1 className="mt-4 text-2xl font-semibold tracking-tight">FINPILOT</h1>
+        <p className="mt-1 text-sm text-slate-500">Suis ton argent, tes tontines et tes objectifs. Tes données restent sur cet appareil.</p>
       </div>
       {step === -1 && (
         <div className="space-y-3">
           {[
-            { icon: <UserPlus size={20} />, t: 'Créer mon compte', d: 'Tes données sur tous tes appareils, chiffrées de bout en bout.', go: () => { setJoinMode(false); setStep(9); } },
+            { icon: <UserPlus size={20} />, t: 'Créer mon compte', d: 'Retrouve tes données sur tes autres appareils. Elles partent chiffrées.', go: () => { setJoinMode(false); setStep(9); } },
             { icon: <LogIn size={20} />, t: "J'ai déjà un compte", d: 'Retrouve tes données sur cet appareil.', go: () => { setJoinMode(true); setStep(9); } },
             { icon: <HardDrive size={20} />, t: 'Utiliser sans compte', d: 'Tout reste sur cet appareil. Tu pourras créer un compte plus tard.', go: () => setStep(0) },
             { icon: <Sparkles size={20} />, t: "Découvrir avec des données d'exemple", d: 'Un profil fictif pour explorer toutes les fonctions.', go: demo },
@@ -86,7 +86,7 @@ export default function Onboarding() {
           <div className="space-y-4">
             <Field label="Ton prénom"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Aïcha" autoFocus /></Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Devise principale" hint="Toutes les synthèses seront converties dans cette devise."><Select value={cur} onChange={(e) => setCur(e.target.value)} options={currencyOptions} /></Field>
+              <Field label="Devise principale" hint="Les totaux s'affichent dans cette devise."><Select value={cur} onChange={(e) => { const next = e.target.value; setAccs((list) => list.map((a) => a.currency === cur ? { ...a, currency: next } : a)); setCur(next); }} options={currencyOptions} /></Field>
               <Field label="Seuil de sécurité" hint="Montant minimal à toujours garder disponible."><MoneyInput value={thr} onChange={setThr} currency={cur} /></Field>
             </div>
             <div className="flex flex-wrap justify-between gap-2 pt-2">
@@ -97,7 +97,7 @@ export default function Onboarding() {
         </Card>
       )}
       {step === 1 && (
-        <Card title="Tes comptes" subtitle="Banque, espèces, mobile money (MTN, Moov, Celtiis), épargne… Indique le solde actuel de chacun.">
+        <Card title="Tes comptes" subtitle="Mobile Money, espèces, banque ou épargne. Indique le solde d'aujourd'hui.">
           <div className="space-y-2">
             {accs.map((a, i) => (
               <div key={i} className="grid grid-cols-12 gap-2">
@@ -114,7 +114,7 @@ export default function Onboarding() {
         </Card>
       )}
       {step === 2 && (
-        <Card title="Ton revenu principal et ton loyer" subtitle="Optionnel : tu pourras ajouter tous tes revenus et charges dans « Engagements ».">
+        <Card title="Un revenu et un loyer, si tu en as" subtitle="Tu peux laisser vide. Le reste s'ajoute ensuite dans Engagements.">
           <div className="space-y-4">
             <div className="grid grid-cols-3 gap-2">
               <Field label="Revenu" className="col-span-3 sm:col-span-1"><Input value={income.label} onChange={(e) => setIncome({ ...income, label: e.target.value })} /></Field>

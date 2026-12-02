@@ -25,7 +25,7 @@ export default function Simulations() {
   useEffect(() => { setSeed(null); if (fromQuery) setTab('achat'); }, [fromQuery]);
   return (
     <div className="space-y-5">
-      <PageHeader title="Simulateur financier" subtitle="Toutes les simulations fonctionnent dans un environnement virtuel : tes comptes réels ne changent jamais tant que tu ne valides pas." />
+      <PageHeader title="Simulations" subtitle="Essaie un achat ou un changement. Tes comptes ne bougent pas tant que tu ne valides pas." />
       <Tabs value={tab} onChange={setTab} items={[
         { value: 'achat', label: "Simulateur d'achat" }, { value: 'fin', label: 'Fin de mois' }, { value: 'capacite', label: "Capacité d'achat" },
         { value: 'fois', label: 'Paiement en plusieurs fois' }, { value: 'situation', label: 'Changement de situation' }, { value: 'envies', label: 'Achats souhaités' },
@@ -211,7 +211,7 @@ function Installments() {
           <Field label="Taux du crédit (%)"><Input type="number" step="0.1" value={rate} onChange={(e) => setRate(Number(e.target.value))} /></Field>
         </div>
         <Table className="mt-4" head={['Mode', 'Mensualité', 'Coût total', 'Surcoût', 'Point bas du disponible', 'Verdict']}>
-          {res.map((r) => <tr key={r.label}><td className={td + ' font-medium'}>{r.label}</td><td className={td}>{r.cost.count > 1 ? <Money v={r.cost.monthly} cur={main} /> : '—'}</td><td className={td}><Money v={r.cost.total} cur={main} /></td><td className={td}><Money v={r.cost.total - (amount ?? 0)} cur={main} /></td><td className={td}><Money v={r.min} cur={main} colored={r.min < 0} /> <span className="text-xs text-slate-500">{fmtDate(r.minDate)}</span></td><td className={td}><LevelBadge level={r.level} /></td></tr>)}
+          {res.map((r) => <tr key={r.label}><td className={td + ' font-medium'}>{r.label}</td><td className={td}>{r.cost.count > 1 ? <Money v={r.cost.monthly} cur={main} /> : '-'}</td><td className={td}><Money v={r.cost.total} cur={main} /></td><td className={td}><Money v={r.cost.total - (amount ?? 0)} cur={main} /></td><td className={td}><Money v={r.min} cur={main} colored={r.min < 0} /> <span className="text-xs text-slate-500">{fmtDate(r.minDate)}</span></td><td className={td}><LevelBadge level={r.level} /></td></tr>)}
         </Table>
       </Card>
       <Card title="Mensualités déjà en cours" subtitle="Risque d'accumulation : chaque paiement fractionné réduit ta marge des mois suivants">
@@ -262,7 +262,7 @@ function Situation() {
       <div className="space-y-4 lg:col-span-2">
         <Card title="Hypothèses rapides">
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => add({ id: id(), type: 'income_delta', label: 'Hausse de salaire', amount: 10000, from: start })}>Salaire +100 €</Button>
+            <Button size="sm" onClick={() => add({ id: id(), type: 'income_delta', label: 'Revenu en plus', amount: 10000, from: start })}>Revenu en plus</Button>
             <Button size="sm" onClick={() => add({ id: id(), type: 'expense_add', label: 'Hausse de loyer', amount: 15000, from: addMonths(start, 1) })}>Loyer +150 €</Button>
             <Button size="sm" onClick={() => add({ id: id(), type: 'saving_add', label: 'Épargne mensuelle', amount: 10000, from: start })}>Épargner 100 €/mois</Button>
             <Button size="sm" onClick={() => add({ id: id(), type: 'payoff_debts', from: L.ref })}>Rembourser toutes mes dettes</Button>

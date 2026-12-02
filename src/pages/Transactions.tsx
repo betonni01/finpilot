@@ -84,7 +84,7 @@ export default function Transactions() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Transactions" subtitle="Revenus, dépenses, transferts et mouvements de dettes réellement exécutés"
+      <PageHeader title="Transactions" subtitle="Ce qui a vraiment été encaissé, payé ou transféré."
         actions={<>
           <Button icon={<Download size={16} />} onClick={() => download(exportRows(rows(), 'csv'), `finpilot-transactions-${range[0]}.csv`)}>CSV</Button>
           <Button icon={<FileSpreadsheet size={16} />} onClick={() => download(exportRows(rows(), 'xlsx'), `finpilot-transactions-${range[0]}.xlsx`)}>Excel</Button>

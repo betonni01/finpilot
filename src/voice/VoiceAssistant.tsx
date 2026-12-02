@@ -307,7 +307,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
 }
 
 function Examples({ onPick }: { onPick: (t: string) => void }) {
-  const ex = ["J'ai payé 12 euros 50 de courses chez Lidl", "J'ai reçu mon salaire de 1 200 euros", "Quel est le solde du livret", "Où en sont mes budgets", "C'est quoi le coffre", 'Combien me reste-t-il à la fin du mois ?', 'Ouvre mes dettes'];
+  const ex = ["J'ai payé 2 000 francs de transport", "J'ai reçu 15 000 francs CFA sur MoMo", "Quel est le solde de Mobile Money", "Où en sont mes budgets", "C'est quoi le coffre", 'Combien me reste-t-il à la fin du mois ?', 'Ouvre mes dettes'];
   return (
     <div>
       <div className="mb-1.5 text-xs text-slate-500">Exemples (touche pour essayer) :</div>

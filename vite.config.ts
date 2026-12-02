@@ -61,9 +61,9 @@ export default defineConfig(({ mode }) => {
               registerType: 'prompt',
               includeAssets: ['icon.svg'],
               manifest: {
-                name: 'FINPILOT, pilotage financier personnel',
+                name: 'FINPILOT',
                 short_name: 'FINPILOT',
-                description: 'Pilotage, simulation et planification financière personnelle et de projets',
+                description: 'Revenus, dépenses, tontines et objectifs.',
                 lang: 'fr',
                 theme_color: '#0f172a',
                 background_color: '#0f172a',

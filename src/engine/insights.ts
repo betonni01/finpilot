@@ -92,7 +92,7 @@ export function computeAlerts(L: Ledger): Alert[] {
   // Récurrences non déclarées
   for (const s of detectRecurring(L).slice(0, 2)) out.push({ id: 'rec' + s.key, level: 'info', title: `Dépense récurrente détectée : ${s.label}`, detail: `${s.months} mois, environ ${fmt(s.amount, L.main)}. Crée une règle pour l'intégrer aux prévisions.`, to: '/engagements' });
 
-  if (!out.length) out.push({ id: 'ok', level: 'success', title: 'Aucune alerte : ta situation est sous contrôle', detail: 'Les prévisions restent au-dessus de ton seuil de sécurité.' });
+  if (!out.length) out.push({ id: 'ok', level: 'success', title: 'Aucune alerte pour le moment', detail: 'Les prévisions restent au-dessus de ta réserve.' });
   const order = { danger: 0, warning: 1, info: 2, success: 3 };
   return out.sort((a, b) => order[a.level] - order[b.level]);
 }

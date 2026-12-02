@@ -203,7 +203,7 @@ export function ask(L: Ledger, question: string): Answer {
     };
   }
 
-  // 7b. Dettes, sans demander la stratégie — une personne nommée a sa propre réponse
+  // 7b. Dettes, sans demander la stratégie - une personne nommée a sa propre réponse
   const named = answerApp(L, question, 'entity');
   if (named) return named;
 

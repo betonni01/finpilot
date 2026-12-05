@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Bell, CreditCard, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, Menu, ScrollText, Settings, Shield, SlidersHorizontal, Ticket, TriangleAlert, Users, Wallet } from 'lucide-react';
-import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../../ui/ui';
-import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from '../../admin/session';
-import { AuthenticatorQr } from '../../admin/Authenticator';
+import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
+import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
+import { AuthenticatorQr } from './Authenticator';
 
 const NAV = [
   ['tableau', 'Tableau de bord'], ['utilisateurs', 'Utilisateurs'], ['abonnements', 'Abonnements'], ['paiements', 'Paiements'],

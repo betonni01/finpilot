@@ -4,7 +4,7 @@ import { HashRouter } from 'react-router-dom';
 import '../index.css';
 import './admin.css';
 import { UIProvider, Button, Field, Input } from '../ui/ui';
-import Pilotage from '../pages/pilotage/Pilotage';
+import Pilotage from './Pilotage';
 import { adminAccess, adminApi, rememberMfa, saveAdminSession } from './session';
 import { AuthenticatorQr } from './Authenticator';
 

@@ -47,7 +47,7 @@ export default function Assistant() {
             </div>
           )}
           {msgs.map((m, i) => m.role === 'user' ? (
-            <div key={i} className="flex justify-end"><div className="max-w-[85%] rounded-2xl rounded-br-md bg-slate-900 px-4 py-2.5 text-sm text-white dark:bg-brand-500 dark:text-slate-950">{m.text}</div></div>
+            <div key={i} className="flex justify-end"><div className="max-w-[85%] rounded-2xl rounded-br-md bg-brand-600 px-4 py-2.5 text-sm text-white dark:bg-brand-500 dark:text-slate-950">{m.text}</div></div>
           ) : (
             <div key={i} className="flex gap-2.5">
               <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"><Bot size={15} /></div>

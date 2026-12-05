@@ -258,7 +258,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
         <div className="space-y-4">
           <div className="flex flex-col items-center gap-3 py-2">
             <button onClick={() => (listening ? listener.current?.stop() : start(phase === 'confirm'))} disabled={phase === 'processing' || !micSupported()}
-              className={cx('relative flex h-20 w-20 items-center justify-center rounded-full text-white shadow-lg transition', listening ? 'bg-rose-500' : 'bg-slate-900 dark:bg-brand-500 dark:text-slate-950', phase === 'processing' && 'opacity-60')} aria-label={listening ? 'Arrêter' : 'Parler'}>
+              className={cx('relative flex h-20 w-20 items-center justify-center rounded-full text-white shadow-lg transition', listening ? 'bg-rose-500' : 'bg-brand-600 dark:bg-brand-500 dark:text-slate-950', phase === 'processing' && 'opacity-60')} aria-label={listening ? 'Arrêter' : 'Parler'}>
               {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rose-400/40" style={{ transform: `scale(${1 + level * 0.6})` }} />}
               {listening ? <Square size={26} /> : <Mic size={30} />}
             </button>

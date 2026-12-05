@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, ArrowLeftRight, Wallet, PiggyBank, Calculator, HandCoins, Users, FolderKanban, CalendarClock, LineChart,
-  BarChart3, FileText, Settings as Cog, Compass, MessageCircle, Menu, Plus, CalendarDays, Target, History, Lock, X,
+  ArrowLeftRight, Wallet, PiggyBank, Calculator, HandCoins, Users, FolderKanban, CalendarClock, LineChart,
+  BarChart3, FileText, Settings as Cog, Compass, MessageCircle, Menu, Plus, CalendarDays, Target, History, Lock, X, Home as HomeIcon, LayoutGrid, Gauge,
 } from 'lucide-react';
 import { useData } from './state';
 import { cx } from './ui/ui';
 import { TxForm } from './ui/forms';
+import type { Tx } from './engine/types';
 import { LockGate, useLock } from './security/Lock';
 import Onboarding from './pages/Onboarding';
 import { SyncBadge, SyncManager } from './sync/SyncManager';
@@ -20,7 +21,10 @@ import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
 
+const Home = lazy(() => import('./pages/Home'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const MyMoney = lazy(() => import('./pages/MyMoney'));
+const Tools = lazy(() => import('./pages/Tools'));
 const Transactions = lazy(() => import('./pages/Transactions'));
 const Accounts = lazy(() => import('./pages/Accounts'));
 const Budgets = lazy(() => import('./pages/Budgets'));
@@ -43,13 +47,18 @@ const Abonnement = lazy(() => import('./pages/Abonnement'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
 const NAV: { group: string; items: NavItem[] }[] = [
-  { group: 'Accueil', items: [
-    { to: '/', label: 'Tableau de bord', icon: <LayoutDashboard size={18} /> },
+  { group: 'Essentiel', items: [
+    { to: '/', label: 'Accueil', icon: <HomeIcon size={18} /> },
+    { to: '/transactions', label: 'Opérations', icon: <ArrowLeftRight size={18} /> },
+    { to: '/argent', label: 'Mon argent', icon: <Wallet size={18} /> },
+    { to: '/outils', label: 'Outils', icon: <LayoutGrid size={18} /> },
+  ] },
+  { group: 'Piloter', items: [
+    { to: '/tableau', label: 'Tableau de bord', icon: <Gauge size={18} /> },
     { to: '/decision', label: 'Décisions', icon: <Compass size={18} /> },
     { to: '/assistant', label: 'Assistant', icon: <MessageCircle size={18} /> },
   ] },
   { group: 'Opérations', items: [
-    { to: '/transactions', label: 'Transactions', icon: <ArrowLeftRight size={18} /> },
     { to: '/comptes', label: 'Comptes', icon: <Wallet size={18} /> },
     { to: '/engagements', label: 'Engagements', icon: <CalendarClock size={18} /> },
     { to: '/calendrier', label: 'Calendrier', icon: <CalendarDays size={18} /> },
@@ -78,7 +87,7 @@ function Logo() {
   return (
     <div className="flex items-center gap-2.5">
       <svg viewBox="0 0 512 512" className="h-8 w-8"><rect width="512" height="512" rx="112" fill="#0f172a" /><path d="M96 368 L208 256 L272 312 L416 160" fill="none" stroke="#34d399" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><circle cx="416" cy="160" r="28" fill="#34d399" /></svg>
-      <div className="leading-tight"><div className="text-sm font-bold tracking-wide">FINPILOT</div><div className="text-[10px] text-slate-500">Ton argent</div></div>
+      <div className="leading-tight"><div className="text-sm font-extrabold tracking-wide">FINPILOT</div><div className="text-[11px] text-slate-500">Ton argent</div></div>
     </div>
   );
 }
@@ -88,7 +97,7 @@ function ProfileChip() {
   const { s } = useData();
   const name = s.settings.userName || p.name;
   return (
-    <button onClick={showPicker} className="flex items-center gap-2.5 rounded-xl bg-slate-50 px-2 py-2 text-left ring-1 ring-slate-200 hover:ring-slate-300 dark:bg-slate-800/60 dark:ring-slate-700" title="Changer de profil">
+    <button onClick={showPicker} className="soft flex items-center gap-2.5 rounded-2xl bg-white px-2.5 py-2.5 text-left dark:bg-panel" title="Changer de profil">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: p.color }}>{name.trim()[0]?.toUpperCase() ?? '?'}</span>
       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{name}</span><span className="block truncate text-[11px] text-slate-500">{p.email ?? 'Profil local'} · changer</span></span>
       <UsersIcon size={15} className="text-slate-400" />
@@ -104,10 +113,10 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
       <ProfileChip />
       {NAV.map((g) => (
         <div key={g.group}>
-          <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{g.group}</div>
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g.group}</div>
           {g.items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate}
-              className={({ isActive }) => cx('flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition', isActive ? 'bg-slate-900 text-white dark:bg-slate-800' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60')}>
+              className={({ isActive }) => cx('flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition', isActive ? 'soft bg-white font-semibold text-brand-700 dark:bg-panel dark:text-brand-300' : 'font-medium text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-white/5')}>
               {i.icon}{i.label}
             </NavLink>
           ))}
@@ -136,42 +145,46 @@ function Shell() {
   useDueReminders();
   const [menu, setMenu] = useState(false);
   const [add, setAdd] = useState(false);
+  const [addInit, setAddInit] = useState<Partial<Tx> | undefined>();
   const loc = useLocation();
   const nav = useNavigate();
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => { refreshMe().catch(() => {}); }, []);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if ((e.key === 'n' || e.key === 'N') && !(e.target as HTMLElement)?.closest('input,textarea,select') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAdd(true); } };
+    const h = (e: KeyboardEvent) => { if ((e.key === 'n' || e.key === 'N') && !(e.target as HTMLElement)?.closest('input,textarea,select') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAddInit(undefined); setAdd(true); } };
     window.addEventListener('keydown', h);
-    const q = () => setAdd(true);
+    const q = (e: Event) => { setAddInit((e as CustomEvent<Partial<Tx> | undefined>).detail ?? undefined); setAdd(true); };
     window.addEventListener('finpilot:add', q);
     return () => { window.removeEventListener('keydown', h); window.removeEventListener('finpilot:add', q); };
   }, []);
   const tab = (to: string, label: string, icon: ReactNode) => (
-    <NavLink to={to} end={to === '/'} className={({ isActive }) => cx('flex flex-1 flex-col items-center gap-0.5 py-2 text-[10px] font-medium', isActive ? 'text-slate-900 dark:text-white' : 'text-slate-400')}>{icon}{label}</NavLink>
+    <NavLink to={to} end={to === '/'} className={({ isActive }) => cx('flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-semibold transition', isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'text-slate-500 dark:text-slate-400')}>{icon}{label}</NavLink>
   );
   return (
     <div className="flex min-h-full">
-      <aside className="no-print fixed inset-y-0 left-0 hidden w-60 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-900"><SideNav /></aside>
+      <aside className="no-print fixed inset-y-0 left-0 hidden w-60 bg-canvas lg:block dark:bg-night"><SideNav /></aside>
       {menu && (
-        <div className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden" onClick={() => setMenu(false)}>
-          <div className="h-full w-72 bg-white dark:bg-slate-900" onClick={(e) => e.stopPropagation()}>
-            <button className="absolute right-3 top-3 rounded-lg p-2 text-white" onClick={() => setMenu(false)} aria-label="Fermer"><X /></button>
+        <div className="anim-fade fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-[3px] lg:hidden" onClick={() => setMenu(false)}>
+          <div className="h-full w-72 rounded-r-[1.75rem] bg-canvas shadow-2xl dark:bg-night" onClick={(e) => e.stopPropagation()}>
+            <button className="absolute left-[17.5rem] top-4 rounded-full bg-white/90 p-2 text-slate-700 shadow" onClick={() => setMenu(false)} aria-label="Fermer"><X size={20} /></button>
             <SideNav onNavigate={() => setMenu(false)} />
           </div>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white/90 px-4 py-2.5 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/90">
-          <button onClick={() => setMenu(true)} className="rounded-lg p-1.5" aria-label="Menu"><Menu /></button>
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between bg-canvas/85 px-4 py-2.5 backdrop-blur-xl lg:hidden dark:bg-night/85">
+          <button onClick={() => setMenu(true)} className="rounded-full p-2 hover:bg-white dark:hover:bg-white/5" aria-label="Menu, toutes les rubriques"><Menu size={22} /></button>
           <Logo />
           <div className="flex items-center gap-1"><NoticeBell /><MicButton className="rounded-lg p-1.5" size={22} /><button onClick={() => nav('/assistant')} className="rounded-lg p-1.5" aria-label="Assistant"><MessageCircle /></button></div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 sm:px-6 lg:pb-10 lg:pt-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-32 pt-3 sm:px-6 lg:pb-10 lg:pt-8">
           <ExpiryBanner />
           <Suspense fallback={<div className="py-20 text-center text-sm text-slate-400">Chargement…</div>}>
             <Routes>
-              <Route path="/" element={<Dashboard />} />
+              <Route path="/" element={<Home />} />
+              <Route path="/tableau" element={<Dashboard />} />
+              <Route path="/argent" element={<MyMoney />} />
+              <Route path="/outils" element={<Tools />} />
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/comptes" element={<Accounts />} />
               <Route path="/budgets" element={<Budgets />} />
@@ -191,21 +204,23 @@ function Shell() {
               <Route path="/parametres" element={<SettingsPage />} />
               <Route path="/abonnement" element={<Abonnement />} />
               <Route path="/assistant" element={<Assistant />} />
-              <Route path="*" element={<Dashboard />} />
+              <Route path="*" element={<Home />} />
             </Routes>
           </Suspense>
         </main>
         <MicButton className="no-print fixed bottom-24 right-7 z-30 hidden h-12 w-12 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg ring-1 ring-slate-200 hover:bg-slate-50 lg:flex dark:bg-slate-800 dark:text-white dark:ring-slate-700" />
-        <button onClick={() => setAdd(true)} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg hover:bg-slate-800 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
-        <nav className="no-print safe-bottom fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden dark:border-slate-800 dark:bg-slate-900/95">
-          {tab('/', 'Accueil', <LayoutDashboard size={20} />)}
-          {tab('/transactions', 'Opérations', <ArrowLeftRight size={20} />)}
-          <button onClick={() => setAdd(true)} className="flex flex-1 items-center justify-center" aria-label="Ajouter"><span className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-900 text-white shadow dark:bg-brand-500 dark:text-slate-950"><Plus /></span></button>
-          {tab('/simulations', 'Simuler', <Calculator size={20} />)}
-          {tab('/calendrier', 'Calendrier', <CalendarDays size={20} />)}
-        </nav>
+        <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/20 hover:bg-brand-700 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
+        <div className="no-print safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-3 lg:hidden">
+          <nav className="pointer-events-auto mx-auto flex max-w-md items-center rounded-full bg-white/85 p-1.5 shadow-xl ring-1 ring-slate-900/5 backdrop-blur-xl dark:bg-slate-900/85 dark:ring-white/10">
+            {tab('/', 'Accueil', <HomeIcon size={20} />)}
+            {tab('/transactions', 'Opérations', <ArrowLeftRight size={20} />)}
+            <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="mx-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/25 transition active:scale-95 dark:bg-brand-500 dark:text-slate-950" aria-label="Nouvelle opération"><Plus /></button>
+            {tab('/argent', 'Mon argent', <Wallet size={20} />)}
+            {tab('/outils', 'Outils', <LayoutGrid size={20} />)}
+          </nav>
+        </div>
       </div>
-      <TxForm open={add} onClose={() => setAdd(false)} />
+      <TxForm key={addInit?.kind ?? 'new'} open={add} onClose={() => setAdd(false)} initial={addInit} />
       <SyncManager />
     </div>
   );

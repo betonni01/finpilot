@@ -8,14 +8,14 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft';
 export function Button({ variant = 'secondary', size = 'md', className, icon, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: 'sm' | 'md'; icon?: ReactNode }) {
   const v: Record<BtnVariant, string> = {
-    primary: 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-brand-500 dark:text-slate-950 dark:hover:bg-brand-400',
-    secondary: 'bg-white text-slate-800 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800',
+    primary: 'bg-brand-600 text-white shadow-sm shadow-brand-900/10 hover:bg-brand-700 dark:bg-brand-500 dark:text-slate-950 dark:hover:bg-brand-400',
+    secondary: 'bg-white text-slate-800 ring-1 ring-slate-900/10 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800',
     ghost: 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
     danger: 'bg-rose-600 text-white hover:bg-rose-500',
     soft: 'bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-brand-500/10 dark:text-brand-400 dark:hover:bg-brand-500/20',
   };
   return (
-    <button {...p} className={cx('inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500', size === 'sm' ? 'h-8 px-2.5 text-xs' : 'h-10 px-3.5 text-sm', v[variant], className)}>
+    <button {...p} className={cx('inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold transition active:scale-[.98] disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500', size === 'sm' ? 'h-8 px-3 text-xs' : 'h-11 px-4 text-sm', v[variant], className)}>
       {icon}{children}
     </button>
   );
@@ -24,11 +24,11 @@ export function Button({ variant = 'secondary', size = 'md', className, icon, ch
 // ---------------------------------------------------------------- Cartes
 export function Card({ className, children, title, action, subtitle, pad = true }: { className?: string; children?: ReactNode; title?: ReactNode; action?: ReactNode; subtitle?: ReactNode; pad?: boolean }) {
   return (
-    <section className={cx('print-area rounded-2xl bg-white ring-1 ring-slate-200/80 shadow-sm dark:bg-slate-900 dark:ring-slate-800', className)}>
+    <section className={cx('print-area soft rounded-3xl bg-white dark:bg-panel', className)}>
       {(title || action) && (
         <header className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 sm:px-5">
           <div className="min-w-0">
-            {title && <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">{title}</h3>}
+            {title && <h3 className="text-[15px] font-bold text-slate-900 dark:text-slate-100">{title}</h3>}
             {subtitle && <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>}
           </div>
           {action && <div className="no-print flex flex-wrap items-center gap-1.5">{action}</div>}
@@ -39,12 +39,12 @@ export function Card({ className, children, title, action, subtitle, pad = true 
   );
 }
 
-export function Stat({ label, value, hint, tone = 'default', icon, onClick }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'bad' | 'warn' | 'brand'; icon?: ReactNode; onClick?: () => void }) {
-  const t = { default: '', good: 'text-emerald-600 dark:text-emerald-400', bad: 'text-rose-600 dark:text-rose-400', warn: 'text-amber-600 dark:text-amber-400', brand: 'text-slate-900 dark:text-white' }[tone];
+export function Stat({ label, value, hint, tone = 'default', icon, onClick }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'bad' | 'warn' | 'brand' | 'gold'; icon?: ReactNode; onClick?: () => void }) {
+  const t = { default: '', good: 'text-emerald-600 dark:text-emerald-400', bad: 'text-rose-600 dark:text-rose-400', warn: 'text-amber-600 dark:text-amber-400', brand: 'text-brand-700 dark:text-brand-400', gold: 'text-gold-600 dark:text-gold-400' }[tone];
   return (
-    <div onClick={onClick} className={cx('rounded-2xl bg-white p-4 ring-1 ring-slate-200/80 shadow-sm dark:bg-slate-900 dark:ring-slate-800', onClick && 'cursor-pointer hover:ring-slate-300 dark:hover:ring-slate-700')}>
-      <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><span className="truncate">{label}</span>{icon}</div>
-      <div className={cx('num mt-1.5 text-xl font-semibold tracking-tight sm:text-2xl', t)}>{value}</div>
+    <div onClick={onClick} className={cx('soft rounded-3xl bg-white p-4 dark:bg-panel', onClick && 'cursor-pointer transition active:scale-[.99]')}>
+      <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><span className="truncate">{label}</span>{icon && <span className={cx('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', tone === 'gold' ? 'bg-gold-50 text-gold-600 dark:bg-gold-500/10 dark:text-gold-400' : tone === 'bad' ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' : tone === 'warn' ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400')}>{icon}</span>}</div>
+      <div className={cx('num mt-1.5 text-xl font-extrabold sm:text-2xl', t)}>{value}</div>
       {hint && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</div>}
     </div>
   );
@@ -54,18 +54,19 @@ export function Money({ v, cur, sign, className, colored }: { v: number; cur: st
   return <span className={cx('num whitespace-nowrap', colored && (v < 0 ? 'text-rose-600 dark:text-rose-400' : v > 0 ? 'text-emerald-600 dark:text-emerald-400' : ''), className)}>{fmt(v, cur, { sign })}</span>;
 }
 
-export function Badge({ children, tone = 'slate', className }: { children: ReactNode; tone?: 'slate' | 'green' | 'red' | 'amber' | 'blue' | 'violet'; className?: string }) {
+export function Badge({ children, tone = 'slate', className }: { children: ReactNode; tone?: 'slate' | 'green' | 'red' | 'amber' | 'blue' | 'violet' | 'gold'; className?: string }) {
   const t = {
     slate: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300', green: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400',
     red: 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400', amber: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400',
     blue: 'bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-400', violet: 'bg-violet-50 text-violet-700 dark:bg-violet-500/10 dark:text-violet-400',
+    gold: 'bg-gold-50 text-gold-700 dark:bg-gold-500/10 dark:text-gold-300',
   }[tone];
-  return <span className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium', t, className)}>{children}</span>;
+  return <span className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', t, className)}>{children}</span>;
 }
 
-export function Progress({ value, tone }: { value: number; tone?: 'auto' | 'brand' }) {
+export function Progress({ value, tone }: { value: number; tone?: 'auto' | 'brand' | 'gold' }) {
   const pct = Math.max(0, Math.min(1, value));
-  const color = tone === 'brand' ? 'bg-brand-500' : value >= 1 ? 'bg-rose-500' : value >= 0.9 ? 'bg-orange-500' : value >= 0.75 ? 'bg-amber-400' : 'bg-brand-500';
+  const color = tone === 'brand' ? 'bg-brand-500' : tone === 'gold' ? 'bg-gold-400' : value >= 1 ? 'bg-rose-500' : value >= 0.9 ? 'bg-orange-500' : value >= 0.75 ? 'bg-amber-400' : 'bg-brand-500';
   return <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className={cx('h-full rounded-full transition-all', color)} style={{ width: `${pct * 100}%` }} /></div>;
 }
 
@@ -80,11 +81,16 @@ export function Empty({ icon, title, text, action }: { icon?: ReactNode; title: 
   );
 }
 
+/** Vrai quand une page est affichée dans un onglet d'une autre (ex. « Mon argent ») : son grand titre est alors masqué. */
+export const EmbeddedCtx = createContext(false);
+
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
+  const embedded = useContext(EmbeddedCtx);
+  if (embedded) return (subtitle || actions) ? <div className="mb-4 space-y-3">{subtitle && <p className="text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}{actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}</div> : null;
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
       </div>
       {actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}
@@ -94,9 +100,9 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Tabs<T extends string>({ value, onChange, items, className }: { value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode }[]; className?: string }) {
   return (
-    <div className={cx('scroll-thin inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-900 dark:ring-1 dark:ring-slate-800', className)}>
+    <div className={cx('no-scrollbar inline-flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-slate-200/60 p-1 dark:bg-white/5', className)}>
       {items.map((i) => (
-        <button key={i.value} onClick={() => onChange(i.value)} className={cx('whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition', value === i.value ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200')}>{i.label}</button>
+        <button key={i.value} onClick={() => onChange(i.value)} className={cx('whitespace-nowrap rounded-xl px-3.5 py-1.5 text-sm font-semibold transition', value === i.value ? 'bg-white text-slate-900 shadow-sm dark:bg-panel dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200')}>{i.label}</button>
       ))}
     </div>
   );
@@ -108,11 +114,11 @@ export function Field({ label, children, hint, className }: { label: ReactNode; 
     <label className={cx('block', className)}>
       <span className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">{label}</span>
       {children}
-      {hint && <span className="mt-1 block text-[11px] text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
     </label>
   );
 }
-const inputCls = 'h-10 w-full rounded-lg border-0 bg-white px-3 text-sm ring-1 ring-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-950 dark:ring-slate-700';
+const inputCls = 'h-11 w-full rounded-xl border-0 bg-white px-3.5 text-[15px] ring-1 ring-slate-900/10 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-white/5 dark:ring-white/10';
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) { return <input {...p} className={cx(inputCls, p.className)} />; }
 /** Mot de passe ou phrase : visible pendant la saisie, avec un bouton pour masquer. */
 export function SecretInput({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
@@ -181,14 +187,15 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
-      <div className={cx('flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-xl dark:bg-slate-900 dark:ring-1 dark:ring-slate-800 sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
-          <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Fermer"><X size={18} /></button>
+    <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
+      <div className={cx('anim-sheet flex max-h-[92vh] w-full flex-col rounded-t-[1.75rem] bg-white shadow-2xl dark:bg-panel dark:ring-1 dark:ring-white/10 sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+        <div className="relative flex items-center justify-between px-5 pb-2 pt-5">
+          <span className="absolute left-1/2 top-2 h-1.5 w-10 -translate-x-1/2 rounded-full bg-slate-200 sm:hidden dark:bg-white/15" aria-hidden="true" />
+          <h2 className="text-lg font-extrabold tracking-tight">{title}</h2>
+          <button onClick={onClose} className="rounded-full bg-slate-100 p-2 text-slate-500 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15" aria-label="Fermer"><X size={18} /></button>
         </div>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="safe-bottom flex justify-end gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">{footer}</div>}
+        {footer && <div className="safe-bottom flex justify-end gap-2 px-5 pb-4 pt-3">{footer}</div>}
       </div>
     </div>
   );
@@ -214,9 +221,9 @@ export function UIProvider({ children }: { children: ReactNode }) {
   return (
     <UICtx.Provider value={{ toast, confirm }}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6">
+      <div className="pointer-events-none fixed inset-x-0 bottom-28 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6">
         {toasts.map((t) => (
-          <div key={t.id} className={cx('pointer-events-auto flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm shadow-lg', t.tone === 'err' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>
+          <div key={t.id} className={cx('anim-sheet pointer-events-auto flex items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold shadow-xl', t.tone === 'err' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>
             {t.tone === 'err' ? <AlertOctagon size={16} /> : t.tone === 'info' ? <Info size={16} /> : <CheckCircle2 size={16} />}{t.text}
           </div>
         ))}

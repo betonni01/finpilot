@@ -50,7 +50,7 @@ export default function Documents() {
   return (
     <div className="space-y-5">
       <PageHeader title="Documents" subtitle="Factures, reçus et contrats. Ils restent sur cet appareil et partent dans les sauvegardes."
-        actions={<label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-medium text-white hover:bg-slate-800 dark:bg-brand-500 dark:text-slate-950"><Upload size={16} />Importer (PDF, photo)<input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={(e) => upload(e.target.files)} /></label>} />
+        actions={<label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-sm font-medium text-white hover:bg-brand-700 dark:bg-brand-500 dark:text-slate-950"><Upload size={16} />Importer (PDF, photo)<input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={(e) => upload(e.target.files)} /></label>} />
       <Card>
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="relative"><Search size={16} className="absolute left-3 top-3 text-slate-400" /><Input className="pl-9" placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} /></div>

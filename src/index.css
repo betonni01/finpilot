@@ -1,24 +1,75 @@
 @import "tailwindcss";
+
+/* Plus Jakarta Sans (SIL OFL 1.1, voir assets/fonts/OFL-LICENSE.txt), embarquée pour marcher hors ligne. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("./assets/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("./assets/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Fond clair chaud (mode clair) et fond des panneaux en mode sombre. */
+  --color-canvas: #f5f5f0;
+  --color-panel: #111a16;
+  --color-night: #090e0c;
+  /* Vert FINPILOT : couleur principale (boutons, navigation, éléments actifs). */
   --color-brand-50: #ecfdf5;
   --color-brand-100: #d1fae5;
+  --color-brand-200: #a7f3d0;
+  --color-brand-300: #6ee7b7;
   --color-brand-400: #34d399;
   --color-brand-500: #10b981;
   --color-brand-600: #059669;
   --color-brand-700: #047857;
+  --color-brand-800: #065f46;
+  --color-brand-900: #064e3b;
+  --color-brand-950: #022c22;
+  /* Or : accent chaleureux pour l'épargne, les cotisations et les objectifs. */
+  --color-gold-50: #fdf8e8;
+  --color-gold-100: #faefc6;
+  --color-gold-200: #f5de8c;
+  --color-gold-300: #efc955;
+  --color-gold-400: #e6b230;
+  --color-gold-500: #d0951a;
+  --color-gold-600: #b07612;
+  --color-gold-700: #8c5a12;
 }
 
 html, body, #root { height: 100%; }
-body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; -webkit-tap-highlight-color: transparent; }
-.num { font-variant-numeric: tabular-nums; }
+body { @apply bg-canvas text-slate-900 antialiased dark:bg-night dark:text-slate-100; -webkit-tap-highlight-color: transparent; }
+.num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+/* Ombre douce des cartes, à la place des bordures. */
+.soft { box-shadow: 0 1px 2px rgb(16 24 20 / .04), 0 14px 36px -18px rgb(16 24 20 / .18); }
+.dark .soft { box-shadow: 0 0 0 1px rgb(255 255 255 / .05); }
+/* Halo vert et or derrière le grand chiffre de l'accueil. */
+.glow { background: radial-gradient(60% 55% at 50% 0%, #34d39938 0%, transparent 70%), radial-gradient(40% 40% at 90% 30%, #efc95526 0%, transparent 70%); }
+.dark .glow { background: radial-gradient(60% 55% at 50% 0%, #10b98126 0%, transparent 70%), radial-gradient(40% 40% at 90% 30%, #e6b2301a 0%, transparent 70%); }
+.no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+.anim-sheet { animation: sheet-up .32s cubic-bezier(.2,.8,.2,1) both; }
+.anim-fade { animation: fade-in .25s ease both; }
+@media (prefers-reduced-motion: reduce) { .anim-sheet, .anim-fade { animation: none; } }
 .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
 .scroll-thin::-webkit-scrollbar-thumb { background: rgb(148 163 184 / .4); border-radius: 9999px; }
 input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
 .dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
 .recharts-tooltip-wrapper { outline: none; }
+.dark .recharts-default-tooltip { background: rgb(15 23 42 / .97) !important; border-color: #334155 !important; color: #f1f5f9 !important; }
+.dark .recharts-legend-item-text { color: #cbd5e1 !important; }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 
 @media print {

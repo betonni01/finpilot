@@ -42,7 +42,7 @@ function Picker({ onContinue }: { onContinue: () => void }) {
         </ul>
         <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); const p = createProfile(name || 'Nouveau profil'); switchTo(p.id); }}>
           <div className="relative flex-1"><UserRound size={16} className="absolute left-3 top-3 text-slate-400" /><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Prénom du nouveau profil" className="h-10 w-full rounded-lg bg-white pl-9 pr-3 text-sm ring-1 ring-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-slate-900 dark:ring-slate-700" /></div>
-          <button className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-sm font-medium text-white dark:bg-emerald-500 dark:text-slate-950"><Plus size={16} />Ajouter</button>
+          <button className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-sm font-medium text-white hover:bg-brand-700 dark:bg-emerald-500 dark:text-slate-950"><Plus size={16} />Ajouter</button>
         </form>
         {del && (
           <div className="mt-4 rounded-xl bg-rose-50 p-3 text-sm dark:bg-rose-500/10">

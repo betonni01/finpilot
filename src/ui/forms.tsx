@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Paperclip } from 'lucide-react';
+import { ChevronDown, Delete, Paperclip } from 'lucide-react';
 import { useData, useOptions } from '../state';
-import { Button, Field, Input, Modal, MoneyInput, Select, Textarea, Toggle, useUI, Badge } from './ui';
+import { Button, Field, Input, Modal, MoneyInput, Select, Textarea, Toggle, useUI, Badge, cx } from './ui';
 import { addDoc, convertBetween, executeOccurrence, newTx, save } from '../db/repo';
 import { nowIso, uid } from '../db/db';
 import { addDays, addMonths, fmtDate, today } from '../engine/date';
-import { fmt, rateOf } from '../engine/money';
+import { dec, fmt, rateOf, toMajor, toMinor } from '../engine/money';
 import { findDuplicate } from '../engine/insights';
 import type { Freq, Rule, RuleKind, Tx, TxKind } from '../engine/types';
 
@@ -26,8 +26,10 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
   const [files, setFiles] = useState<File[]>([]);
   const [recurring, setRecurring] = useState(false);
   const [freq, setFreq] = useState<Freq>('monthly');
+  const [more, setMore] = useState(false);
   useEffect(() => {
     if (!open) return;
+    setMore(!!initial?.id);
     const firstAcc = s.accounts.find((a) => !a.archived && !a.projectId)?.id ?? s.accounts[0]?.id;
     setT({ kind: 'expense', date: today(), accountId: firstAcc, label: '', ...initial });
     setFiles([]); setRecurring(false);
@@ -39,6 +41,12 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
   const isDebtKind = ['debt_borrow', 'debt_repay', 'loan_out', 'loan_back'].includes(kind);
   const project = s.projects.find((p) => p.id === t.projectId);
   const dup = useMemo(() => (t.amount && t.accountId && t.date ? findDuplicate(s.txs, { id: t.id ?? '', accountId: t.accountId, amount: t.amount, date: t.date, label: t.label ?? '' }) : undefined), [t.amount, t.accountId, t.date, t.label, s.txs, t.id]);
+  const topCats = useMemo(() => {
+    const want = kind === 'income' ? 'income' : 'expense';
+    const used = new Map<string, number>();
+    for (const x of s.txs.slice(-400)) if (x.categoryId && x.kind === kind) used.set(x.categoryId, (used.get(x.categoryId) ?? 0) + 1);
+    return s.categories.filter((c) => !c.archived && (c.kind === want || c.kind === 'both')).sort((a, b) => (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0)).slice(0, 10);
+  }, [s.categories, s.txs, kind]);
   const debtsForKind = o.debts.filter((d) => { const debt = s.debts.find((x) => x.id === d.value); return kind === 'debt_borrow' || kind === 'debt_repay' ? debt?.direction === 'dette' : debt?.direction === 'creance'; });
 
   const manualRate = useRef<number | null>(null);
@@ -88,15 +96,28 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
   return (
     <Modal open={open} onClose={onClose} title={editing ? "Modifier l'opération" : 'Nouvelle opération'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
       <div className="space-y-3">
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-white/5">
           {(['expense', 'income', 'transfer'] as TxKind[]).map((k) => (
-            <button key={k} onClick={() => set({ kind: k })} className={`rounded-lg py-2 text-sm font-medium ring-1 ${kind === k ? (k === 'expense' ? 'bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/30' : k === 'income' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30' : 'bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/10 dark:text-sky-300 dark:ring-sky-500/30') : 'ring-slate-200 text-slate-600 dark:ring-slate-700 dark:text-slate-300'}`}>{KIND_LABEL[k]}</button>
+            <button key={k} onClick={() => set({ kind: k })} className={cx('rounded-xl py-2.5 text-sm font-bold transition', kind === k ? (k === 'expense' ? 'bg-rose-600 text-white' : k === 'income' ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-sky-600 text-white') : 'text-slate-500 dark:text-slate-400')}>{KIND_LABEL[k]}</button>
           ))}
         </div>
+        {!editing && <AmountPad value={t.amount ?? null} currency={cur} kind={kind} onChange={(v) => set({ amount: v ?? 0 })} />}
+        {!editing && !isDebtKind && kind !== 'transfer' && (
+          <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {topCats.map((c) => <button key={c.id} onClick={() => set({ categoryId: t.categoryId === c.id ? undefined : c.id })} className={cx('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold ring-1 transition', t.categoryId === c.id ? 'bg-slate-900 text-white ring-slate-900 dark:bg-white dark:text-slate-900 dark:ring-white' : 'ring-slate-200 text-slate-600 dark:ring-white/10 dark:text-slate-300')}><span>{c.icon}</span>{c.name}</button>)}
+          </div>
+        )}
+        {!editing && (
+          <button type="button" onClick={() => setMore(!more)} className="flex w-full items-center justify-between rounded-2xl bg-slate-50 px-4 py-3 text-left text-sm dark:bg-white/5">
+            <span className="min-w-0 truncate text-slate-600 dark:text-slate-300"><b className="text-slate-800 dark:text-slate-100">{o.accName(t.accountId)}</b> · {t.date === today() ? 'aujourd\'hui' : fmtDate(t.date ?? today())}{t.label ? ` · ${t.label}` : ''}</span>
+            <span className="flex shrink-0 items-center gap-1 font-semibold text-brand-700 dark:text-brand-300">{more ? 'Moins' : 'Détails'}<ChevronDown size={16} className={more ? 'rotate-180 transition' : 'transition'} /></span>
+          </button>
+        )}
+        {(editing || more || isDebtKind || kind === 'transfer') && <>
         <Select value={['expense', 'income', 'transfer'].includes(kind) ? '' : kind} onChange={(e) => set({ kind: (e.target.value || 'expense') as TxKind })}
           options={[{ value: '', label: 'Autres types : dettes et prêts…' }, ...(['debt_borrow', 'debt_repay', 'loan_out', 'loan_back'] as TxKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))]} />
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Montant"><MoneyInput value={t.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={cur} autoFocus /></Field>
+          {editing && <Field label="Montant"><MoneyInput value={t.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={cur} autoFocus /></Field>}
           <Field label="Date"><Input type="date" value={t.date ?? ''} onChange={(e) => set({ date: e.target.value })} /></Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -138,6 +159,7 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
             <div className="flex items-center gap-2"><Toggle checked={recurring} onChange={setRecurring} label="Répéter" />{recurring && <Select className="h-8 w-36 text-xs" value={freq} onChange={(e) => setFreq(e.target.value as Freq)} options={(['weekly', 'monthly', 'quarterly', 'yearly'] as Freq[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} />}</div>
           )}
         </div>
+        </>}
         {dup && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Doublon possible : « {dup.label} » du {fmtDate(dup.date)} pour {fmt(dup.amount, cur)} sur ce compte.</div>}
       </div>
     </Modal>
@@ -242,5 +264,39 @@ export function ExecuteForm({ open, onClose, rule, date, remaining }: { open: bo
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </div>
     </Modal>
+  );
+}
+
+/** Saisie du montant au doigt : gros chiffres, pavé numérique, « 000 » pour le franc CFA. */
+function AmountPad({ value, currency, kind, onChange }: { value: number | null; currency: string; kind: TxKind; onChange: (minor: number | null) => void }) {
+  const decimals = dec(currency) > 0;
+  const [txt, setTxt] = useState(value ? String(toMajor(value, currency)).replace('.', ',') : '');
+  const push = (k: string) => {
+    let next = txt;
+    if (k === 'del') next = txt.slice(0, -1);
+    else if (k === ',') next = txt.includes(',') || !txt ? txt || '0,' : txt + ',';
+    else if (txt.includes(',') && txt.split(',')[1].length >= dec(currency)) return;
+    else next = (txt === '0' ? '' : txt) + k;
+    if (next.replace(/\D/g, '').length > 12) return;
+    setTxt(next);
+    const n = Number(next.replace(',', '.'));
+    onChange(next && Number.isFinite(n) && n > 0 ? toMinor(n, currency) : null);
+  };
+  const shown = txt ? Number(txt.replace(',', '.')).toLocaleString('fr-FR', { maximumFractionDigits: dec(currency) }) + (txt.endsWith(',') ? ',' : '') : '0';
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', decimals ? ',' : '000', '0', 'del'];
+  return (
+    <div>
+      <div className={cx('num py-3 text-center text-5xl font-extrabold tracking-tight', kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'text-brand-600 dark:text-brand-400' : kind === 'transfer' ? 'text-sky-600' : 'text-slate-900 dark:text-white')}>
+        {shown}<span className="ml-2 text-lg font-bold text-slate-400">{currency === 'XOF' || currency === 'XAF' ? 'F' : currency}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {keys.map((k) => (
+          <button key={k} type="button" aria-label={k === 'del' ? 'Effacer' : k} onClick={() => push(k)}
+            className="flex h-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl font-bold text-slate-800 transition active:scale-95 active:bg-slate-200 dark:bg-white/5 dark:text-slate-100 dark:active:bg-white/10">
+            {k === 'del' ? <Delete size={22} /> : k}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

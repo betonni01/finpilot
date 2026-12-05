@@ -52,45 +52,44 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={`${hello}${s.settings.userName ? ' ' + s.settings.userName : ''}`} subtitle={`Situation au ${fmtDate(ref, 'long')}`}
+      <PageHeader title="Tableau détaillé" subtitle={`${hello}${s.settings.userName ? ' ' + s.settings.userName : ''}, voici tous tes chiffres au ${fmtDate(ref, 'long')}.`}
         actions={<>
           <Button variant="ghost" icon={<MessageCircle size={16} />} onClick={() => nav('/assistant')}>Poser une question</Button>
           <Button icon={<Calculator size={16} />} onClick={() => nav('/simulations')}>Simuler un achat</Button>
-          <Button variant="primary" icon={<Plus size={16} />} onClick={() => window.dispatchEvent(new Event('finpilot:add'))}>Opération</Button>
+          <span className="hidden lg:block"><Button variant="primary" icon={<Plus size={16} />} onClick={() => window.dispatchEvent(new Event('finpilot:add'))}>Opération</Button></span>
         </>} />
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2" pad={false}>
-          <div className="grid gap-0 sm:grid-cols-2">
-            <div className="border-b border-slate-100 p-5 sm:border-b-0 sm:border-r dark:border-slate-800">
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Disponible réel</div>
-              <div className={cx('num mt-1 text-4xl font-semibold tracking-tight', lvlTone === 'bad' ? 'text-rose-600' : lvlTone === 'warn' ? 'text-amber-600' : 'text-slate-900 dark:text-white')}>{M(avail.value)}</div>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-2">
+            <div className="relative min-w-0 overflow-hidden rounded-[1.75rem] bg-linear-to-br from-brand-700 via-brand-600 to-brand-500 p-5 text-white shadow-xl shadow-brand-900/20 dark:from-brand-900 dark:via-brand-800 dark:to-brand-700 [&_.text-slate-500]:text-white/75">
+              <span className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
+              <div className="relative flex items-center justify-between gap-2"><span className="text-sm font-semibold text-white/85">Tu peux dépenser</span>{lvlTone !== 'good' && <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold">{lvlTone === 'bad' ? 'À découvert' : 'Sous ta réserve'}</span>}</div>
+              <div className="num relative mt-1 text-4xl font-extrabold tracking-tight">{M(avail.value)}</div>
               <p className="mt-1 text-xs text-slate-500">Ce que tu peux dépenser {avail.next ? `d'ici le ${fmtDate(avail.next.date, 'day')}` : `jusqu'au ${fmtDate(avail.until, 'day')}`}, sans piocher dans tes échéances ni dans ta réserve.</p>
-              <dl className="mt-4 space-y-1.5 text-sm">
+              <dl className="relative mt-4 space-y-1.5 text-sm">
                 <Row k="Liquidités sur les comptes" v={M(avail.liquid)} />
                 <Row k="− Épargne affectée" v={M(-avail.alloc)} muted />
                 <Row k={`− Engagements jusqu'au ${fmtDate(avail.until, 'day')}`} v={M(-avail.commitments)} muted />
                 <Row k="− Réserve de sécurité" v={M(-avail.reserve)} muted />
               </dl>
-              {avail.next && <div className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">Prochain revenu certain : <b>{avail.next.label}</b> {M(avail.next.amount)} le {fmtDate(avail.next.date, 'day')}</div>}
+              {avail.next && <div className="mt-3 rounded-2xl bg-white/15 px-3 py-2 text-xs text-white">Prochain revenu certain : <b>{avail.next.label}</b> {M(avail.next.amount)} le {fmtDate(avail.next.date, 'day')}</div>}
             </div>
-            <div className="p-5">
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Reste à vivre mensuel</div>
-              <div className={cx('num mt-1 text-3xl font-semibold tracking-tight', rav.reste < 0 ? 'text-rose-600' : '')}>{M(rav.reste)}</div>
+            <div className="soft min-w-0 rounded-3xl bg-white p-5 dark:bg-panel">
+              <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">Reste à vivre chaque mois</div>
+              <div className={cx('num mt-1 text-3xl font-extrabold tracking-tight', rav.reste < 0 ? 'text-rose-600' : '')}>{M(rav.reste)}</div>
               <p className="mt-1 text-xs text-slate-500">Ce qu'il reste chaque mois, une fois les charges prévues retirées.</p>
               <div className="scroll-thin mt-3 max-h-48 space-y-1 overflow-y-auto pr-1 text-sm">
                 <Row k="Revenus mensuels" v={M(rav.totalIncome)} strong />
                 {rav.charges.sort((a, b) => b.amount - a.amount).map((c, i) => <Row key={i} k={c.label} v={M(-c.amount)} muted badge={c.kind !== 'Charge' ? c.kind : undefined} />)}
               </div>
-              <Link to="/engagements" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline">Gérer les engagements <ChevronRight size={14} /></Link>
+              <Link to="/engagements" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Gérer les engagements <ChevronRight size={14} /></Link>
             </div>
           </div>
-        </Card>
         <Card title="Alertes" subtitle="Analyse automatique de tes données" pad={false}>
-          <ul className="scroll-thin max-h-[360px] divide-y divide-slate-100 overflow-y-auto px-4 pb-3 dark:divide-slate-800">
+          <ul className="scroll-thin max-h-[360px] divide-y divide-slate-100 overflow-y-auto px-4 pb-3 dark:divide-white/5">
             {data.alerts.map((a) => (
               <li key={a.id}>
-                <button onClick={() => a.to && nav(a.to)} className="flex w-full items-start gap-2.5 py-2.5 text-left">
+                <button onClick={() => a.to && nav(a.to)} className="flex w-full items-start gap-3 py-3 text-left">
                   {a.level === 'danger' ? <AlertOctagon size={16} className="mt-0.5 shrink-0 text-rose-500" /> : a.level === 'warning' ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-500" /> : a.level === 'success' ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-500" /> : <Info size={16} className="mt-0.5 shrink-0 text-sky-500" />}
                   <span className="min-w-0"><span className="block text-sm font-medium">{a.title}</span>{a.detail && <span className="block text-xs text-slate-500">{a.detail}</span>}</span>
                 </button>
@@ -125,9 +124,9 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="À venir sur 14 jours" className="lg:col-span-2" action={<Link to="/calendrier" className="text-xs font-medium text-brand-600 hover:underline">Calendrier</Link>} pad={false}>
+        <Card title="À venir sur 14 jours" className="lg:col-span-2" action={<Link to="/calendrier" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Calendrier</Link>} pad={false}>
           {data.upcoming.length ? (
-            <ul className="divide-y divide-slate-100 px-4 pb-2 dark:divide-slate-800 sm:px-5">
+            <ul className="divide-y divide-slate-100 px-4 pb-2 dark:divide-white/5 sm:px-5">
               {data.upcoming.slice(0, 10).map((p) => {
                 const inc = p.rule.kind === 'income' || p.rule.kind === 'loan_back';
                 return (
@@ -157,18 +156,18 @@ export default function Dashboard() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Comptes" action={<Link to="/comptes" className="text-xs font-medium text-brand-600 hover:underline">Tout voir</Link>}>
+        <Card title="Comptes" action={<Link to="/comptes" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Tout voir</Link>}>
           <ul className="space-y-2.5">
             {s.accounts.filter((a) => !a.archived).map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2.5"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white" style={{ background: a.color ?? '#64748b' }}><Wallet size={15} /></span>
+                <span className="flex min-w-0 items-center gap-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white" style={{ background: a.color ?? '#64748b' }}><Wallet size={15} /></span>
                   <span className="min-w-0"><span className="block truncate text-sm font-medium">{a.name}</span><span className="block text-xs text-slate-500">{a.projectId ? 'Projet' : a.liquid ? 'Disponible' : 'Épargne'}{a.currency !== main ? ` · ≈ ${M(L.balanceMain(a.id))}` : ''}</span></span></span>
                 <Money v={L.balances.get(a.id) ?? 0} cur={a.currency} className="text-sm font-semibold" />
               </li>
             ))}
           </ul>
         </Card>
-        <Card title="Budget prévu et réel du mois" action={<Link to="/budgets" className="text-xs font-medium text-brand-600 hover:underline">Budgets</Link>}>
+        <Card title="Budget prévu et réel du mois" action={<Link to="/budgets" className="text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Budgets</Link>}>
           {data.budgets.length ? (
             <ul className="space-y-3">
               {data.budgets.slice(0, 6).map(({ b, u, name }) => (

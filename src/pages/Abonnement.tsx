@@ -271,7 +271,7 @@ export default function Abonnement() {
             <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || (!canTrial(picked.code) && (!method || (method !== 'card' && !phone)))} icon={<Lock size={18} />} onClick={choose}>
               {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(priceOf(picked.code))}${method === 'card' ? ' par carte' : ''}`}
             </Button>
-            <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">Aucun prélèvement sans ta validation sur ton téléphone.</p>
+            <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">{method === 'card' ? 'Paiement sécurisé par FedaPay. Ta banque peut te demander un code de confirmation.' : 'Aucun prélèvement sans ta validation sur ton téléphone.'}</p>
           </div>
         )}
       </Modal>

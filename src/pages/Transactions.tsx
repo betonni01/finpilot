@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Search, Download, Pencil, Trash2, Paperclip, Plus, ArrowRight, FileSpreadsheet } from 'lucide-react';
+import { Search, Download, Pencil, Trash2, Paperclip, Plus, ArrowRight, FileSpreadsheet, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useData, useOptions } from '../state';
-import { Badge, Button, Card, Empty, Input, Money, PageHeader, Select, Stat, useUI, download } from '../ui/ui';
+import { Badge, Button, Card, Empty, Field, Input, Modal, Money, PageHeader, Select, useUI, download, cx } from '../ui/ui';
 import { TxForm, KIND_LABEL } from '../ui/forms';
 import { deleteTx } from '../db/repo';
-import { addDays, endOfMonth, fmtDate, startOfMonth } from '../engine/date';
+import { addDays, addMonths, endOfMonth, fmtDate, monthLabel, startOfMonth } from '../engine/date';
 import { fmt, toMajor } from '../engine/money';
 import { exportRows } from '../ui/exporters';
 import { useGuard } from '../ui/PlanGate';
@@ -12,8 +12,9 @@ import { usePlan } from '../plan';
 import { Link } from 'react-router-dom';
 import type { Tx } from '../engine/types';
 
+const CHIPS = [{ value: '', label: 'Tout' }, { value: 'expense', label: 'Dépenses' }, { value: 'income', label: 'Revenus' }, { value: 'transfer', label: 'Transferts' }];
 const PERIODS = [
-  { value: 'month', label: 'Ce mois' }, { value: 'last', label: 'Mois dernier' }, { value: '30', label: '30 derniers jours' },
+  { value: 'month', label: 'Mois par mois' }, { value: 'last', label: 'Mois dernier' }, { value: '30', label: '30 derniers jours' },
   { value: '90', label: '3 derniers mois' }, { value: 'year', label: 'Cette année' }, { value: 'all', label: 'Tout' }, { value: 'custom', label: 'Personnalisée' },
 ];
 
@@ -38,6 +39,8 @@ export default function Transactions() {
   const [min, setMin] = useState('');
   const [edit, setEdit] = useState<Partial<Tx> | null>(null);
   const [limit, setLimit] = useState(200);
+  const [offset, setOffset] = useState(0);
+  const [sheet, setSheet] = useState(false);
   const plan = usePlan();
   const guard = useGuard();
   const months = plan.has('history_full') ? undefined : plan.limit('history_months');
@@ -47,7 +50,7 @@ export default function Transactions() {
   const range = useMemo(() => {
     const r = L.ref;
     switch (period) {
-      case 'month': return [startOfMonth(r), endOfMonth(r)];
+      case 'month': { const m = addMonths(startOfMonth(r), offset); return [m, endOfMonth(m)]; }
       case 'last': { const p = addDays(startOfMonth(r), -1); return [startOfMonth(p), endOfMonth(p)]; }
       case '30': return [addDays(r, -29), r];
       case '90': return [addDays(r, -89), r];
@@ -55,7 +58,7 @@ export default function Transactions() {
       case 'all': return ['0000-01-01', '9999-12-31'];
       default: return [from, to];
     }
-  }, [period, from, to, L.ref]);
+  }, [period, from, to, L.ref, offset]);
 
   const list = useMemo(() => {
     const qq = q.trim().toLowerCase();
@@ -97,36 +100,60 @@ export default function Transactions() {
     }
   }
 
+  const extra = [period !== 'month', !!acc, !!cat, !!proj, !!min].filter(Boolean).length;
+  const reset = () => { setPeriod('month'); setOffset(0); setAcc(''); setCat(''); setProj(''); setMin(''); };
   return (
-    <div className="space-y-5">
-      <PageHeader title="Transactions" subtitle="Ce qui a vraiment été encaissé, payé ou transféré."
+    <div className="space-y-4">
+      <PageHeader title="Opérations" subtitle="Ce qui a vraiment été encaissé, payé ou transféré."
         actions={<>
-          <Button icon={<Download size={16} />} onClick={() => guard('export', () => download(exportRows(rows(), 'csv'), `finpilot-transactions-${range[0]}.csv`))}>CSV</Button>
-          <Button icon={<FileSpreadsheet size={16} />} onClick={() => guard('export', () => download(exportRows(rows(), 'xlsx'), `finpilot-transactions-${range[0]}.xlsx`))}>Excel</Button>
-          <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEdit({})}>Nouvelle opération</Button>
+          <Button size="sm" variant="ghost" icon={<Download size={15} />} onClick={() => guard('export', () => download(exportRows(rows(), 'csv'), `finpilot-transactions-${range[0]}.csv`))}>CSV</Button>
+          <Button size="sm" variant="ghost" icon={<FileSpreadsheet size={15} />} onClick={() => guard('export', () => download(exportRows(rows(), 'xlsx'), `finpilot-transactions-${range[0]}.xlsx`))}>Excel</Button>
+          <span className="hidden lg:block"><Button size="sm" variant="primary" icon={<Plus size={15} />} onClick={() => setEdit({})}>Nouvelle opération</Button></span>
         </>} />
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Revenus" value={fmt(totals.inc, main)} tone="good" />
-        <Stat label="Dépenses (consommation)" value={fmt(totals.exp, main)} tone="bad" />
-        <Stat label="Solde de la période" value={fmt(totals.inc - totals.exp, main, { sign: true })} hint={`${list.length} opération(s)`} />
+
+      {period === 'month' ? (
+        <div className="flex items-center justify-between rounded-2xl bg-white p-1.5 soft dark:bg-panel">
+          <button aria-label="Mois précédent" onClick={() => setOffset(offset - 1)} className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"><ChevronLeft size={18} /></button>
+          <span className="text-[15px] font-bold capitalize">{monthLabel(range[0].slice(0, 7))}</span>
+          <button aria-label="Mois suivant" disabled={offset >= 0} onClick={() => setOffset(Math.min(0, offset + 1))} className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-white/5"><ChevronRight size={18} /></button>
+        </div>
+      ) : (
+        <button onClick={() => setSheet(true)} className="w-full rounded-2xl bg-white p-3 text-center text-sm font-bold soft dark:bg-panel">{PERIODS.find((x) => x.value === period)?.label}{period === 'custom' ? ` : ${fmtDate(from)} au ${fmtDate(to)}` : ''}</button>
+      )}
+
+      <div className="grid grid-cols-3 gap-2 rounded-3xl bg-white p-4 soft dark:bg-panel">
+        <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Entrées</div><div className="num text-[15px] font-extrabold text-brand-700 dark:text-brand-300">{fmt(totals.inc, main)}</div></div>
+        <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Sorties</div><div className="num text-[15px] font-extrabold text-rose-600">{fmt(totals.exp, main)}</div></div>
+        <div className="text-right"><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Solde</div><div className="num text-[15px] font-extrabold">{fmt(totals.inc - totals.exp, main, { sign: true })}</div><div className="text-[11px] text-slate-400">{list.length} opération(s)</div></div>
       </div>
+
       {hidden > 0 && range[0] < floor && (
         <Link to="/abonnement" className="block rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">
           Avec Free, tu vois les {months} derniers mois. {hidden} opération(s) plus ancienne(s) restent gardées et comptent dans tes soldes. <b>Voir tout l'historique avec Essentiel</b>
         </Link>
       )}
-      <Card pad>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="relative lg:col-span-2"><Search size={16} className="absolute left-3 top-3 text-slate-400" /><Input className="pl-9" placeholder="Rechercher libellé, bénéficiaire, note…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          <Select value={period} onChange={(e) => setPeriod(e.target.value)} options={PERIODS} />
-          <Select value={kind} onChange={(e) => setKind(e.target.value)} options={[{ value: '', label: 'Tous les types' }, ...Object.entries(KIND_LABEL).map(([k, v]) => ({ value: k, label: v }))]} />
-          <Select value={acc} onChange={(e) => setAcc(e.target.value)} options={[{ value: '', label: 'Tous les comptes' }, ...s.accounts.map((a) => ({ value: a.id, label: a.name }))]} />
-          <Select value={cat} onChange={(e) => setCat(e.target.value)} options={[{ value: '', label: 'Toutes catégories' }, ...o.catOpts('all')]} />
-          {period === 'custom' && <><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></>}
-          {o.projects.length > 0 && <Select value={proj} onChange={(e) => setProj(e.target.value)} options={[{ value: '', label: 'Tous projets' }, ...o.projects]} />}
-          <Input placeholder="Montant minimum" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} />
+
+      <div className="flex gap-2">
+        <div className="relative min-w-0 flex-1"><Search size={16} className="absolute left-3.5 top-3.5 text-slate-400" /><Input className="pl-10" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <button onClick={() => setSheet(true)} className={cx('relative flex h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-bold', extra ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-white text-slate-700 soft dark:bg-panel dark:text-slate-200')}>
+          <SlidersHorizontal size={16} />Filtres{extra ? ` (${extra})` : ''}
+        </button>
+      </div>
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
+        {CHIPS.map((c) => <button key={c.value} onClick={() => setKind(c.value)} className={cx('shrink-0 rounded-full px-4 py-2 text-sm font-bold transition', kind === c.value ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white text-slate-600 soft dark:bg-panel dark:text-slate-300')}>{c.label}</button>)}
+      </div>
+
+      <Modal open={sheet} onClose={() => setSheet(false)} title="Filtres" footer={<><Button variant="ghost" onClick={() => { reset(); setSheet(false); }}>Tout effacer</Button><Button variant="primary" onClick={() => setSheet(false)}>Voir {list.length} opération(s)</Button></>}>
+        <div className="space-y-3">
+          <Field label="Période"><Select value={period} onChange={(e) => { setPeriod(e.target.value); setOffset(0); }} options={PERIODS} /></Field>
+          {period === 'custom' && <div className="grid grid-cols-2 gap-3"><Field label="Du"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field><Field label="Au"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field></div>}
+          <Field label="Type"><Select value={kind} onChange={(e) => setKind(e.target.value)} options={[{ value: '', label: 'Tous les types' }, ...Object.entries(KIND_LABEL).map(([k, v]) => ({ value: k, label: v }))]} /></Field>
+          <Field label="Compte"><Select value={acc} onChange={(e) => setAcc(e.target.value)} options={[{ value: '', label: 'Tous les comptes' }, ...s.accounts.map((a) => ({ value: a.id, label: a.name }))]} /></Field>
+          <Field label="Catégorie"><Select value={cat} onChange={(e) => setCat(e.target.value)} options={[{ value: '', label: 'Toutes catégories' }, ...o.catOpts('all')]} /></Field>
+          {o.projects.length > 0 && <Field label="Projet"><Select value={proj} onChange={(e) => setProj(e.target.value)} options={[{ value: '', label: 'Tous projets' }, ...o.projects]} /></Field>}
+          <Field label="Montant minimum"><Input inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} placeholder="ex. 5000" /></Field>
         </div>
-      </Card>
+      </Modal>
       {!list.length ? (
         <Card><Empty title="Aucune opération" text="Modifie les filtres ou enregistre ta première opération (raccourci : touche N)." action={<Button variant="primary" onClick={() => setEdit({})}>Ajouter</Button>} /></Card>
       ) : (
@@ -134,7 +161,7 @@ export default function Transactions() {
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {groups.map((g) => (
               <div key={g.date}>
-                <div className="sticky top-12 z-10 bg-slate-50/95 px-4 py-1.5 text-xs font-medium text-slate-500 backdrop-blur lg:top-0 dark:bg-slate-950/90 sm:px-5">{fmtDate(g.date, 'day')} {g.date.slice(0, 4)}</div>
+                <div className="sticky top-[64px] z-10 bg-white/95 px-4 pb-1.5 pt-3 text-xs font-bold capitalize text-slate-500 backdrop-blur lg:top-0 dark:bg-panel/95 sm:px-5">{fmtDate(g.date, 'day')} {g.date.slice(0, 4)}</div>
                 {g.items.map((t) => {
                   const c = o.cat(t.categoryId);
                   const cls = L.classify(t);

@@ -8,7 +8,7 @@ from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .accounts import _create_reset
+from .card import CARD_PROVIDER, CardError, app_url_ok, start_checkout, refresh as card_refresh
 from .platform_models import (
     AccountRequest, AdminMembership, AdminRole, AuditLog, BackupRun, Country, DeviceSession,
     FeatureFlag, Incident, LegalDoc, MoneyTx, NotifTemplate, OutboundMessage, PayMethod,
@@ -150,7 +151,44 @@ def billing_subscribe(request):
     )
     if err:
         return _err(err, 409 if "déjà" in err else 400)
+    if result.get("payment"):
+        tx = MoneyTx.objects.select_related("provider").get(reference=result["payment"]["reference"])
+        err = _card_redirect(request, tx, result)
+        if err:
+            return _err(err, 502)
     return Response(result, status=201)
+
+
+def _card_redirect(request, tx, result) -> str:
+    """Carte bancaire : prépare la page de paiement FedaPay et ajoute son adresse aux instructions."""
+    if not tx.provider_id or tx.provider.code != CARD_PROVIDER:
+        return ""
+    try:
+        url = start_checkout(tx, request.build_absolute_uri("/"), str(request.data.get("return_to", "")))
+    except CardError as e:
+        settle(tx, "failed", reason=str(e))
+        return str(e)
+    result.setdefault("instructions", {})
+    result["instructions"]["redirect_url"] = url
+    result["instructions"]["hint"] = "Tu vas être envoyé sur la page sécurisée de paiement par carte."
+    return ""
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def payment_return(request, ref):
+    """Retour depuis la page de paiement par carte : on vérifie le statut, puis on renvoie vers l'app."""
+    tx = MoneyTx.objects.select_related("provider").filter(reference=ref).first()
+    if tx and tx.provider_id and tx.provider.code == CARD_PROVIDER:
+        try:
+            card_refresh(tx)
+        except CardError:
+            pass
+    to = str(request.query_params.get("to", ""))
+    page = "abonnement" if not tx or tx.kind == "subscription" else "cotisations"
+    if app_url_ok(to):
+        return HttpResponseRedirect(f"{to.rstrip('/')}/#/{page}?paiement={ref}")
+    return HttpResponse("Paiement reçu. Tu peux revenir dans FINPILOT.", content_type="text/plain; charset=utf-8")
 
 
 @api_view(["POST"])
@@ -188,7 +226,11 @@ def payments(request):
     if err:
         status = 409 if "déjà" in err else 400
         return _err(err, status)
-    return Response({"payment": public_tx(tx, full_phone=True), "instructions": instructions(tx)}, status=201)
+    result = {"payment": public_tx(tx, full_phone=True), "instructions": instructions(tx)}
+    err = _card_redirect(request, tx, result)
+    if err:
+        return _err(err, 502)
+    return Response(result, status=201)
 
 
 @api_view(["POST"])
@@ -217,6 +259,11 @@ def payment_detail(request, ref):
     tx = MoneyTx.objects.filter(reference=ref, user=request.user).select_related("provider").first()
     if not tx:
         return _err("Introuvable.", 404)
+    if tx.provider_id and tx.provider.code == CARD_PROVIDER:
+        try:
+            card_refresh(tx)
+        except CardError:
+            pass
     return Response(public_tx(tx))
 
 
@@ -259,6 +306,18 @@ def payment_hook(request, code):
     provider = PaymentProvider.objects.filter(code=code, active=True).first()
     if not provider:
         return _err("Prestataire inconnu.", 404)
+    if code == CARD_PROVIDER:
+        # Le contenu de la notification n'est pas cru : on redemande le statut à FedaPay.
+        entity = request.data.get("entity") if isinstance(request.data, dict) else None
+        tid = str((entity or {}).get("id", "")) if isinstance(entity, dict) else ""
+        tx = MoneyTx.objects.select_related("provider").filter(provider=provider, provider_ref=tid).first() if tid.isdigit() else None
+        if not tx:
+            return Response({"ok": True})
+        try:
+            card_refresh(tx)
+        except CardError:
+            return _err("Vérification impossible pour le moment.", 503)
+        return Response({"ok": True, "status": tx.status})
     secret = open_secret(provider.webhook_enc)
     digest = hmac.new(secret.encode(), request.body or b"", hashlib.sha256).hexdigest() if secret else ""
     given = request.headers.get("X-Finpilot-Signature", "")
@@ -574,13 +633,34 @@ def pilot_plan(request, pk):
     return Response(_plan_row(plan))
 
 
+@api_view(["GET"])
+def pilot_families(request):
+    _, deny = guard(request, "users.view")
+    if deny:
+        return deny
+    from .family import own_plan_has_family
+    from .platform_models import Family
+    qs = Family.objects.select_related("owner").prefetch_related("members").order_by("-created_at")
+    q = request.query_params.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(name__icontains=q) | Q(owner__email__icontains=q) | Q(members__email__icontains=q)).distinct()
+    out = []
+    for f in qs[:200]:
+        members = [{"email": f.owner.email, "status": "active", "owner": True, "joined_at": f.created_at}]
+        members += [{"email": m.email, "status": m.status, "owner": False, "joined_at": m.joined_at} for m in f.members.all()]
+        out.append({"id": f.id, "name": f.name, "owner_email": f.owner.email, "created_at": f.created_at,
+                    "members": members, "entries": f.entries.count(), "active": own_plan_has_family(f.owner)})
+    return Response({"families": out})
+
+
 @api_view(["GET", "POST"])
 def pilot_subscriptions(request):
     _, deny = guard(request, "subscriptions.view" if request.method == "GET" else "subscriptions.grant")
     if deny:
         return deny
     if request.method == "POST":
-        u = User.objects.filter(pk=request.data.get("user_id")).first()
+        email = str(request.data.get("email", "")).strip()
+        u = User.objects.filter(email__iexact=email).first() if email else User.objects.filter(pk=request.data.get("user_id")).first()
         plan = Plan.objects.filter(code=request.data.get("plan")).first()
         if not u or not plan:
             return _err("Utilisateur ou formule introuvable.")

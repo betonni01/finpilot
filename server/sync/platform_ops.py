@@ -167,6 +167,7 @@ def _seed():
         ("airtel", "Airtel Money", False, "1.50", 0),
         ("mpesa", "M-Pesa", False, "1.00", 0),
         ("celtiis", "Celtiis Cash", False, "1.50", 0),
+        ("fedapay", "FedaPay (carte bancaire)", False, "3.00", 0),
     ]
     for code, name, active, pct, fixed in providers:
         PaymentProvider.objects.update_or_create(code=code, defaults={
@@ -187,7 +188,7 @@ def _seed():
         "FR": [],
     }
     for country, rows in methods.items():
-        rows = list(rows) + [("sandbox", "Paiement test", "sandbox")]
+        rows = list(rows) + [("card", "Carte bancaire", "fedapay"), ("sandbox", "Paiement test", "sandbox")]
         c = Country.objects.get(pk=country)
         for code, label, provider in rows:
             PayMethod.objects.update_or_create(country=c, code=code, defaults={"label": label, "provider": PaymentProvider.objects.get(code=provider), "active": True})
@@ -737,7 +738,7 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         sub.current_period_end = None
         sub.save()
         return {"subscription": sub_public(sub)}, ""
-    if not phone:
+    if not phone and method != "card":
         return None, "Indique le numéro Mobile Money."
     tx, err = start_payment(user=user, kind="subscription", amount=amount, currency=row.currency, country=country, method_code=method, phone=phone, label=plan.name, plan=plan, cycle=cycle)
     if err:

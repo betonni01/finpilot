@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Check, ChevronRight, Lock, Phone, Sparkles, Star } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Check, ChevronRight, CreditCard, Lock, Phone, Sparkles, Star } from 'lucide-react';
 import { PLANS, planInfo, refreshPlan, usePlan } from '../plan';
 import { getConfig } from '../sync/sync';
 import { Button, Field, Input, Modal, PageHeader, Select, cx, useUI } from '../ui/ui';
@@ -46,7 +46,8 @@ export function MobilePay({ amount, currency, label, groupRef, expected, allowPa
   useEffect(() => { api(`/billing/catalog/?country=${country}`).then((c) => { setMethods(c.methods); setMethod(c.methods[0]?.code ?? ''); }).catch(() => setMethods([])); }, [country]);
   const start = async () => {
     try {
-      const r = await api('/payments/', { method: 'POST', body: JSON.stringify({ kind: 'tontine', amount, currency, country, method, phone, label, group_ref: groupRef, expected: expected ?? amount, allow_partial: allowPartial !== false }) });
+      const r = await api('/payments/', { method: 'POST', body: JSON.stringify({ kind: 'tontine', amount, currency, country, method, phone, label, group_ref: groupRef, expected: expected ?? amount, allow_partial: allowPartial !== false, return_to: returnTo() }) });
+      if (r.instructions?.redirect_url) { window.location.href = r.instructions.redirect_url; return; }
       setPay(r.payment);
     } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
@@ -62,13 +63,14 @@ export function MobilePay({ amount, currency, label, groupRef, expected, allowPa
     <div className="space-y-3">
       <Field label="Pays"><Select value={country} onChange={(e) => setCountry(e.target.value)} options={countries.map((c) => ({ value: c.code, label: c.name }))} /></Field>
       <Field label="Moyen"><Select value={method} onChange={(e) => setMethod(e.target.value)} options={methods.map((m) => ({ value: m.code, label: `${m.label}${m.mode === 'test' ? ' · test' : ''}` }))} /></Field>
-      <Field label="Numéro Mobile Money"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+229…" /></Field>
-      <Button variant="primary" onClick={start} disabled={!method || !phone}>Payer {fmt(amount, currency)}</Button>
+      {method !== 'card' && <Field label="Numéro Mobile Money"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+229…" /></Field>}
+      <Button variant="primary" onClick={start} disabled={!method || (method !== 'card' && !phone)}>Payer {fmt(amount, currency)}{method === 'card' ? ' par carte' : ''}</Button>
     </div>
   );
 }
 
 const OP_COLOR: Record<string, string> = { mtn: '#ffcc00', moov: '#0055a5', celtiis: '#e30613', orange: '#ff7900', wave: '#1dc8f2', airtel: '#e40000', sandbox: '#94a3b8' };
+const returnTo = () => `${location.origin}${location.pathname}`;
 const F = (n: number) => n.toLocaleString('fr-FR').replace(/ | /g, ' ');
 
 /** Écran « Ta formule » : les offres d'abord, le paiement Mobile Money dans une fiche. */
@@ -76,6 +78,7 @@ export default function Abonnement() {
   const ui = useUI();
   const nav = useNavigate();
   const plan = usePlan();
+  const [params, setParams] = useSearchParams();
   const [online, setOnline] = useState<boolean | null>(null);
   const [country, setCountry] = useState('BJ');
   const [countries, setCountries] = useState<{ code: string; name: string; currency: string; dial: string }[]>([]);
@@ -107,6 +110,16 @@ export default function Abonnement() {
       const ok = !!c?.access;
       setOnline(ok);
       if (ok) load().catch((e) => ui.toast((e as Error).message, 'err'));
+      const back = params.get('paiement');
+      if (ok && back) {
+        // Retour de la page de paiement par carte.
+        api(`/payments/${back}/`).then((p: Pay) => {
+          if (p.status === 'succeeded') ui.toast('Paiement par carte confirmé. Ta formule est active.');
+          else if (p.status === 'pending') ui.toast('Paiement en cours de confirmation. La formule s\'active dès que la banque confirme.', 'info');
+          else ui.toast('Le paiement par carte n\'a pas abouti. Aucun montant n\'a été pris.', 'err');
+          load().catch(() => {});
+        }).catch(() => {}).finally(() => setParams({}, { replace: true }));
+      }
     }).catch(() => setOnline(false));
   }, []); // eslint-disable-line
 
@@ -131,7 +144,8 @@ export default function Abonnement() {
     const trial = canTrial(pick);
     setBusy(true);
     try {
-      const r = await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial }) });
+      const r = await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial, return_to: returnTo() }) });
+      if (r.instructions?.redirect_url) { window.location.href = r.instructions.redirect_url; return; }
       if (r.payment) { setPending(r.payment); setHint(r.instructions?.hint || ''); }
       else { setDone(true); await load(); }
     } catch (e) { ui.toast((e as Error).message, 'err'); }
@@ -203,7 +217,7 @@ export default function Abonnement() {
         </Link>
       )}
 
-      <p className="mt-5 px-2 text-center text-xs text-slate-500 dark:text-slate-400">Paiement par MTN MoMo, Moov Money ou Celtiis Cash. Le montant est confirmé par ton opérateur. Tu peux arrêter quand tu veux.</p>
+      <p className="mt-5 px-2 text-center text-xs text-slate-500 dark:text-slate-400">Paiement par MTN MoMo, Moov Money, Celtiis Cash ou carte bancaire (Visa, Mastercard, carte MTN). Le montant est confirmé par ton opérateur. Tu peux arrêter quand tu veux.</p>
 
       {online && (
         <details className="mt-4 rounded-2xl bg-white/60 px-4 py-3 text-sm dark:bg-white/5">
@@ -244,16 +258,18 @@ export default function Abonnement() {
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">{methods.map((m) => (
                 <button key={m.code} onClick={() => setMethod(m.code)} className={cx('flex items-center gap-2.5 rounded-2xl p-3 text-left text-sm font-semibold ring-2', method === m.code ? 'bg-brand-50/50 ring-brand-500 dark:bg-brand-500/10' : 'ring-slate-900/5 dark:ring-white/10')}>
-                  <span className="h-7 w-7 shrink-0 rounded-lg" style={{ background: OP_COLOR[m.code] ?? '#64748b' }} />{m.label}{m.mode === 'test' ? <span className="text-[10px] font-normal text-slate-400">test</span> : null}
+                  {m.code === 'card' ? <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-white"><CreditCard size={16} /></span> : <span className="h-7 w-7 shrink-0 rounded-lg" style={{ background: OP_COLOR[m.code] ?? '#64748b' }} />}{m.label}{m.mode === 'test' ? <span className="text-[10px] font-normal text-slate-400">test</span> : null}
                 </button>))}
                 {!methods.length && <p className="col-span-2 text-sm text-slate-500">Aucun moyen de paiement ouvert pour ce pays pour l'instant.</p>}
               </div>
-              <Field label={`Numéro ${opLabel}`} className="mt-4"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={`${dial} 01 97 12 34 56`} /></Field>
+              {method === 'card'
+                ? <p className="mt-4 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">Visa, Mastercard, carte MTN ou autre carte prépayée. Tu tapes ta carte sur la page sécurisée de notre partenaire de paiement : FINPILOT ne voit jamais son numéro.</p>
+                : <Field label={`Numéro ${opLabel}`} className="mt-4"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={`${dial} 01 97 12 34 56`} /></Field>}
               {showPromo ? <Field label="Code de réduction" className="mt-3"><Input value={promo} onChange={(e) => setPromo(e.target.value)} /></Field>
                 : <button className="mt-3 text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setShowPromo(true)}>J'ai un code de réduction</button>}
             </>}
-            <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || (!canTrial(picked.code) && (!method || !phone))} icon={<Lock size={18} />} onClick={choose}>
-              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(priceOf(picked.code))}`}
+            <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || (!canTrial(picked.code) && (!method || (method !== 'card' && !phone)))} icon={<Lock size={18} />} onClick={choose}>
+              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(priceOf(picked.code))}${method === 'card' ? ' par carte' : ''}`}
             </Button>
             <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">Aucun prélèvement sans ta validation sur ton téléphone.</p>
           </div>

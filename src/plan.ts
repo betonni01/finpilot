@@ -15,7 +15,7 @@ export const PLANS: PlanInfo[] = [
   { code: 'decouverte', name: 'Free', month: 0, year: 0, trial: 0, features: [], limits: { cotisations: 1, participants: 3, history_months: 3 }, pitch: 'Pour bien démarrer',
     items: ['Revenus et dépenses sans limite', 'Budget et épargne de base', 'Historique des 3 derniers mois', '1 tontine ou cotisation, jusqu\'à 3 membres', '« Puis-je me le permettre ? »'] },
   { code: 'essentiel', name: 'Essentiel', month: 500, year: 5000, trial: 7, features: ESSENTIEL, limits: { cotisations: 5, participants: 20 }, pitch: 'Pour tout suivre au quotidien',
-    items: ['Historique complet', 'Dettes et créances, avec rappels', 'Jusqu\'à 5 tontines et cotisations, 20 membres chacune', 'Simulations : crédit, achat en plusieurs fois', 'Paiement des cotisations par Mobile Money'] },
+    items: ['Historique complet', 'Dettes et créances, avec rappels', 'Jusqu\'à 5 tontines et cotisations, 20 membres chacune', 'Simulations : crédit, achat en plusieurs fois', 'Paiement des cotisations par Mobile Money ou carte'] },
   { code: 'pro', name: 'Pro', month: 800, year: 8000, trial: 0, features: PRO, limits: {}, pitch: 'Pour commerçants et tontiniers',
     items: ['Tontines sans limite, avec autant de membres que tu veux', 'Export Excel et CSV de tes opérations', 'Statistiques et objectifs avancés', 'Assistance prioritaire'] },
   { code: 'famille', name: 'Famille', month: 1200, year: 12000, trial: 0, features: [...PRO, 'family'], limits: { members: 5 }, pitch: 'Pour toute la maison',

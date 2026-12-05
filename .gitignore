@@ -8,3 +8,7 @@ public/models
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Fichiers locaux du serveur
+*.sqlite3
+health-err.html

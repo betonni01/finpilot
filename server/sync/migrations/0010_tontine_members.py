@@ -1,7 +1,7 @@
 from django.db import migrations
 
-# Nombre de membres par tontine : 10 en Free, 20 en Essentiel, sans limite à partir de Pro.
-SEATS = {"decouverte": 10, "essentiel": 20}
+# Nombre de membres par tontine : 3 en Free, 20 en Essentiel, sans limite à partir de Pro.
+SEATS = {"decouverte": 3, "essentiel": 20}
 
 
 def forward(apps, schema_editor):

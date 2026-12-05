@@ -51,3 +51,18 @@ def test_family_flow():
 
     assert kid.delete("/api/family/").status_code == 204
     assert kid.get("/api/billing/me/").data["access"]["plan"] == "decouverte"
+
+
+@pytest.mark.django_db
+def test_admin_sees_families_and_grants_by_email():
+    from tests.test_platform import portal, reg as reg_raw
+    reg_raw("admin@x.fr")
+    admin = portal("admin@x.fr")
+    owner = reg("mere@x.fr")
+    granted = admin.post("/api/pilotage/subscriptions/", {"email": "MERE@x.fr", "plan": "famille", "days": 30, "reason": "geste commercial"}, format="json")
+    assert granted.status_code in (200, 201), granted.data
+    assert owner.post("/api/family/", {"id": FID, "name": "Les Adjovi"}, format="json").status_code == 201
+    owner.post("/api/family/members/", {"email": "fils@x.fr"}, format="json")
+    fams = admin.get("/api/pilotage/families/?q=fils").data["families"]
+    assert fams[0]["name"] == "Les Adjovi" and len(fams[0]["members"]) == 2 and fams[0]["active"] is True
+    assert "payload" not in str(fams)

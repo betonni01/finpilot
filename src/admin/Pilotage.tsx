@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Bell, CreditCard, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, Menu, ScrollText, Settings, Shield, SlidersHorizontal, Ticket, TriangleAlert, Users, Wallet } from 'lucide-react';
+import { Bell, CreditCard, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, Menu, ScrollText, Settings, Shield, SlidersHorizontal, Ticket, TriangleAlert, Users, Wallet } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
 import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
@@ -10,17 +10,23 @@ const NAV = [
   ['tableau', 'Tableau de bord'], ['utilisateurs', 'Utilisateurs'], ['abonnements', 'Abonnements'], ['paiements', 'Paiements'],
   ['prestataires', 'Prestataires'], ['pays', 'Pays et devises'], ['fonctions', 'Fonctions'], ['notifications', 'Notifications'],
   ['support', 'Support'], ['roles', 'Rôles'], ['journal', 'Journal'], ['incidents', 'Incidents'],
-  ['parametres', 'Paramètres'], ['rapports', 'Rapports'], ['sauvegardes', 'Sauvegardes'], ['invitations', 'Invitations'],
+  ['parametres', 'Paramètres'], ['rapports', 'Rapports'], ['sauvegardes', 'Sauvegardes'], ['invitations', 'Invitations'], ['familles', 'Familles'],
 ] as const;
 const GROUPS: { label: string; ids: string[] }[] = [
-  { label: 'Opérations', ids: ['tableau', 'utilisateurs', 'abonnements', 'paiements', 'invitations'] },
+  { label: 'Opérations', ids: ['tableau', 'utilisateurs', 'abonnements', 'familles', 'paiements', 'invitations'] },
   { label: 'Offre', ids: ['prestataires', 'pays', 'fonctions'] },
   { label: 'Communication', ids: ['notifications', 'support'] },
   { label: 'Contrôle', ids: ['roles', 'journal', 'incidents', 'rapports', 'sauvegardes', 'parametres'] },
 ];
 const LABEL = Object.fromEntries(NAV) as Record<string, string>;
+const FR: Record<string, string> = {
+  active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', blocked: 'Bloqué',
+  pending: 'En attente', succeeded: 'Confirmé', failed: 'Échoué', declared: 'Déclaré', refunded: 'Remboursé', sent: 'Envoyé', queued: 'En file',
+  platform: 'Plateforme', group: 'Tontine', open: 'Ouvert', resolved: 'Résolu', closed: 'Clos', answered: 'Répondu', investigating: 'En cours',
+};
+const fr = (v?: string | null) => (v ? FR[v] ?? v : '-');
 const ICONS: Record<string, typeof Shield> = {
-  tableau: LayoutDashboard, utilisateurs: Users, abonnements: CreditCard, paiements: Wallet, invitations: Ticket,
+  tableau: LayoutDashboard, utilisateurs: Users, familles: House, abonnements: CreditCard, paiements: Wallet, invitations: Ticket,
   prestataires: Landmark, pays: Globe, fonctions: SlidersHorizontal, notifications: Bell, support: LifeBuoy,
   roles: Shield, journal: ScrollText, incidents: TriangleAlert, rapports: FileBarChart, sauvegardes: Database, parametres: Settings,
 };
@@ -137,7 +143,7 @@ function Utilisateurs() {
   return (
     <div className="space-y-4">
       <div className="flex gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button onClick={load}>Chercher</Button></div>
-      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '-'}</td><td className={td}>{u.plan || '-'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{u.status}</Badge> : <Badge tone="red">{u.status}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
+      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '-'}</td><td className={td}>{u.plan || '-'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
       {one && <Card title={one.email} subtitle={`Inscrit ${when(one.date_joined)} · dernière connexion ${when(one.last_login)} · téléphone ${one.phone || '-'}`}>
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
         <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -148,8 +154,8 @@ function Utilisateurs() {
           <Button variant="danger" onClick={async () => { if (await ui.confirm({ title: 'Anonymiser ce compte ?', text: 'Le coffre synchronisé est effacé. Les paiements restent, sans l\'identité.', danger: true, typed: 'ANONYMISER' })) act('anonymize'); }}>Anonymiser</Button>
         </div>
         <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => { await pilot(`/users/${one.id}/notes/`, { method: 'POST', body: JSON.stringify({ body: note }) }); setNote(''); open(one.id); }}>Noter</Button></div>
-        <div className="mt-3 space-y-1 text-sm">{one.notes?.map((n: any) => <p key={n.id}>{when(n.at)} · {n.body}</p>)}{one.requests?.map((r: any) => <p key={r.id}><Badge>{r.kind}</Badge> {r.status}. {r.note} <Button size="sm" onClick={async () => { await pilot(`/requests/${r.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); open(one.id); }}>Clore</Button></p>)}</div>
-        <Table head={['Paiement', 'Fonds', 'Montant', 'Statut']} className="mt-3">{(one.payments ?? []).map((p: any) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{p.fund}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.status}</td></tr>)}</Table>
+        <div className="mt-3 space-y-1 text-sm">{one.notes?.map((n: any) => <p key={n.id}>{when(n.at)} · {n.body}</p>)}{one.requests?.map((r: any) => <p key={r.id}><Badge>{r.kind}</Badge> {fr(r.status)}. {r.note} <Button size="sm" onClick={async () => { await pilot(`/requests/${r.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); open(one.id); }}>Clore</Button></p>)}</div>
+        <Table head={['Paiement', 'Fonds', 'Montant', 'Statut']} className="mt-3">{(one.payments ?? []).map((p: any) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{fr(p.status)}</td></tr>)}</Table>
       </Card>}
     </div>
   );
@@ -192,7 +198,7 @@ function Abonnements() {
   const ui = useUI();
   const { data, load } = usePilot('/plans/');
   const promos = usePilot('/promos/');
-  const [userId, setUserId] = useState('');
+  const [userEmail, setUserEmail] = useState('');
   const [plan, setPlan] = useState('essentiel');
   const [days, setDays] = useState('30');
   const [reason, setReason] = useState('');
@@ -213,16 +219,16 @@ function Abonnements() {
       {data.plans.map((p: any) => <PlanCard key={p.id} p={p} onSaved={load} />)}
       <Card title="Attribution exceptionnelle">
         <div className="grid gap-2 sm:grid-cols-4">
-          <Field label="Identifiant utilisateur"><Input value={userId} onChange={(e) => setUserId(e.target.value)} /></Field>
+          <Field label="E-mail du client"><Input type="email" value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="client@exemple.com" /></Field>
           <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={planOptions} /></Field>
           <Field label="Jours"><Input value={days} onChange={(e) => setDays(e.target.value)} /></Field>
           <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </div>
-        <Button className="mt-2" variant="primary" onClick={async () => { try { await pilot('/subscriptions/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), plan, days: Number(days), reason, cycle: 'monthly' }) }); ui.toast('Abonnement accordé.'); loadSubs(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Accorder</Button>
+        <Button className="mt-2" variant="primary" onClick={async () => { try { await pilot('/subscriptions/', { method: 'POST', body: JSON.stringify({ email: userEmail.trim(), plan, days: Number(days), reason, cycle: 'monthly' }) }); ui.toast('Abonnement accordé.'); loadSubs(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Accorder</Button>
       </Card>
       <Card title="Abonnements en cours">
         <Select className="mb-3 max-w-xs" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Tous les états' }, { value: 'active', label: 'Actif' }, { value: 'trialing', label: 'Essai' }, { value: 'grace', label: 'Grâce' }, { value: 'suspended', label: 'Suspendu' }, { value: 'cancelled', label: 'Résilié' }]} />
-        <div className="space-y-3">{subs.map((s) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm"><span>{s.email} · {s.plan_name} · {s.status} · {when(s.expires_at)}</span><span className="flex flex-wrap gap-1"><Button size="sm" onClick={() => touch(s.id, { action: 'extend', days: 30, reason: 'prolongation' })}>+ 30 jours</Button><Button size="sm" onClick={() => touch(s.id, { action: 'suspend', reason: 'suspension' })}>Suspendre</Button><Button size="sm" onClick={() => touch(s.id, { action: 'reactivate', reason: 'réactivation' })}>Réactiver</Button><Button size="sm" variant="ghost" onClick={() => touch(s.id, { action: 'cancel', reason: 'résiliation' })}>Résilier</Button></span></div>)}{!subs.length && <p className="text-sm text-slate-500">Aucun abonnement pour ce filtre.</p>}</div>
+        <div className="space-y-3">{subs.map((s) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm"><span>{s.email} · {s.plan_name} · {fr(s.status)} · {when(s.expires_at)}</span><span className="flex flex-wrap gap-1"><Button size="sm" onClick={() => touch(s.id, { action: 'extend', days: 30, reason: 'prolongation' })}>+ 30 jours</Button><Button size="sm" onClick={() => touch(s.id, { action: 'suspend', reason: 'suspension' })}>Suspendre</Button><Button size="sm" onClick={() => touch(s.id, { action: 'reactivate', reason: 'réactivation' })}>Réactiver</Button><Button size="sm" variant="ghost" onClick={() => touch(s.id, { action: 'cancel', reason: 'résiliation' })}>Résilier</Button></span></div>)}{!subs.length && <p className="text-sm text-slate-500">Aucun abonnement pour ce filtre.</p>}</div>
       </Card>
       <Card title="Codes de réduction">
         <div className="grid gap-2 sm:grid-cols-4">
@@ -233,6 +239,26 @@ function Abonnements() {
         </div>
         <div className="mt-3 space-y-2">{(promos.data?.promos ?? []).map((p: any) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{p.code} · {p.percent ? `${p.percent} %` : `${p.amount_off} ${p.currency}`} · {p.uses}/{p.max_uses || '∞'} · {p.plan || 'toutes'}</span><Button size="sm" onClick={async () => { try { await pilot(`/promos/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) }); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.active ? 'Désactiver' : 'Activer'}</Button></div>)}</div>
       </Card>
+    </div>
+  );
+}
+
+function Familles() {
+  const ui = useUI();
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<any[]>([]);
+  const load = async () => { const r = await pilot(`/families/?q=${encodeURIComponent(q)}`); setRows(r.families); };
+  useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">Formule Famille : 5 personnes au plus. Le budget commun est chiffré, seuls les membres le lisent.</p>
+      <div className="flex gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom de famille ou e-mail d'un membre" /><Button onClick={load}>Chercher</Button></div>
+      {!rows.length && <Card><Empty icon={<House size={32} />} title="Aucune famille" text="Les familles apparaissent ici quand un client Famille crée la sienne." /></Card>}
+      {rows.map((f) => (
+        <Card key={f.id} title={f.name} subtitle={`Créée le ${when(f.created_at)} par ${f.owner_email} · ${f.entries} ligne(s) de budget commun`} action={<Badge tone={f.active ? 'green' : 'amber'}>{f.active ? 'Formule active' : 'Formule inactive'}</Badge>}>
+          <Table head={['Membre', 'État', 'Rejoint le']}>{f.members.map((m: any) => <tr key={m.email}><td className={td}>{m.email}{m.owner ? ' (créateur)' : ''}</td><td className={td}>{m.status === 'active' ? 'Membre' : 'Invité'}</td><td className={td}>{when(m.joined_at)}</td></tr>)}</Table>
+        </Card>
+      ))}
     </div>
   );
 }
@@ -249,7 +275,7 @@ function Paiements() {
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Les lignes « group » appartiennent aux tontines. Elles sont séparées du chiffre d'affaires FINPILOT.</p>
       <div className="flex gap-2"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v || 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
-      <Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']} className="mt-2">{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{p.fund}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}>{p.status}{p.disputed ? ' · litige' : ''}</td><td className={td + ' whitespace-nowrap'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>
+      <Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']} className="mt-2">{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}>{fr(p.status)}{p.disputed ? ' · litige' : ''}</td><td className={td + ' whitespace-nowrap'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>
     </div>
   );
 }
@@ -396,7 +422,7 @@ function Notifications() {
   return <div className="space-y-4">
     <Card title="Message à un utilisateur"><div className="flex gap-2"><Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="Identifiant" /><Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" /><Button onClick={async () => { try { await pilot('/notify/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), body }) }); ui.toast('Message envoyé.'); setBody(''); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Envoyer</Button></div></Card>
     <Card title="Modèles de messages">{(tpl.data?.templates ?? []).map((t: any) => <TemplateCard key={t.id} t={t} onSaved={tpl.load} />)}</Card>
-    <Card title="Envois">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="flex justify-between gap-2 text-xs"><span>{m.channel} · {m.kind} · {m.destination} · {m.status} {m.error}</span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}</Card>
+    <Card title="Envois">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="flex justify-between gap-2 text-xs"><span>{m.channel} · {m.kind} · {m.destination} · {fr(m.status)} {m.error}</span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}</Card>
   </div>;
 }
 
@@ -405,7 +431,7 @@ function Support() {
   const [open, setOpen] = useState<any>(null);
   const [text, setText] = useState('');
   if (!data) return null;
-  return <div className="space-y-3">{data.tickets.map((t: any) => <button key={t.id} className="block w-full rounded-xl bg-white p-3 text-left text-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" onClick={async () => setOpen(await pilot(`/tickets/${t.id}/`))}><b>{t.subject}</b> · {t.email} · {t.status} · {t.priority}</button>)}
+  return <div className="space-y-3">{data.tickets.map((t: any) => <button key={t.id} className="block w-full rounded-xl bg-white p-3 text-left text-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" onClick={async () => setOpen(await pilot(`/tickets/${t.id}/`))}><b>{t.subject}</b> · {t.email} · {fr(t.status)} · {t.priority}</button>)}
     {open && <Card title={open.subject}><div className="space-y-2 text-sm">{open.messages.map((m: any, i: number) => <p key={i} className={m.internal ? 'text-slate-400' : ''}>{m.internal ? 'Note interne · ' : ''}{m.body}</p>)}<Textarea value={text} onChange={(e) => setText(e.target.value)} /><div className="flex gap-2"><Button onClick={async () => { await pilot(`/tickets/${open.id}/`, { method: 'POST', body: JSON.stringify({ body: text, status: 'progress' }) }); setText(''); setOpen(await pilot(`/tickets/${open.id}/`)); load(); }}>Répondre</Button><Button onClick={async () => { await pilot(`/tickets/${open.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); load(); }}>Résolu</Button></div></div></Card>}</div>;
 }
 
@@ -432,7 +458,7 @@ function Incidents() {
   const [title, setTitle] = useState('');
   if (!data) return null;
   return <div className="space-y-3"><div className="flex gap-2"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Nouvel incident" /><Button onClick={async () => { await pilot('/incidents/', { method: 'POST', body: JSON.stringify({ title, service: 'api', severity: 'warn' }) }); setTitle(''); load(); }}>Ouvrir</Button><Button onClick={() => { pilot('/checks/', { method: 'POST', body: '{}' }).then(checks.load); }}>Contrôler</Button></div>
-    {data.incidents.map((i: any) => <Card key={i.id} title={i.title} subtitle={`${i.service} · ${i.severity} · ${i.status}`} action={i.status !== 'resolved' ? <Button size="sm" onClick={() => pilot(`/incidents/${i.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }).then(load)}>Résoudre</Button> : undefined}><p className="text-sm">{i.detail}</p></Card>)}
+    {data.incidents.map((i: any) => <Card key={i.id} title={i.title} subtitle={`${i.service} · ${i.severity} · ${fr(i.status)}`} action={i.status !== 'resolved' ? <Button size="sm" onClick={() => pilot(`/incidents/${i.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }).then(load)}>Résoudre</Button> : undefined}><p className="text-sm">{i.detail}</p></Card>)}
     <Card title="Contrôles">{(checks.data?.checks ?? []).map((c: any, n: number) => <p key={n} className="text-sm">{c.ok ? 'OK' : 'Échec'} · {c.service} · {c.detail}</p>)}</Card></div>;
 }
 
@@ -507,7 +533,7 @@ function Invitations() {
   return <Card title="Invitations"><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div>{rows.map((i) => <p key={i.id} className="mt-2 font-mono text-sm">{i.code} · {i.note || '-'} · {i.uses}/{i.max_uses} {i.valid ? '' : '· inactive'}</p>)}</Card>;
 }
 
-const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, prestataires: Prestataires, pays: Pays, fonctions: Fonctions, notifications: Notifications, support: Support, roles: Roles, journal: Journal, incidents: Incidents, parametres: Parametres, rapports: Rapports, sauvegardes: Sauvegardes, invitations: Invitations };
+const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, prestataires: Prestataires, pays: Pays, fonctions: Fonctions, notifications: Notifications, support: Support, roles: Roles, journal: Journal, incidents: Incidents, parametres: Parametres, rapports: Rapports, sauvegardes: Sauvegardes, invitations: Invitations };
 
 export default function Pilotage() {
   const loc = useLocation();

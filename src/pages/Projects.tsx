@@ -5,6 +5,7 @@ import { Badge, Button, Card, Empty, Field, Input, Modal, Money, MoneyInput, Pag
 import { RuleForm, TxForm, KIND_LABEL } from '../ui/forms';
 import { LinesChart, DonutChart } from '../ui/charts';
 import { save } from '../db/repo';
+import { useGuard } from '../ui/PlanGate';
 import { nowIso, uid } from '../db/db';
 import { addDays, fmtDate, today } from '../engine/date';
 import { fmt, toMajor } from '../engine/money';
@@ -47,6 +48,7 @@ export default function Projects() {
 }
 
 function ProjectDetail({ p, onEdit }: { p: Project; onEdit: () => void }) {
+  const guard = useGuard();
   const { s, L } = useData();
   const o = useOptions();
   const ui = useUI();
@@ -104,7 +106,7 @@ function ProjectDetail({ p, onEdit }: { p: Project; onEdit: () => void }) {
             <Button size="sm" variant="soft" onClick={() => setTx({ kind: 'income', projectId: p.id, accountId: pAcc?.id ?? personal?.id, categoryId: 'proj-ventes' })}>Recette / financement</Button>
             {pAcc ? <Button size="sm" variant="soft" icon={<HandCoins size={14} />} onClick={() => setTx({ kind: 'transfer', accountId: personal?.id, toAccountId: pAcc.id, label: `Apport personnel ${p.name}` })}>Apport personnel</Button> : <Button size="sm" icon={<Wallet size={14} />} onClick={createAccount}>Créer un compte projet</Button>}
             <Button size="sm" icon={<CalendarPlus size={14} />} onClick={() => setRule({ projectId: p.id, accountId: pAcc?.id ?? personal?.id, kind: 'expense' })}>Planifier</Button>
-            <Button size="sm" icon={<FileSpreadsheet size={14} />} onClick={report}>Rapport</Button>
+            <Button size="sm" icon={<FileSpreadsheet size={14} />} onClick={() => guard('export', report)}>Rapport</Button>
             <Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button>
           </div>
         </div>

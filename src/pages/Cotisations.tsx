@@ -13,6 +13,7 @@ import { parseShareRef, shareLink } from '../engine/tontineShare';
 import { disableShare, enableShare, loadFollows, publishCotisation, type Follow } from '../sync/tontine';
 import { TontineSignMount } from './Validation';
 import { MobilePay } from './Abonnement';
+import { PLANS, usePlan } from '../plan';
 import type { Cotisation, CotisPayment, Freq } from '../engine/types';
 
 const TYPES = [{ value: 'tontine', label: 'Tontine' }, { value: 'amis', label: 'Entre amis' }, { value: 'association', label: 'Association' }, { value: 'famille', label: 'Famille' }, { value: 'evenement', label: 'Événement' }, { value: 'projet', label: 'Projet collectif' }, { value: 'autre', label: 'Autre' }];
@@ -26,13 +27,23 @@ export default function Cotisations() {
   const [follows, setFollows] = useState<Follow[]>([]);
   const [link, setLink] = useState('');
   const list = s.cotisations.filter((c) => !c.archived);
+  const plan = usePlan();
+  const ui = useUI();
+  const cap = plan.limit('cotisations');
+  const full = cap !== undefined && list.length >= cap;
+  const create = () => {
+    if (!full) return setForm({});
+    const next = PLANS.find((p) => !p.limits.cotisations || p.limits.cotisations > (cap ?? 0)) ?? PLANS[2];
+    ui.toast(`Ta formule ${plan.name} permet ${cap} tontine(s) ou cotisation(s). Passe à ${next.name} pour en ajouter.`, 'info');
+    nav('/abonnement');
+  };
   const wanted = params.get('t');
   const cur = sel ? list.find((c) => c.id === sel) : (list.find((c) => wanted && c.shareId === wanted) ?? list[0]);
   useEffect(() => { loadFollows().then(setFollows).catch(() => {}); }, []);
   return (
     <div className="space-y-5">
       <PageHeader title="Tontines et cotisations" subtitle="Tontines, associations et tours. Ta part apparaît dans tes engagements."
-        actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvelle cotisation</Button>} />
+        actions={<Button variant="primary" icon={<Plus size={16} />} onClick={create}>Nouvelle cotisation</Button>} />
       {!list.length ? <Card><Empty icon={<Users size={36} />} title="Aucune cotisation" text="Crée une tontine ou une cotisation pour suivre qui a payé, les retards et le solde collectif." action={<Button variant="primary" onClick={() => setForm({})}>Créer</Button>} /></Card> : (
         <>
           <div className="flex flex-wrap gap-2">{list.map((c) => <button key={c.id} onClick={() => setSel(c.id)} className={cx('rounded-xl px-3 py-2 text-left text-sm ring-1', cur?.id === c.id ? 'bg-slate-900 text-white ring-slate-900 dark:bg-slate-700' : 'bg-white ring-slate-200 dark:bg-slate-900 dark:ring-slate-800')}><div className="font-medium">{c.name}</div><div className="text-xs opacity-70">{TYPES.find((t) => t.value === c.type)?.label} · {fmt(c.amount, c.currency)} {c.freq !== 'once' ? FREQ_LABEL[c.freq].toLowerCase() : ''}</div></button>)}</div>

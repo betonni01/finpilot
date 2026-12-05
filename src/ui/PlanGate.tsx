@@ -1,0 +1,46 @@
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Lock, Sparkles } from 'lucide-react';
+import { planFor, usePlan, type Feature } from '../plan';
+import { useUI } from './ui';
+
+const WHY: Partial<Record<Feature, { title: string; text: string }>> = {
+  debts: { title: 'Dettes et créances', text: 'Note ce que tu dois et ce qu\'on te doit, suis les remboursements et reçois un rappel avant chaque échéance.' },
+  simulations: { title: 'Simulations', text: 'Crédit, achat en plusieurs fois, grosse dépense : vois l\'effet sur tes mois à venir avant de décider.' },
+  export: { title: 'Export Excel et CSV', text: 'Sors tes opérations dans un tableau, pour ton comptable, ta banque ou ta tontine.' },
+  history_full: { title: 'Historique complet', text: 'Retrouve toutes tes opérations, même celles d\'il y a plus de 3 mois.' },
+};
+
+/** Carte qui présente une fonction réservée et mène aux formules. */
+export function Upsell({ feature, title, text, compact }: { feature: Feature; title?: string; text?: string; compact?: boolean }) {
+  const plan = planFor(feature);
+  const why = WHY[feature];
+  return (
+    <div className={compact ? 'rounded-2xl bg-gold-50 p-4 dark:bg-gold-400/10' : 'soft mx-auto mt-6 max-w-md rounded-3xl bg-white p-6 text-center dark:bg-panel'}>
+      {!compact && <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Lock size={24} /></span>}
+      <div className={compact ? 'text-sm font-bold' : 'mt-4 text-lg font-extrabold'}>{title ?? why?.title ?? 'Fonction réservée'}</div>
+      <p className={compact ? 'mt-1 text-sm text-slate-600 dark:text-slate-300' : 'mt-2 text-sm text-slate-500 dark:text-slate-400'}>{text ?? why?.text}</p>
+      <Link to="/abonnement" className={'inline-flex items-center justify-center gap-1.5 rounded-2xl bg-brand-600 font-bold text-white dark:bg-brand-500 dark:text-slate-950 ' + (compact ? 'mt-3 h-10 px-4 text-sm' : 'mt-5 h-12 w-full text-sm')}>
+        <Sparkles size={16} />Disponible avec {plan.name}, dès {plan.month} F par mois
+      </Link>
+    </div>
+  );
+}
+
+/** Affiche la page si la formule l'inclut, sinon la présentation de la fonction. */
+export function PlanGate({ feature, children }: { feature: Feature; children: ReactNode }) {
+  const p = usePlan();
+  return p.has(feature) ? <>{children}</> : <Upsell feature={feature} />;
+}
+
+/** Pour un bouton : lance l'action si la formule l'inclut, sinon explique et mène aux formules. */
+export function useGuard() {
+  const p = usePlan();
+  const ui = useUI();
+  const nav = useNavigate();
+  return (feature: Feature, action: () => void) => {
+    if (p.has(feature)) return action();
+    ui.toast(`${WHY[feature]?.title ?? 'Cette fonction'} : disponible avec ${planFor(feature).name}.`, 'info');
+    nav('/abonnement');
+  };
+}

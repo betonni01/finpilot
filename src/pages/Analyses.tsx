@@ -8,6 +8,7 @@ import { addDays, addMonths, endOfMonth, fmtDate, monthLabel, startOfMonth, week
 import { fmt, sum, toMajor } from '../engine/money';
 import { exportSheets, exportRows } from '../ui/exporters';
 import { KIND_LABEL } from '../ui/forms';
+import { useGuard } from '../ui/PlanGate';
 
 export default function Analyses() {
   const [tab, setTab] = useState<'stats' | 'mensuel' | 'annuel' | 'exports'>('stats');
@@ -149,6 +150,7 @@ function Yearly() {
 }
 
 function Exports() {
+  const guard = useGuard();
   const { s, L, main } = useData();
   const o = useOptions();
   const [from, setFrom] = useState(L.ref.slice(0, 4) + '-01-01');
@@ -172,8 +174,8 @@ function Exports() {
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Du"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field><Field label="Au"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field></div>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">{(Object.keys(sets) as (keyof typeof sets)[]).map((k) => <Toggle key={k} checked={sets[k]} onChange={(v) => setSets({ ...sets, [k]: v })} label={labels[k]} />)}</div>
       <div className="mt-5 flex flex-wrap gap-2">
-        <Button variant="primary" icon={<FileSpreadsheet size={16} />} onClick={() => download(exportSheets(build()), `finpilot-export-${from}-${to}.xlsx`)}>Excel (un onglet par donnée)</Button>
-        <Button icon={<Download size={16} />} onClick={() => { const t = build()[0]; if (t) download(exportRows(t.rows, 'csv'), `finpilot-${t.name}.csv`); }}>CSV (première sélection)</Button>
+        <Button variant="primary" icon={<FileSpreadsheet size={16} />} onClick={() => guard('export', () => download(exportSheets(build()), `finpilot-export-${from}-${to}.xlsx`))}>Excel (un onglet par donnée)</Button>
+        <Button icon={<Download size={16} />} onClick={() => guard('export', () => { const t = build()[0]; if (t) download(exportRows(t.rows, 'csv'), `finpilot-${t.name}.csv`); })}>CSV (première sélection)</Button>
         <Button icon={<Printer size={16} />} onClick={() => window.print()}>PDF (impression)</Button>
       </div>
       <p className={cx('mt-3 text-xs text-slate-500')}>Pour une sauvegarde complète restaurable (y compris documents), utilise « Paramètres › Sauvegarde ».</p>

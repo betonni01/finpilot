@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useData } from '../state';
 import { EmbeddedCtx, cx } from '../ui/ui';
 import { fmt } from '../engine/money';
+import { PlanGate } from '../ui/PlanGate';
 
 const Accounts = lazy(() => import('./Accounts'));
 const Savings = lazy(() => import('./Savings'));
@@ -13,7 +14,7 @@ const SEGS = [
   { k: 'comptes', label: 'Comptes', el: <Accounts /> },
   { k: 'epargne', label: 'Épargne', el: <Savings /> },
   { k: 'tontines', label: 'Tontines', el: <Cotisations /> },
-  { k: 'dettes', label: 'Dettes', el: <Debts /> },
+  { k: 'dettes', label: 'Dettes', el: <PlanGate feature="debts"><Debts /></PlanGate> },
 ] as const;
 
 /** « Mon argent » : comptes, épargne, tontines et dettes réunis sous un seul onglet. */

@@ -68,7 +68,7 @@ def test_subscribe_activate_and_separate_funds():
     assert refused.status_code == 400
 
     board = admin.get("/api/pilotage/dashboard/").data
-    assert board["revenue"][0]["gross"] == 2000
+    assert board["revenue"][0]["gross"] == 500
     assert board["group_funds"][0]["gross"] == 5000
     assert "payload" not in str(board)
     listed = admin.get("/api/pilotage/payments/").data
@@ -197,3 +197,29 @@ def test_admin_login_requires_authenticator():
     assert missing.status_code == 401
     again = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": totp_now(first.data["secret"])}, format="json")
     assert again.status_code == 200 and again.data.get("mfa") and not again.data.get("enrollment")
+
+
+@pytest.mark.django_db
+def test_benin_plans_and_tontine_cap():
+    from sync.platform_models import PayMethod
+    user = auth(reg("bj@x.fr"))
+    cat = user.get("/api/billing/catalog/?country=BJ").data
+    prices = {p["code"]: {x["cycle"]: x["amount"] for x in p["prices"]} for p in cat["plans"]}
+    assert prices["essentiel"] == {"monthly": 500, "yearly": 5000}
+    assert prices["pro"] == {"monthly": 800, "yearly": 8000}
+    assert prices["famille"] == {"monthly": 1200, "yearly": 12000}
+    assert [p["code"] for p in cat["plans"]] == ["decouverte", "essentiel", "pro", "famille"]
+    assert PayMethod.objects.filter(country_id="BJ", code="celtiis").exists()
+    me = user.get("/api/billing/me/").data
+    assert me["access"]["plan_name"] == "Free" and me["access"]["limits"]["history_months"] == 3
+    assert "debts" not in me["access"]["features"]
+
+    sub = user.post("/api/billing/subscribe/", {"plan": "essentiel", "cycle": "monthly", "country": "BJ", "phone": "+22901971234", "method": "sandbox"}, format="json")
+    user.post(f"/api/payments/{sub.data['payment']['reference']}/simulate/")
+    for i in range(5):
+        ok = user.post("/api/payments/", {"kind": "tontine", "amount": 1000 + i, "currency": "XOF", "country": "BJ", "method": "sandbox", "phone": "+22901971234", "group_ref": f"t-{i}"}, format="json")
+        assert ok.status_code == 201, ok.data
+    sixth = user.post("/api/payments/", {"kind": "tontine", "amount": 2000, "currency": "XOF", "country": "BJ", "method": "sandbox", "phone": "+22901971234", "group_ref": "t-6"}, format="json")
+    assert sixth.status_code == 400
+    same = user.post("/api/payments/", {"kind": "tontine", "amount": 3000, "currency": "XOF", "country": "BJ", "method": "sandbox", "phone": "+22901971234", "group_ref": "t-1"}, format="json")
+    assert same.status_code == 201

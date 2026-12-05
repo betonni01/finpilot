@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, Empty, Field, Input, PageHeader, Select, Stat, Table, td, useUI } from '../ui/ui';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, ChevronRight, Lock, Phone, Sparkles, Star } from 'lucide-react';
+import { PLANS, planInfo, refreshPlan, usePlan } from '../plan';
+import { getConfig } from '../sync/sync';
+import { Button, Field, Input, Modal, PageHeader, Select, cx, useUI } from '../ui/ui';
 import { fmt } from '../engine/money';
 import { api } from '../sync/sync';
 
@@ -33,12 +37,12 @@ export function ExpiryBanner() {
 export function MobilePay({ amount, currency, label, groupRef, expected, allowPartial, onDone }: { amount: number; currency: string; label: string; groupRef: string; expected?: number; allowPartial?: boolean; onDone: () => void }) {
   const ui = useUI();
   const [countries, setCountries] = useState<{ code: string; name: string }[]>([]);
-  const [country, setCountry] = useState('CI');
+  const [country, setCountry] = useState('BJ');
   const [methods, setMethods] = useState<Method[]>([]);
   const [method, setMethod] = useState('sandbox');
   const [phone, setPhone] = useState('');
   const [pay, setPay] = useState<Pay | null>(null);
-  useEffect(() => { api('/billing/catalog/?country=CI').then((c) => setCountries(c.countries)).catch(() => {}); }, []);
+  useEffect(() => { api('/billing/catalog/?country=BJ').then((c) => setCountries(c.countries)).catch(() => {}); }, []);
   useEffect(() => { api(`/billing/catalog/?country=${country}`).then((c) => { setMethods(c.methods); setMethod(c.methods[0]?.code ?? ''); }).catch(() => setMethods([])); }, [country]);
   const start = async () => {
     try {
@@ -58,85 +62,203 @@ export function MobilePay({ amount, currency, label, groupRef, expected, allowPa
     <div className="space-y-3">
       <Field label="Pays"><Select value={country} onChange={(e) => setCountry(e.target.value)} options={countries.map((c) => ({ value: c.code, label: c.name }))} /></Field>
       <Field label="Moyen"><Select value={method} onChange={(e) => setMethod(e.target.value)} options={methods.map((m) => ({ value: m.code, label: `${m.label}${m.mode === 'test' ? ' · test' : ''}` }))} /></Field>
-      <Field label="Numéro Mobile Money"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+225…" /></Field>
+      <Field label="Numéro Mobile Money"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+229…" /></Field>
       <Button variant="primary" onClick={start} disabled={!method || !phone}>Payer {fmt(amount, currency)}</Button>
     </div>
   );
 }
 
+const OP_COLOR: Record<string, string> = { mtn: '#ffcc00', moov: '#0055a5', celtiis: '#e30613', orange: '#ff7900', wave: '#1dc8f2', airtel: '#e40000', sandbox: '#94a3b8' };
+const F = (n: number) => n.toLocaleString('fr-FR').replace(/ | /g, ' ');
+
+/** Écran « Ta formule » : les offres d'abord, le paiement Mobile Money dans une fiche. */
 export default function Abonnement() {
   const ui = useUI();
-  const [country, setCountry] = useState('CI');
-  const [countries, setCountries] = useState<{ code: string; name: string; currency: string }[]>([]);
-  const [plans, setPlans] = useState<Plan[]>([]);
+  const nav = useNavigate();
+  const plan = usePlan();
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [country, setCountry] = useState('BJ');
+  const [countries, setCountries] = useState<{ code: string; name: string; currency: string; dial: string }[]>([]);
+  const [server, setServer] = useState<Plan[]>([]);
   const [methods, setMethods] = useState<Method[]>([]);
   const [sub, setSub] = useState<Sub>(null);
   const [pays, setPays] = useState<Pay[]>([]);
   const [phone, setPhone] = useState('');
-  const [method, setMethod] = useState('sandbox');
-  const [cycle, setCycle] = useState<'monthly' | 'yearly'>('monthly');
+  const [method, setMethod] = useState('');
+  const [cycle, setCycle] = useState<'monthly' | 'yearly'>('yearly');
   const [promo, setPromo] = useState('');
+  const [showPromo, setShowPromo] = useState(false);
+  const [pick, setPick] = useState<string | null>(null);
   const [pending, setPending] = useState<Pay | null>(null);
   const [hint, setHint] = useState('');
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+
   const load = async (c = country) => {
     const [cat, me] = await Promise.all([api(`/billing/catalog/?country=${c}`), api('/billing/me/')]);
-    setCountries(cat.countries); setPlans(cat.plans); setMethods(cat.methods); setMethod(cat.methods[0]?.code ?? '');
+    setCountries(cat.countries); setServer(cat.plans); setMethods(cat.methods);
+    setMethod((m) => (cat.methods.some((x: Method) => x.code === m) ? m : cat.methods[0]?.code ?? ''));
     setSub(me.subscription); setPays(me.payments.filter((p: Pay) => p.kind === 'subscription' || p.fund === 'platform'));
-    if (me.profile?.phone) setPhone(me.profile.phone);
+    if (me.profile?.phone) setPhone((v) => v || me.profile.phone);
+    refreshPlan().catch(() => {});
   };
-  useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
-  const choose = async (code: string, trial = false) => {
+  useEffect(() => {
+    getConfig().then((c) => {
+      const ok = !!c?.access;
+      setOnline(ok);
+      if (ok) load().catch((e) => ui.toast((e as Error).message, 'err'));
+    }).catch(() => setOnline(false));
+  }, []); // eslint-disable-line
+
+  const priceOf = (code: string) => {
+    const sp = server.find((x) => x.code === code)?.prices.find((x) => x.cycle === cycle);
+    if (sp) return { amount: sp.amount, currency: sp.currency };
+    const lp = planInfo(code);
+    return { amount: cycle === 'yearly' ? lp.year : lp.month, currency: 'XOF' };
+  };
+  const money = (a: { amount: number; currency: string }) => (a.currency === 'EUR' ? fmt(a.amount, 'EUR') : `${F(a.amount)} F`);
+  const current = sub && ['active', 'trialing', 'grace'].includes(sub.status) ? sub.plan : plan.code;
+  const picked = pick ? planInfo(pick) : null;
+  const canTrial = (code: string) => (server.find((x) => x.code === code)?.trial_days ?? planInfo(code).trial) > 0 && current === 'decouverte' && !pays.length;
+  const dial = countries.find((c) => c.code === country)?.dial ?? '+229';
+
+  const open = (code: string) => {
+    if (!online) { ui.toast('Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
+    setPick(code); setPending(null); setDone(false); setHint('');
+  };
+  const choose = async () => {
+    if (!pick) return;
+    const trial = canTrial(pick);
+    setBusy(true);
     try {
-      const r = await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: code, cycle, country, phone, method, promo, trial }) });
-      if (r.payment) { setPending(r.payment); setHint(r.instructions?.hint || ''); ui.toast('Le paiement est en attente de confirmation.', 'info'); }
-      else { ui.toast(r.trial ? 'Période d\'essai activée' : 'Formule mise à jour'); load(); }
+      const r = await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial }) });
+      if (r.payment) { setPending(r.payment); setHint(r.instructions?.hint || ''); }
+      else { setDone(true); await load(); }
     } catch (e) { ui.toast((e as Error).message, 'err'); }
+    finally { setBusy(false); }
   };
   const simulate = async () => {
     if (!pending) return;
-    try { await api(`/payments/${pending.reference}/simulate/`, { method: 'POST', body: '{}' }); setPending(null); setHint(''); ui.toast('Abonnement activé'); load(); }
+    try { await api(`/payments/${pending.reference}/simulate/`, { method: 'POST', body: '{}' }); setPending(null); setDone(true); await load(); }
     catch (e) { ui.toast((e as Error).message, 'err'); }
   };
+  const close = () => { setPick(null); setPending(null); setDone(false); };
+  const opLabel = methods.find((m) => m.code === method)?.label ?? 'Mobile Money';
+
   return (
-    <div className="space-y-5">
-      <PageHeader title="Abonnement" subtitle="La formule ouvre des fonctions. Elle n'ouvre pas ton coffre." />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Formule" value={sub?.plan_name ?? '-'} hint={sub ? STATUS[sub.status] ?? sub.status : 'Sans compte serveur'} />
-        <Stat label="Échéance" value={when(sub?.expires_at)} hint={sub?.grace_until ? `Grâce jusqu'au ${when(sub.grace_until)}` : sub?.cancel_at_period_end ? 'Résiliation en fin de période' : ''} />
-        <Stat label="Montant" value={sub ? fmt(sub.price_amount, sub.currency) : '-'} hint={sub?.cycle === 'yearly' ? 'par an' : 'par mois'} />
-        <Stat label="Paiements" value={String(pays.length)} hint="abonnement seulement" />
-      </div>
-      <Card title="Souscrire ou renouveler" subtitle="Le montant est fixé par le serveur. En mode test, tu confirmes toi-même : aucun prélèvement réel.">
-        <div className="grid gap-3 sm:grid-cols-4">
-          <Field label="Pays"><Select value={country} onChange={(e) => { setCountry(e.target.value); load(e.target.value); }} options={countries.map((c) => ({ value: c.code, label: `${c.name} · ${c.currency}` }))} /></Field>
-          <Field label="Période"><Select value={cycle} onChange={(e) => setCycle(e.target.value as 'monthly')} options={[{ value: 'monthly', label: 'Mensuel' }, { value: 'yearly', label: 'Annuel' }]} /></Field>
-          <Field label="Mobile Money"><Select value={method} onChange={(e) => setMethod(e.target.value)} options={methods.map((m) => ({ value: m.code, label: m.label }))} /></Field>
-          <Field label="Numéro"><Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Numéro Mobile Money" /></Field>
+    <div className="mx-auto max-w-2xl">
+      <PageHeader title="Ta formule" subtitle="La formule ouvre des fonctions. Tes données restent chiffrées sur ton téléphone." />
+
+      <div className="soft flex items-center gap-3 rounded-3xl bg-white p-4 dark:bg-panel">
+        <span className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl', current === 'decouverte' ? 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300')}>{current === 'decouverte' ? <Star size={20} /> : <Check size={20} />}</span>
+        <div className="min-w-0 flex-1">
+          <div className="font-bold">{planInfo(current).name}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            {sub && sub.status !== 'cancelled' && sub.plan !== 'decouverte'
+              ? `${STATUS[sub.status] ?? sub.status}${sub.expires_at ? ` jusqu'au ${when(sub.expires_at)}` : ''}${sub.grace_until && sub.status === 'grace' ? `, grâce jusqu'au ${when(sub.grace_until)}` : ''}${sub.cancel_at_period_end ? ' · résiliation à l\'échéance' : ''}`
+              : 'Gratuit, sans limite de durée'}
+          </div>
         </div>
-        <Field label="Code de réduction" className="mt-3 max-w-xs"><Input value={promo} onChange={(e) => setPromo(e.target.value)} /></Field>
-        {pending && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm"><Badge tone="amber">{pending.reference}</Badge><span>{fmt(pending.amount, pending.currency)} en attente</span>{hint && <span className="text-slate-500">{hint}</span>}{pending.test_mode !== false && <Button size="sm" variant="primary" onClick={simulate}>Confirmer le paiement test</Button>}</div>}
-      </Card>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {plans.map((p) => {
-          const price = p.prices.find((x) => x.cycle === cycle);
+        {current !== 'decouverte' && <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Active</span>}
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/60 p-1 dark:bg-white/5" role="tablist">
+        <button role="tab" aria-selected={cycle === 'monthly'} onClick={() => setCycle('monthly')} className={cx('rounded-xl py-2 text-sm font-bold', cycle === 'monthly' ? 'bg-white shadow-sm dark:bg-panel' : 'text-slate-500 dark:text-slate-400')}>Mensuel</button>
+        <button role="tab" aria-selected={cycle === 'yearly'} onClick={() => setCycle('yearly')} className={cx('flex items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-bold', cycle === 'yearly' ? 'bg-white shadow-sm dark:bg-panel' : 'text-slate-500 dark:text-slate-400')}>Annuel <span className="rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-bold text-gold-700 dark:bg-gold-400/15 dark:text-gold-300">2 mois offerts</span></button>
+      </div>
+
+      <div className="mt-5 space-y-5">
+        {PLANS.map((p, i) => {
+          const price = priceOf(p.code);
+          const best = p.code === 'essentiel';
           return (
-            <Card key={p.code} title={p.name} subtitle={p.description} action={price ? <Badge tone="blue">{fmt(price.amount, price.currency)}</Badge> : undefined}>
-              <p className="text-xs text-slate-500">{p.trial_days ? `${p.trial_days} jours d'essai · ` : ''}{p.grace_days} jours de grâce{p.limits.cotisations ? ` · ${p.limits.cotisations} cotisations` : ''}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button variant="primary" onClick={() => choose(p.code)}>{sub?.plan === p.code ? 'Renouveler' : 'Choisir'}</Button>
-                {p.trial_days > 0 && <Button onClick={() => choose(p.code, true)}>Essayer</Button>}
+            <div key={p.code} className={cx('relative rounded-3xl bg-white p-5 dark:bg-panel', best ? 'ring-2 ring-brand-500' : 'soft')}>
+              {best && <span className="absolute -top-3 left-5 rounded-full bg-brand-600 px-3 py-1 text-xs font-bold text-white dark:bg-brand-500 dark:text-slate-950">Le plus choisi</span>}
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-lg font-extrabold">{p.name}</div>
+                  <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">{p.pitch}</div>
+                  {p.trial > 0 && <div className="text-xs font-semibold text-brand-700 dark:text-brand-300">{p.trial} jours d'essai gratuit</div>}
+                </div>
+                <div className="text-right">
+                  <div className="num text-2xl font-extrabold">{price.amount ? money(price) : '0 F'}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">{price.amount ? (cycle === 'yearly' ? `par an · soit ${F(Math.round(price.amount / 12))} ${price.currency === 'EUR' ? 'c' : 'F'}/mois` : 'par mois') : 'pour toujours'}</div>
+                </div>
               </div>
-            </Card>
+              {i > 0 && i < 3 && <div className="mt-3 text-xs font-bold text-slate-500 dark:text-slate-400">Tout {PLANS[i - 1].name}, plus :</div>}
+              <ul className="mt-2 space-y-2">{p.items.map((t) => <li key={t} className="flex gap-2 text-sm"><Check size={16} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />{t}</li>)}</ul>
+              {p.code === current
+                ? <div className="mt-4 flex h-12 items-center justify-center rounded-2xl bg-slate-100 text-sm font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400">Ta formule actuelle</div>
+                : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/20 dark:bg-brand-500 dark:text-slate-950' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : `Choisir ${p.name}`}</button>}
+            </div>
           );
         })}
-        {!plans.length && <Card><Empty title="Connecte ton compte" text="Ouvre Paramètres, onglet Synchronisation, puis reviens ici." /></Card>}
       </div>
-      <Card title="Historique" pad={false}>
-        <div className="px-4 pb-3 sm:px-5">
-          {pays.length ? <Table head={['Date', 'Référence', 'Montant', 'Statut', '']} className="mt-3">{pays.map((p) => <tr key={p.reference}><td className={td}>{when(p.created_at)}</td><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{fmt(p.amount, p.currency)}</td><td className={td}><Badge tone={p.status === 'succeeded' ? 'green' : p.status === 'failed' ? 'red' : 'amber'}>{STATUS[p.status] ?? p.status}</Badge></td><td className={td}>{p.receipt && <button className="text-xs text-slate-500" onClick={async () => { const r = await api(`/payments/${p.reference}/receipt/`); ui.toast(`Reçu ${r.number}`); }}>Reçu</button>}</td></tr>)}</Table> : <p className="py-4 text-sm text-slate-500">Aucun paiement d'abonnement.</p>}
-        </div>
-      </Card>
-      {sub && sub.status !== 'cancelled' && <Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: 'Résilier à l\'échéance ?', text: 'La formule reste active jusqu\'à la fin de la période déjà payée.' }))) return; await api('/billing/cancel/', { method: 'POST', body: '{}' }); ui.toast('Résiliation programmée'); load(); }}>Résilier à l'échéance</Button>}
+
+      {online === false && (
+        <Link to="/parametres?tab=synchro" className="mt-5 flex items-center gap-3 rounded-3xl bg-gold-50 p-4 text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">
+          <Sparkles size={20} className="shrink-0" />
+          <span className="min-w-0 flex-1 text-sm"><b>Pour payer, crée ton compte FINPILOT.</b> Il sert aussi à retrouver tes données sur un autre téléphone. Elles restent chiffrées.</span>
+          <ChevronRight size={18} />
+        </Link>
+      )}
+
+      <p className="mt-5 px-2 text-center text-xs text-slate-500 dark:text-slate-400">Paiement par MTN MoMo, Moov Money ou Celtiis Cash. Le montant est confirmé par ton opérateur. Tu peux arrêter quand tu veux.</p>
+
+      {online && (
+        <details className="mt-4 rounded-2xl bg-white/60 px-4 py-3 text-sm dark:bg-white/5">
+          <summary className="cursor-pointer font-semibold">Historique des paiements</summary>
+          {pays.length ? <ul className="mt-2 divide-y divide-slate-100 dark:divide-white/5">{pays.map((p) => (
+            <li key={p.reference} className="flex items-center justify-between gap-2 py-2">
+              <span><span className="block font-medium">{p.label || 'Abonnement'} · {fmt(p.amount, p.currency)}</span><span className="text-xs text-slate-500">{when(p.created_at)} · {STATUS[p.status] ?? p.status}</span></span>
+              {p.receipt && <button className="text-xs font-semibold text-brand-700 dark:text-brand-300" onClick={async () => { const r = await api(`/payments/${p.reference}/receipt/`); ui.toast(`Reçu ${r.number}`); }}>Reçu</button>}
+            </li>))}</ul> : <p className="mt-2 text-slate-500 dark:text-slate-400">Aucun paiement pour l'instant.</p>}
+        </details>
+      )}
+      {sub && sub.status !== 'cancelled' && sub.plan !== 'decouverte' && !sub.cancel_at_period_end && (
+        <div className="mt-3 text-center"><Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: 'Arrêter à l\'échéance ?', text: 'Ta formule reste active jusqu\'à la fin de la période déjà payée.' }))) return; await api('/billing/cancel/', { method: 'POST', body: '{}' }); ui.toast('Arrêt programmé à l\'échéance'); load(); }}>Arrêter à l'échéance</Button></div>
+      )}
+
+      <Modal open={!!picked} onClose={close} title={picked ? `${picked.name} · ${cycle === 'yearly' ? 'annuel' : 'mensuel'}` : ''}>
+        {picked && done ? (
+          <div className="py-4 text-center">
+            <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Check size={38} /></span>
+            <h3 className="mt-5 text-xl font-extrabold">Bienvenue dans {picked.name} !</h3>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{sub?.expires_at ? `Ta formule est active jusqu'au ${when(sub.expires_at)}.` : 'Ta formule est active.'} Ton reçu est dans l'historique.</p>
+            <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>
+          </div>
+        ) : picked && pending ? (
+          <div className="py-4 text-center">
+            <span className="mx-auto flex h-20 w-20 animate-pulse items-center justify-center rounded-full bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Phone size={34} /></span>
+            <h3 className="mt-5 text-xl font-extrabold">Valide sur ton téléphone</h3>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{opLabel} t'envoie une demande de <b className="num">{fmt(pending.amount, pending.currency)}</b>. Tape ton code secret pour confirmer. {hint}</p>
+            {pending.test_mode !== false && <Button variant="primary" className="mt-6 w-full" onClick={simulate}>Confirmer le paiement test</Button>}
+            <Button variant="ghost" className="mt-2 w-full" onClick={async () => { const me = await api('/billing/me/').catch(() => null); if (me?.payments?.some((p: Pay) => p.reference === pending.reference && p.status === 'succeeded')) { setPending(null); setDone(true); await load(); } else ui.toast('Pas encore confirmé. Valide la demande sur ton téléphone, puis réessaie.', 'info'); }}>J'ai validé</Button>
+          </div>
+        ) : picked && (
+          <div>
+            <div className="text-sm text-slate-500 dark:text-slate-400">{canTrial(picked.code) ? `${picked.trial} jours gratuits, sans payer maintenant. Ensuite ` : ''}<b className="num text-slate-800 dark:text-slate-100">{money(priceOf(picked.code))}</b> {cycle === 'yearly' ? 'par an' : 'par mois'}</div>
+            {!canTrial(picked.code) && <>
+              <div className="mt-5 flex items-center justify-between gap-2"><span className="text-sm font-bold">Payer avec</span>
+                {countries.length > 1 && <Select className="!h-9 !w-auto text-xs" value={country} onChange={(e) => { setCountry(e.target.value); load(e.target.value).catch(() => {}); }} options={countries.map((c) => ({ value: c.code, label: c.name }))} />}
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">{methods.map((m) => (
+                <button key={m.code} onClick={() => setMethod(m.code)} className={cx('flex items-center gap-2.5 rounded-2xl p-3 text-left text-sm font-semibold ring-2', method === m.code ? 'bg-brand-50/50 ring-brand-500 dark:bg-brand-500/10' : 'ring-slate-900/5 dark:ring-white/10')}>
+                  <span className="h-7 w-7 shrink-0 rounded-lg" style={{ background: OP_COLOR[m.code] ?? '#64748b' }} />{m.label}{m.mode === 'test' ? <span className="text-[10px] font-normal text-slate-400">test</span> : null}
+                </button>))}
+                {!methods.length && <p className="col-span-2 text-sm text-slate-500">Aucun moyen de paiement ouvert pour ce pays pour l'instant.</p>}
+              </div>
+              <Field label={`Numéro ${opLabel}`} className="mt-4"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={`${dial} 01 97 12 34 56`} /></Field>
+              {showPromo ? <Field label="Code de réduction" className="mt-3"><Input value={promo} onChange={(e) => setPromo(e.target.value)} /></Field>
+                : <button className="mt-3 text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setShowPromo(true)}>J'ai un code de réduction</button>}
+            </>}
+            <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || (!canTrial(picked.code) && (!method || !phone))} icon={<Lock size={18} />} onClick={choose}>
+              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(priceOf(picked.code))}`}
+            </Button>
+            <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">Aucun prélèvement sans ta validation sur ton téléphone.</p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

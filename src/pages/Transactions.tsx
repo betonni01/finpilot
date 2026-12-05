@@ -7,12 +7,21 @@ import { deleteTx } from '../db/repo';
 import { addDays, endOfMonth, fmtDate, startOfMonth } from '../engine/date';
 import { fmt, toMajor } from '../engine/money';
 import { exportRows } from '../ui/exporters';
+import { useGuard } from '../ui/PlanGate';
+import { usePlan } from '../plan';
+import { Link } from 'react-router-dom';
 import type { Tx } from '../engine/types';
 
 const PERIODS = [
   { value: 'month', label: 'Ce mois' }, { value: 'last', label: 'Mois dernier' }, { value: '30', label: '30 derniers jours' },
   { value: '90', label: '3 derniers mois' }, { value: 'year', label: 'Cette année' }, { value: 'all', label: 'Tout' }, { value: 'custom', label: 'Personnalisée' },
 ];
+
+/** Premier jour du mois, n mois avant la date donnée (AAAA-MM-JJ). */
+function backMonths(iso: string, n: number) {
+  const [y, m] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 10);
+}
 
 export default function Transactions() {
   const { s, L, main } = useData();
@@ -29,6 +38,11 @@ export default function Transactions() {
   const [min, setMin] = useState('');
   const [edit, setEdit] = useState<Partial<Tx> | null>(null);
   const [limit, setLimit] = useState(200);
+  const plan = usePlan();
+  const guard = useGuard();
+  const months = plan.has('history_full') ? undefined : plan.limit('history_months');
+  // Free : on montre les derniers mois seulement. Les anciennes opérations restent gardées et comptent dans les soldes.
+  const floor = months ? backMonths(L.ref, months - 1) : '0000-01-01';
 
   const range = useMemo(() => {
     const r = L.ref;
@@ -47,7 +61,7 @@ export default function Transactions() {
     const qq = q.trim().toLowerCase();
     const mn = Number(min.replace(',', '.'));
     return s.txs.filter((t) => {
-      if (t.date < range[0] || t.date > range[1]) return false;
+      if (t.date < range[0] || t.date > range[1] || t.date < floor) return false;
       if (kind && t.kind !== kind) return false;
       if (acc && t.accountId !== acc && t.toAccountId !== acc) return false;
       if (cat && t.categoryId !== cat) return false;
@@ -56,7 +70,8 @@ export default function Transactions() {
       if (qq && !`${t.label} ${t.payee ?? ''} ${t.notes ?? ''} ${o.cat(t.categoryId)?.name ?? ''}`.toLowerCase().includes(qq)) return false;
       return true;
     }).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.createdAt.localeCompare(a.createdAt)));
-  }, [s.txs, range, kind, acc, cat, proj, q, min, o, L]);
+  }, [s.txs, range, kind, acc, cat, proj, q, min, o, L, floor]);
+  const hidden = useMemo(() => (months ? s.txs.filter((t) => t.date < floor).length : 0), [s.txs, floor, months]);
 
   const totals = useMemo(() => {
     let inc = 0, exp = 0, neutral = 0;
@@ -86,8 +101,8 @@ export default function Transactions() {
     <div className="space-y-5">
       <PageHeader title="Transactions" subtitle="Ce qui a vraiment été encaissé, payé ou transféré."
         actions={<>
-          <Button icon={<Download size={16} />} onClick={() => download(exportRows(rows(), 'csv'), `finpilot-transactions-${range[0]}.csv`)}>CSV</Button>
-          <Button icon={<FileSpreadsheet size={16} />} onClick={() => download(exportRows(rows(), 'xlsx'), `finpilot-transactions-${range[0]}.xlsx`)}>Excel</Button>
+          <Button icon={<Download size={16} />} onClick={() => guard('export', () => download(exportRows(rows(), 'csv'), `finpilot-transactions-${range[0]}.csv`))}>CSV</Button>
+          <Button icon={<FileSpreadsheet size={16} />} onClick={() => guard('export', () => download(exportRows(rows(), 'xlsx'), `finpilot-transactions-${range[0]}.xlsx`))}>Excel</Button>
           <Button variant="primary" icon={<Plus size={16} />} onClick={() => setEdit({})}>Nouvelle opération</Button>
         </>} />
       <div className="grid grid-cols-3 gap-3">
@@ -95,6 +110,11 @@ export default function Transactions() {
         <Stat label="Dépenses (consommation)" value={fmt(totals.exp, main)} tone="bad" />
         <Stat label="Solde de la période" value={fmt(totals.inc - totals.exp, main, { sign: true })} hint={`${list.length} opération(s)`} />
       </div>
+      {hidden > 0 && range[0] < floor && (
+        <Link to="/abonnement" className="block rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">
+          Avec Free, tu vois les {months} derniers mois. {hidden} opération(s) plus ancienne(s) restent gardées et comptent dans tes soldes. <b>Voir tout l'historique avec Essentiel</b>
+        </Link>
+      )}
       <Card pad>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
           <div className="relative lg:col-span-2"><Search size={16} className="absolute left-3 top-3 text-slate-400" /><Input className="pl-9" placeholder="Rechercher libellé, bénéficiaire, note…" value={q} onChange={(e) => setQ(e.target.value)} /></div>

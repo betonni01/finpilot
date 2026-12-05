@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Download, Upload, ShieldCheck, Trash2, Plus, Lock, Smartphone, Sparkles, Pencil } from 'lucide-react';
 import { useData } from '../state';
 import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, SecretInput, Select, Table, Tabs, Toggle, td, useUI, currencyOptions, download } from '../ui/ui';
@@ -18,7 +19,8 @@ import { RefreshCw } from 'lucide-react';
 type T = 'general' | 'voix' | 'synchro' | 'devises' | 'categories' | 'alertes' | 'securite' | 'compte' | 'sauvegarde';
 
 export default function SettingsPage() {
-  const [tab, setTab] = useState<T>('general');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<T>((params.get('tab') as T) || 'general');
   return (
     <div className="space-y-5">
       <PageHeader title="Paramètres" />

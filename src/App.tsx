@@ -16,6 +16,7 @@ import { SyncBadge, SyncManager } from './sync/SyncManager';
 import { refreshMe } from './sync/sync';
 import { NoticeBell } from './pages/Notices';
 import { ExpiryBanner } from './pages/Abonnement';
+import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
 import { Users as UsersIcon, CreditCard } from 'lucide-react';
@@ -205,9 +206,9 @@ function Shell() {
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/comptes" element={<Accounts />} />
               <Route path="/budgets" element={<Budgets />} />
-              <Route path="/simulations" element={<Simulations />} />
-              <Route path="/decision" element={<Decision />} />
-              <Route path="/dettes" element={<Debts />} />
+              <Route path="/simulations" element={<PlanGate feature="simulations"><Simulations /></PlanGate>} />
+              <Route path="/decision" element={<PlanGate feature="simulations"><Decision /></PlanGate>} />
+              <Route path="/dettes" element={<PlanGate feature="debts"><Debts /></PlanGate>} />
               <Route path="/epargne" element={<Savings />} />
               <Route path="/cotisations" element={<Cotisations />} />
               <Route path="/suivi/:id/:key" element={<Suivi />} />

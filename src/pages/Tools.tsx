@@ -3,16 +3,17 @@ import { Link } from 'react-router-dom';
 import { Scale, ChevronRight, Users, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, MessageCircle, Cloud, History } from 'lucide-react';
 import { cx } from '../ui/ui';
 import { AffordSheet } from '../ui/Afford';
+import { planFor, usePlan, type Feature } from '../plan';
 
-type Tool = { to: string; icon: ReactNode; title: string; text: string; tone: 'gold' | 'green' | 'grey' };
+type Tool = { to: string; icon: ReactNode; title: string; text: string; tone: 'gold' | 'green' | 'grey'; need?: Feature };
 // Chaque outil est présenté par ce qu'il apporte : c'est la vitrine des fonctions de FINPILOT.
 const TOOLS: Tool[] = [
   { to: '/cotisations', icon: <Users size={20} />, title: 'Tontines et cotisations', text: 'Qui a payé, qui reçoit, et quand c\'est ton tour.', tone: 'gold' },
   { to: '/epargne', icon: <Target size={20} />, title: 'Objectifs d\'épargne', text: 'Moto, rentrée, mariage : mets de côté pas à pas.', tone: 'gold' },
   { to: '/planification', icon: <LineChart size={20} />, title: 'Prévisions', text: 'Ton solde dans 1, 3 ou 6 mois, avant que ça arrive.', tone: 'green' },
-  { to: '/dettes', icon: <HandCoins size={20} />, title: 'Dettes et prêts', text: 'Ce que tu dois, ce qu\'on te doit, avec des rappels.', tone: 'green' },
+  { to: '/dettes', icon: <HandCoins size={20} />, title: 'Dettes et prêts', text: 'Ce que tu dois, ce qu\'on te doit, avec des rappels.', tone: 'green', need: 'debts' },
   { to: '/assistant', icon: <Mic size={20} />, title: 'Assistant vocal', text: '« J\'ai payé 2 000 de taxi » et c\'est noté.', tone: 'green' },
-  { to: '/simulations', icon: <Calculator size={20} />, title: 'Simulations', text: 'Crédit, achat en plusieurs fois : vois l\'effet avant de signer.', tone: 'green' },
+  { to: '/simulations', icon: <Calculator size={20} />, title: 'Simulations', text: 'Crédit, achat en plusieurs fois : vois l\'effet avant de signer.', tone: 'green', need: 'simulations' },
   { to: '/calendrier', icon: <CalendarDays size={20} />, title: 'Calendrier', text: 'Toutes tes échéances du mois d\'un coup d\'œil.', tone: 'grey' },
   { to: '/budgets', icon: <PieChart size={20} />, title: 'Budgets', text: 'Une limite par catégorie, et une alerte douce avant.', tone: 'grey' },
   { to: '/projets', icon: <FolderKanban size={20} />, title: 'Projets', text: 'Boutique, chantier, événement : suis l\'argent du projet.', tone: 'grey' },
@@ -24,6 +25,7 @@ const TONE = { gold: 'bg-gold-100 text-gold-700 dark:bg-gold-500/15 dark:text-go
 
 export default function Tools() {
   const [afford, setAfford] = useState(false);
+  const plan = usePlan();
   return (
     <div>
       <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Outils</h1>
@@ -40,7 +42,8 @@ export default function Tools() {
 
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         {TOOLS.map((t) => (
-          <Link key={t.title} to={t.to} className="soft rounded-3xl bg-white p-4 transition active:scale-[.98] dark:bg-panel">
+          <Link key={t.title} to={t.to} className="soft relative rounded-3xl bg-white p-4 transition active:scale-[.98] dark:bg-panel">
+            {t.need && !plan.has(t.need) && <span className="absolute right-3 top-3 rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-bold text-gold-700 dark:bg-gold-400/15 dark:text-gold-300">{planFor(t.need).name}</span>}
             <span className={cx('flex h-11 w-11 items-center justify-center rounded-2xl', TONE[t.tone])}>{t.icon}</span>
             <span className="mt-3 block text-[15px] font-bold leading-snug">{t.title}</span>
             <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.text}</span>
@@ -50,7 +53,7 @@ export default function Tools() {
 
       <Link to="/abonnement" className="mt-4 flex items-center gap-3 rounded-3xl bg-slate-900 p-4 text-white dark:bg-white dark:text-slate-900">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 dark:bg-slate-900/10"><Cloud size={20} /></span>
-        <span className="min-w-0 flex-1"><span className="block text-sm font-bold">Ta formule FINPILOT</span><span className="block text-xs opacity-75">Synchronisation entre appareils, paiement Mobile Money</span></span>
+        <span className="min-w-0 flex-1"><span className="block text-sm font-bold">Ta formule : {plan.name}</span><span className="block text-xs opacity-75">{plan.code === 'decouverte' ? 'Essentiel dès 500 F par mois : historique complet, dettes, Mobile Money' : 'Voir ta formule et tes paiements'}</span></span>
         <ChevronRight size={18} />
       </Link>
       <AffordSheet open={afford} onClose={() => setAfford(false)} />

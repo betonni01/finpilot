@@ -44,8 +44,27 @@ FEATURES = [
     ("export", "Exports"),
     ("mobile_money", "Paiement Mobile Money"),
     ("support_priority", "Assistance prioritaire"),
+    ("simulations", "Simulations"),
+    ("history_full", "Historique complet"),
+    ("budget_advanced", "Budget avancé"),
+    ("stats_advanced", "Statistiques avancées"),
+    ("goals_advanced", "Objectifs avancés"),
+    ("family", "Gestion familiale"),
 ]
-CORE = [c for c, _ in FEATURES if c not in ("mobile_money", "export", "support_priority")]
+# Formules adaptées au Bénin (décembre 2026) : Free, Essentiel, Pro, Famille.
+FREE = ["dashboard", "transactions", "budgets", "savings", "projects", "analyses", "documents", "assistant", "voice", "sync", "cotisations"]
+ESSENTIEL = FREE + ["debts", "simulations", "history_full", "sharing", "reminders", "mobile_money"]
+PRO = ESSENTIEL + ["budget_advanced", "stats_advanced", "goals_advanced", "export", "support_priority"]
+FAMILLE = PRO + ["family"]
+CORE = FREE
+PLANS = [
+    # code, nom, description, essai, grâce, ordre, fonctions, limites, (mois, an) en FCFA, (mois, an) en centimes d'euro
+    ("decouverte", "Free", "Revenus, dépenses, budget et épargne de base. Historique des 3 derniers mois.", 0, 3, 0, FREE, {"cotisations": 1, "history_months": 3}, (0, 0), (0, 0)),
+    ("essentiel", "Essentiel", "Historique complet, dettes, simulations, 5 tontines et Mobile Money.", 7, 5, 1, ESSENTIEL, {"cotisations": 5}, (500, 5000), (100, 1000)),
+    ("pro", "Pro", "Pour commerçants et tontiniers : tontines sans limite, exports, outils avancés.", 0, 7, 2, PRO, {}, (800, 8000), (150, 1500)),
+    ("famille", "Famille", "Tout Pro pour 5 personnes, avec un budget commun.", 0, 7, 3, FAMILLE, {"members": 5}, (1200, 12000), (200, 2000)),
+]
+CATALOG_VERSION = "2026-12-benin"
 PERMS = [
     "dashboard.view", "users.view", "users.suspend", "users.block", "users.delete", "users.note",
     "subscriptions.view", "subscriptions.manage", "subscriptions.grant",
@@ -147,6 +166,7 @@ def _seed():
         ("moov", "Moov Money", False, "1.50", 0),
         ("airtel", "Airtel Money", False, "1.50", 0),
         ("mpesa", "M-Pesa", False, "1.00", 0),
+        ("celtiis", "Celtiis Cash", False, "1.50", 0),
     ]
     for code, name, active, pct, fixed in providers:
         PaymentProvider.objects.update_or_create(code=code, defaults={
@@ -155,7 +175,7 @@ def _seed():
     methods = {
         "CI": [("mtn", "MTN MoMo", "mtn"), ("orange", "Orange Money", "orange"), ("wave", "Wave", "wave"), ("moov", "Moov Money", "moov")],
         "SN": [("orange", "Orange Money", "orange"), ("wave", "Wave", "wave")],
-        "BJ": [("mtn", "MTN MoMo", "mtn"), ("moov", "Moov Money", "moov")],
+        "BJ": [("mtn", "MTN MoMo", "mtn"), ("moov", "Moov Money", "moov"), ("celtiis", "Celtiis Cash", "celtiis")],
         "TG": [("moov", "Moov Money", "moov")],
         "ML": [("orange", "Orange Money", "orange"), ("moov", "Moov Money", "moov")],
         "BF": [("orange", "Orange Money", "orange"), ("moov", "Moov Money", "moov")],
@@ -171,25 +191,7 @@ def _seed():
         c = Country.objects.get(pk=country)
         for code, label, provider in rows:
             PayMethod.objects.update_or_create(country=c, code=code, defaults={"label": label, "provider": PaymentProvider.objects.get(code=provider), "active": True})
-    plans = [
-        ("decouverte", "Découverte", "Pilotage déjà inclus, sans encaissement Mobile Money.", 0, 3, 0, CORE, {"cotisations": 2}),
-        ("essentiel", "Essentiel", "Mobile Money pour les cotisations, formule mensuelle ou annuelle.", 7, 5, 1, CORE + ["mobile_money", "sharing"], {"cotisations": 10}),
-        ("famille", "Famille", "Plus de tontines, reçus et rappels.", 0, 7, 2, CORE + ["mobile_money", "sharing", "export", "reminders"], {"cotisations": 100}),
-        ("pro", "Pro", "Limites hautes, exports et assistance prioritaire.", 0, 10, 3, [c for c, _ in FEATURES], {"cotisations": 1000}),
-    ]
-    for code, name, desc, trial, grace, sort, feats, limits in plans:
-        plan, _ = Plan.objects.update_or_create(code=code, defaults={
-            "name": name, "description": desc, "trial_days": trial, "grace_days": grace, "sort": sort,
-            "features": feats, "limits": limits, "active": True,
-        })
-        amounts = {"decouverte": (0, 0), "essentiel": (2000, 20000), "famille": (4000, 40000), "pro": (8000, 80000)}
-        month, year = amounts[code]
-        for cycle, amount in (("monthly", month), ("yearly", year)):
-            for cur in ("XOF", "XAF"):
-                PlanPrice.objects.update_or_create(plan=plan, country="", cycle=cycle, currency=cur, defaults={"amount": amount, "active": True})
-        eur = {"decouverte": (0, 0), "essentiel": (300, 3000), "famille": (600, 6000), "pro": (1200, 12000)}[code]
-        for cycle, amount in (("monthly", eur[0]), ("yearly", eur[1])):
-            PlanPrice.objects.update_or_create(plan=plan, country="FR", cycle=cycle, currency="EUR", defaults={"amount": amount, "active": True})
+    seed_plans()
     for code, name in FEATURES:
         FeatureFlag.objects.update_or_create(code=code, defaults={"name": name, "enabled": True, "rollout": "on"})
     for code, (name, perms) in ROLES.items():
@@ -205,6 +207,20 @@ def _seed():
         LegalDoc.objects.create(kind="terms", version="1.0", body="L'usage de FINPILOT est personnel. Les fonds de tontine ne sont pas des revenus de la plateforme.", active=True)
     if not LegalDoc.objects.filter(kind="privacy", active=True).exists():
         LegalDoc.objects.create(kind="privacy", version="1.0", body="Les données financières du coffre restent chiffrées sur les appareils. L'administration ne les consulte pas.", active=True)
+
+
+def seed_plans():
+    """Écrit les formules, leurs prix et leurs limites. Rejouable : met à jour l'existant."""
+    for code, name, desc, trial, grace, sort, feats, limits, xof, eur in PLANS:
+        plan, _ = Plan.objects.update_or_create(code=code, defaults={
+            "name": name, "description": desc, "trial_days": trial, "grace_days": grace, "sort": sort,
+            "features": feats, "limits": limits, "active": True,
+        })
+        for cycle, amount in (("monthly", xof[0]), ("yearly", xof[1])):
+            for cur in ("XOF", "XAF"):
+                PlanPrice.objects.update_or_create(plan=plan, country="", cycle=cycle, currency=cur, defaults={"amount": amount, "active": True})
+        for cycle, amount in (("monthly", eur[0]), ("yearly", eur[1])):
+            PlanPrice.objects.update_or_create(plan=plan, country="FR", cycle=cycle, currency="EUR", defaults={"amount": amount, "active": True})
 
 
 def add_cycle(dt, cycle):
@@ -236,7 +252,7 @@ def bootstrap_user(user):
         plan = Plan.objects.filter(code="decouverte").first()
         if plan and not Subscription.objects.filter(user=user).exists():
             Subscription.objects.create(user=user, payer_email=user.email, plan=plan, cycle="monthly", status="active", source="free", price_amount=0, currency="XOF", started_at=timezone.now())
-        _notify(user, "signup", {"email": user.email, "amount": "", "currency": "", "reference": "", "status": "", "plan": "Découverte", "until": "", "label": "", "message": "Compte créé."}, channels=("app", "email"))
+        _notify(user, "signup", {"email": user.email, "amount": "", "currency": "", "reference": "", "status": "", "plan": "Free", "until": "", "label": "", "message": "Compte créé."}, channels=("app", "email"))
     except Exception:
         pass
 
@@ -523,7 +539,7 @@ def access_for(user) -> dict:
         features[code] = ok
     return {
         "plan": plan.code if plan else "decouverte",
-        "plan_name": plan.name if plan else "Découverte",
+        "plan_name": plan.name if plan else "Free",
         "status": sub.status if sub else "active",
         "expires_at": sub.current_period_end if sub else None,
         "grace_until": sub.grace_until if sub else None,
@@ -590,6 +606,11 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
     access = access_for(user)
     if kind != "subscription" and not access["features"].get("mobile_money"):
         return None, "Le paiement Mobile Money n'est pas inclus dans ta formule."
+    cap = (access.get("limits") or {}).get("cotisations")
+    if kind != "subscription" and cap and group_ref:
+        groups = set(MoneyTx.objects.filter(user=user).exclude(kind="subscription").exclude(group_ref="").values_list("group_ref", flat=True))
+        if group_ref not in groups and len(groups) >= cap:
+            return None, f"Ta formule permet {cap} tontine(s) payée(s) par Mobile Money. Passe à la formule supérieure pour en ajouter."
     fund = "platform" if kind == "subscription" else "group"
     tx = MoneyTx.objects.create(
         reference=new_reference(), user=user, payer_email=user.email, kind=kind, fund=fund, status="pending",

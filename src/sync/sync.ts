@@ -14,6 +14,8 @@ export interface SyncConfig extends MetaRow {
   id: 'sync'; server: string; email: string; access?: string; refresh?: string; lastSeq: number; device: string;
   enabled: boolean; lastSyncAt?: string | null; lastError?: string | null; autoMin: number; push?: boolean; detailedReminders?: boolean; tokensEnc?: boolean;
   stats?: { sent: number; received: number; conflicts: number }; isStaff?: boolean;
+  /** Dernière formule connue (copie de /billing/me/ access), pour travailler hors ligne. */
+  plan?: { code: string; name: string; status: string; features: string[]; limits: Record<string, number>; at: string };
 }
 
 /** Adresse de l'API. En production (Firebase) elle est figée à la construction ; en local, c'est l'origine (le proxy Vite relaie /api). */

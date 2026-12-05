@@ -14,6 +14,7 @@ import { parseShareRef } from '../engine/tontineShare';
 import { loadFollows, type Follow } from '../sync/tontine';
 import { DebtSignMount } from './Validation';
 import { exportRows } from '../ui/exporters';
+import { useGuard } from '../ui/PlanGate';
 import type { Debt, Rule } from '../engine/types';
 
 export default function Debts() {
@@ -164,6 +165,7 @@ function PayForm({ d, onClose }: { d: Debt | null; onClose: () => void }) {
 }
 
 function DebtDetail({ d, onClose }: { d: Debt; onClose: () => void }) {
+  const guard = useGuard();
   const { s, L } = useData();
   const o = useOptions();
   const live = s.debts.find((x) => x.id === d.id) ?? d;
@@ -171,7 +173,7 @@ function DebtDetail({ d, onClose }: { d: Debt; onClose: () => void }) {
   const docs = live.docIds?.length ?? 0;
   const rows = () => moves.map((t) => ({ Date: t.date, Opération: t.label, Compte: o.accName(t.accountId), Montant: toMajor(t.amount, L.accCur(t.accountId)), Devise: L.accCur(t.accountId) }));
   return (
-    <Modal open onClose={onClose} wide title={`Relevé : ${live.person}`} footer={<><Button icon={<FileDown size={15} />} onClick={() => download(exportRows([{ Personne: live.person, Objet: live.label ?? '', 'Montant initial': toMajor(live.initialAmount, live.currency), Remboursé: toMajor(L.debtPaid(live), live.currency), Reste: toMajor(L.debtRemaining(live), live.currency), Devise: live.currency }, ...rows().map((r) => ({ Personne: '', Objet: `${r.Date} ${r.Opération}`, 'Montant initial': '', Remboursé: r.Montant, Reste: '', Devise: r.Devise }))], 'csv'), `releve-${live.person}.csv`)}>Exporter le relevé</Button><Button onClick={() => window.print()}>Imprimer</Button></>}>
+    <Modal open onClose={onClose} wide title={`Relevé : ${live.person}`} footer={<><Button icon={<FileDown size={15} />} onClick={() => guard('export', () => download(exportRows([{ Personne: live.person, Objet: live.label ?? '', 'Montant initial': toMajor(live.initialAmount, live.currency), Remboursé: toMajor(L.debtPaid(live), live.currency), Reste: toMajor(L.debtRemaining(live), live.currency), Devise: live.currency }, ...rows().map((r) => ({ Personne: '', Objet: `${r.Date} ${r.Opération}`, 'Montant initial': '', Remboursé: r.Montant, Reste: '', Devise: r.Devise }))], 'csv'), `releve-${live.person}.csv`))}>Exporter le relevé</Button><Button onClick={() => window.print()}>Imprimer</Button></>}>
       <div className="grid grid-cols-3 gap-3 text-sm"><div>Initial<br /><b>{fmt(live.initialAmount, live.currency)}</b></div><div>Remboursé<br /><b>{fmt(L.debtPaid(live), live.currency)}</b></div><div>Reste<br /><b>{fmt(L.debtRemaining(live), live.currency)}</b></div></div>
       {live.notes && <p className="mt-3 text-sm text-slate-500">{live.notes}</p>}
       <Table className="mt-4" head={['Date', 'Opération', 'Compte', 'Montant']}>{moves.map((t) => <tr key={t.id}><td className={td}>{fmtDate(t.date)}</td><td className={td}>{t.label}{t.notes ? <div className="text-xs text-slate-500">{t.notes}</div> : null}</td><td className={td}>{o.accName(t.accountId)}</td><td className={td}><Money v={t.amount} cur={L.accCur(t.accountId)} /></td></tr>)}</Table>

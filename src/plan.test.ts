@@ -15,3 +15,9 @@ describe('formules Bénin', () => {
     expect(planInfo('inconnu').code).toBe('decouverte');
   });
 });
+
+describe('membres par tontine', () => {
+  it('10 en Free, 20 en Essentiel, sans limite ensuite', () => {
+    expect(PLANS.map((p) => p.limits.participants)).toEqual([10, 20, undefined, undefined]);
+  });
+});

@@ -194,6 +194,8 @@ function ExpenseForm({ c, open, onClose }: { c: Cotisation; open: boolean; onClo
 }
 
 function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; onClose: () => void }) {
+  const plan = usePlan();
+  const seats = plan.limit('participants');
   const { main, s } = useData();
   const o = useOptions();
   const ui = useUI();
@@ -212,6 +214,10 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
     if (!c.name || !c.amount) return ui.toast('Nom et montant requis', 'err');
     const old = initial?.participants ?? [];
     const list = names.split('\n').map((n) => n.trim()).filter(Boolean);
+    if (seats && list.length > seats && list.length > old.length) {
+      const next = PLANS.find((p) => !p.limits.participants || p.limits.participants > seats) ?? PLANS[2];
+      return ui.toast(`Ta formule ${plan.name} permet ${seats} membres par tontine. Avec ${next.name}, ${next.limits.participants ? `jusqu'à ${next.limits.participants}` : 'sans limite'}.`, 'err');
+    }
     const participants = list.map((n, i) => ({ id: old.find((p) => p.name === n)?.id ?? uid(), name: n, order: i + 1 }));
     const me = mine ? (participants.find((p) => /^moi$/i.test(p.name)) ?? participants[0]) : undefined;
     const row = { id: uid(), createdAt: nowIso(), ...c, participants, myParticipantId: me?.id ?? null } as Cotisation;
@@ -225,7 +231,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
         <div className="grid grid-cols-2 gap-3"><Field label="Nom"><Input value={c.name ?? ''} onChange={(e) => set({ name: e.target.value })} autoFocus /></Field><Field label="Type"><Select value={c.type} onChange={(e) => set({ type: e.target.value as Cotisation['type'] })} options={TYPES} /></Field></div>
         <div className="grid grid-cols-3 gap-3"><Field label="Montant par participant"><MoneyInput value={c.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={c.currency ?? main} /></Field><Field label="Devise"><Select value={c.currency} onChange={(e) => set({ currency: e.target.value })} options={currencyOptions} /></Field><Field label="Fréquence"><Select value={c.freq} onChange={(e) => set({ freq: e.target.value as Freq })} options={(['once', 'weekly', 'monthly', 'quarterly', 'yearly'] as Freq[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} /></Field></div>
         <div className="grid grid-cols-3 gap-3"><Field label={c.freq === 'once' ? 'Date limite' : 'Premier versement'}><Input type="date" value={c.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value })} /></Field><Field label="Fin"><Input type="date" value={c.endDate ?? ''} onChange={(e) => set({ endDate: e.target.value || null })} /></Field><Field label="Organisateur"><Input value={c.organizer ?? ''} onChange={(e) => set({ organizer: e.target.value })} /></Field></div>
-        <Field label="Participants (un par ligne, dans l'ordre des bénéficiaires)" hint="Écris « Moi » pour ta propre participation."><Textarea rows={5} value={names} onChange={(e) => setNames(e.target.value)} /></Field>
+        <Field label="Participants (un par ligne, dans l'ordre des bénéficiaires)" hint={`Écris « Moi » pour ta propre participation.${seats ? ` ${names.split('\n').filter((n) => n.trim()).length}/${seats} membres avec ta formule ${plan.name}.` : ''}`}><Textarea rows={5} value={names} onChange={(e) => setNames(e.target.value)} /></Field>
         <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
           <Toggle checked={mine} onChange={setMine} label="Je participe : ajouter ma part à mes engagements" />
           {mine && <Field label="Compte débité pour ma part"><Select value={c.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>}

@@ -211,7 +211,7 @@ def test_benin_plans_and_tontine_cap():
     assert [p["code"] for p in cat["plans"]] == ["decouverte", "essentiel", "pro", "famille"]
     assert PayMethod.objects.filter(country_id="BJ", code="celtiis").exists()
     me = user.get("/api/billing/me/").data
-    assert me["access"]["plan_name"] == "Free" and me["access"]["limits"]["history_months"] == 3
+    assert me["access"]["plan_name"] == "Free" and me["access"]["limits"]["history_months"] == 3 and me["access"]["limits"]["participants"] == 10
     assert "debts" not in me["access"]["features"]
 
     sub = user.post("/api/billing/subscribe/", {"plan": "essentiel", "cycle": "monthly", "country": "BJ", "phone": "+22901971234", "method": "sandbox"}, format="json")

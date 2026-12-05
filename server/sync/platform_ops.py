@@ -59,8 +59,8 @@ FAMILLE = PRO + ["family"]
 CORE = FREE
 PLANS = [
     # code, nom, description, essai, grâce, ordre, fonctions, limites, (mois, an) en FCFA, (mois, an) en centimes d'euro
-    ("decouverte", "Free", "Revenus, dépenses, budget et épargne de base. Historique des 3 derniers mois.", 0, 3, 0, FREE, {"cotisations": 1, "history_months": 3}, (0, 0), (0, 0)),
-    ("essentiel", "Essentiel", "Historique complet, dettes, simulations, 5 tontines et Mobile Money.", 7, 5, 1, ESSENTIEL, {"cotisations": 5}, (500, 5000), (100, 1000)),
+    ("decouverte", "Free", "Revenus, dépenses, budget et épargne de base. Historique des 3 derniers mois.", 0, 3, 0, FREE, {"cotisations": 1, "participants": 10, "history_months": 3}, (0, 0), (0, 0)),
+    ("essentiel", "Essentiel", "Historique complet, dettes, simulations, 5 tontines et Mobile Money.", 7, 5, 1, ESSENTIEL, {"cotisations": 5, "participants": 20}, (500, 5000), (100, 1000)),
     ("pro", "Pro", "Pour commerçants et tontiniers : tontines sans limite, exports, outils avancés.", 0, 7, 2, PRO, {}, (800, 8000), (150, 1500)),
     ("famille", "Famille", "Tout Pro pour 5 personnes, avec un budget commun.", 0, 7, 3, FAMILLE, {"members": 5}, (1200, 12000), (200, 2000)),
 ]

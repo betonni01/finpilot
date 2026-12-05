@@ -14,8 +14,32 @@ npm run build:single # version fichier unique dans dist-single/index.html
 
 ## Mettre en ligne
 
-- **Tout-en-un avec synchronisation et notifications** : voir `deploy/DEPLOIEMENT.md` (Docker Compose : Caddy HTTPS + Django + PostgreSQL + envoi des rappels + sauvegarde quotidienne).
-- **Application seule** (sans synchro) : le dossier `dist/` est un site statique (Firebase Hosting avec le `firebase.json` fourni, Netlify, GitHub Pages).
+### Déploiement actuel : Firebase + Render + Neon
+
+| Élément | Hébergement | Configuration |
+|---|---|---|
+| Application (PWA) | Firebase Hosting, cible `app` : https://finpilot-pilotage.web.app | `firebase.json`, dossier `dist/` |
+| Portail d'administration | Firebase Hosting, cible `admin` : https://finpilot-pilotage-admin.web.app | `firebase.json`, dossier `dist-admin/` |
+| API de synchronisation (Django) | Render, service `finpilot-api` (Francfort) | `render.yaml` |
+| Base de données | Neon (PostgreSQL) | variable `DATABASE_URL` sur Render (avec `sslmode=require`) |
+
+Construire puis publier les deux sites :
+
+```bash
+# l'adresse de l'API est figée dans l'application au moment de la construction
+VITE_FINPILOT_API=<adresse de l'API Render> npm run build
+VITE_FINPILOT_API=<adresse de l'API Render> npx vite build --mode admin
+npx firebase deploy --only hosting
+```
+
+L'API se met à jour sur Render à partir de `render.yaml` (migrations lancées au démarrage). Les secrets se saisissent dans le tableau de bord Render, jamais dans le dépôt : `DATABASE_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `RESEND_API_KEY` (ou la clé Resend saisie dans l'écran Administration) et, si besoin, les réglages SMTP `EMAIL_*`.
+
+À noter : `render.yaml` ne déclare que le service web. Les commandes périodiques `send_reminders` (rappels) et `platform_tick` (abonnements) ne tournent pas d'elles-mêmes sur ce déploiement.
+
+### Autres options
+
+- **Serveur unique avec Docker** : voir `deploy/DEPLOIEMENT.md` (Docker Compose : Caddy HTTPS + Django + PostgreSQL + envoi des rappels + sauvegarde quotidienne).
+- **Application seule** (sans synchro) : le dossier `dist/` est un site statique (Firebase Hosting, Netlify, GitHub Pages).
 - **Hors ligne sur un ordinateur** : `npm run build:single` produit un fichier HTML unique à ouvrir dans Chrome ou Edge.
 
 ## Comptes et partage

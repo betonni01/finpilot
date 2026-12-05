@@ -89,7 +89,7 @@ function Logo() {
   return (
     <div className="flex items-center gap-2.5">
       <img src={logoMark} alt="" className="h-9 w-9 rounded-xl shadow-sm" />
-      <div className="leading-tight"><div className="text-[15px] font-extrabold tracking-tight"><span className="text-[#0b2a7a] dark:text-sky-200">Fin</span><span className="text-[#1565e8] dark:text-sky-400">Pilot</span></div><div className="text-[11px] text-slate-500">Ton argent</div></div>
+      <div className="leading-tight"><div className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-800 dark:text-brand-200">Fin</span><span className="text-brand-500 dark:text-brand-400">Pilot</span></div><div className="text-[11px] text-slate-500">Ton argent</div></div>
     </div>
   );
 }
@@ -186,7 +186,7 @@ function Shell() {
             </span>
             {isHome
               ? <span className="min-w-0"><span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(L.ref, 'long')}</span><span className="block truncate text-lg font-bold leading-tight">{new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}{userName ? ` ${userName}` : ''}</span></span>
-              : <span className="flex items-center gap-2"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg shadow-sm" /><span className="text-[15px] font-extrabold tracking-tight"><span className="text-[#0b2a7a] dark:text-sky-200">Fin</span><span className="text-[#1565e8] dark:text-sky-400">Pilot</span></span></span>}
+              : <span className="flex items-center gap-2"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg shadow-sm" /><span className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-800 dark:text-brand-200">Fin</span><span className="text-brand-500 dark:text-brand-400">Pilot</span></span></span>}
           </button>
           <div className="soft flex shrink-0 items-center rounded-full bg-white p-1 text-slate-600 dark:bg-panel dark:text-slate-300">
             <ThemeToggle className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />

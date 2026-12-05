@@ -225,7 +225,7 @@ export default function Abonnement() {
             <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Check size={38} /></span>
             <h3 className="mt-5 text-xl font-extrabold">Bienvenue dans {picked.name} !</h3>
             <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{sub?.expires_at ? `Ta formule est active jusqu'au ${when(sub.expires_at)}.` : 'Ta formule est active.'} Ton reçu est dans l'historique.</p>
-            <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>
+            {picked.code === 'famille' ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Créer ma famille</Button> : <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>}
           </div>
         ) : picked && pending ? (
           <div className="py-4 text-center">

@@ -8,7 +8,8 @@ import { addDays, addMonths, endOfMonth, fmtDate, monthLabel, startOfMonth, week
 import { fmt, sum, toMajor } from '../engine/money';
 import { exportSheets, exportRows } from '../ui/exporters';
 import { KIND_LABEL } from '../ui/forms';
-import { useGuard } from '../ui/PlanGate';
+import { PlanGate, Upsell, useGuard } from '../ui/PlanGate';
+import { usePlan } from '../plan';
 
 export default function Analyses() {
   const [tab, setTab] = useState<'stats' | 'mensuel' | 'annuel' | 'exports'>('stats');
@@ -18,13 +19,14 @@ export default function Analyses() {
       <div className="no-print"><Tabs value={tab} onChange={setTab} items={[{ value: 'stats', label: 'Statistiques' }, { value: 'mensuel', label: 'Rapport mensuel' }, { value: 'annuel', label: 'Rapport annuel' }, { value: 'exports', label: 'Exports' }]} /></div>
       {tab === 'stats' && <Stats />}
       {tab === 'mensuel' && <Monthly />}
-      {tab === 'annuel' && <Yearly />}
+      {tab === 'annuel' && <PlanGate feature="stats_advanced"><Yearly /></PlanGate>}
       {tab === 'exports' && <Exports />}
     </div>
   );
 }
 
 function Stats() {
+  const adv = usePlan().has('stats_advanced');
   const { s, L, main } = useData();
   const o = useOptions();
   const [months, setMonths] = useState('3');
@@ -52,6 +54,16 @@ function Stats() {
         <Stat label="Dépense moyenne par jour" value={fmt(Math.round(sum(exp.map((t) => L.txMain(t))) / 90), main)} hint="90 derniers jours" />
       </div>
       <Card title="Revenus, dépenses et solde mensuel (12 mois)"><BarsChart data={series} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} /></Card>
+      {adv ? <>
+      <Card title="Ce qui change ce mois" subtitle="Par rapport à ce que tu dépenses d'habitude à cette date du mois">
+        {(() => {
+          // On compare à la même date : le 5 du mois, on attend environ 5/30 de la dépense habituelle.
+          const frac = Number(ref.slice(8, 10)) / Number(endOfMonth(ref).slice(8, 10));
+          const moved = rows.map((r) => ({ ...r, b: r.b * frac, d: r.b ? (r.a - r.b * frac) / (r.b * frac) : null })).filter((r) => r.d != null && Math.abs(r.a - r.b) >= 1000 && Math.abs(r.d) >= 0.2).sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b)).slice(0, 4);
+          if (!moved.length) return <p className="text-sm text-slate-500">Rien de marquant : tes dépenses ressemblent aux mois précédents.</p>;
+          return <ul className="space-y-2 text-sm">{moved.map((r) => <li key={r.k} className="flex items-start gap-2"><span className={cx('mt-0.5 shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold', r.a > r.b ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300')}>{r.a > r.b ? '+' : ''}{Math.round((r.d ?? 0) * 100)} %</span><span>{r.icon} <b>{r.name}</b> : {fmt(r.a, main)} depuis le début du mois, pour {fmt(Math.round(r.b), main)} d'habitude à cette date.</span></li>)}</ul>;
+        })()}
+      </Card>
       <Card title="Comparaison avec les mois précédents" action={<Select className="h-8 w-44 text-xs" value={months} onChange={(e) => setMonths(e.target.value)} options={[{ value: '1', label: 'vs mois dernier' }, { value: '3', label: 'vs moyenne 3 mois' }, { value: '6', label: 'vs moyenne 6 mois' }]} />} pad={false}>
         <div className="px-4 pb-3 sm:px-5"><Table head={['Catégorie', 'Ce mois', 'Référence', 'Évolution']}>
           {rows.map((r) => <tr key={r.k}><td className={td}>{r.icon} {r.name}</td><td className={td}><Money v={r.a} cur={main} className="font-medium" /></td><td className={td}><Money v={Math.round(r.b)} cur={main} className="text-slate-500" /></td><td className={td}>{r.d == null ? <Badge>nouveau</Badge> : <Badge tone={r.d > 0.25 ? 'red' : r.d < -0.1 ? 'green' : 'slate'}>{r.d > 0 ? '+' : ''}{Math.round(r.d * 100)} %</Badge>}</td></tr>)}
@@ -63,6 +75,7 @@ function Stats() {
         <Card title="Bénéficiaires principaux (90 jours)"><ul className="space-y-1.5 text-sm">{payees.map(([k, v]) => <li key={k} className="flex justify-between"><span className="truncate">{k}</span><Money v={v} cur={main} /></li>)}</ul></Card>
         <Card title="Dépense moyenne par jour de la semaine"><BarsChart data={wd} cur={main} height={200} bars={[{ key: 'Dépenses', name: 'Moyenne hebdomadaire', color: '#0ea5e9' }]} /></Card>
       </div>
+      </> : <Upsell compact feature="stats_advanced" />}
     </div>
   );
 }

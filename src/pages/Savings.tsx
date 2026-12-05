@@ -10,8 +10,12 @@ import { addDays, addMonths, fmtDate, monthsBetween, today, startOfMonth, monthL
 import { fmt, sum } from '../engine/money';
 import { monthsToGoal, requiredMonthly } from '../engine/debts';
 import type { Goal, Rule } from '../engine/types';
+import { usePlan } from '../plan';
+import { Upsell } from '../ui/PlanGate';
+import { allocateSavings } from '../engine/goalPlan';
 
 export default function Savings() {
+  const adv = usePlan().has('goals_advanced');
   const { s, L, main } = useData();
   const ui = useUI();
   const [form, setForm] = useState<Partial<Goal> | null>(null);
@@ -82,13 +86,13 @@ export default function Savings() {
                 <div className="mt-2"><Progress value={g.target ? saved / g.target : 0} tone="brand" /></div>
                 <div className="mt-2 space-y-0.5 text-xs text-slate-500">
                   <div>Reste {fmt(left, g.currency)}{g.deadline && <> · avant le {fmtDate(g.deadline)}</>}</div>
-                  {planned > 0 ? <div>Versements programmés {fmt(planned, g.currency)}/mois → atteint {eta ? `en ${fmtDate(eta, 'month')}` : '-'} {g.deadline && (onTrack ? <Badge tone="green">dans les temps</Badge> : <Badge tone="red">en retard</Badge>)}</div> : <div>Aucun versement programmé</div>}
-                  {g.deadline && left > 0 && <div>Pour tenir l'échéance : <b>{fmt(need, g.currency)}/mois</b></div>}
+                  {adv && (planned > 0 ? <div>Versements programmés {fmt(planned, g.currency)}/mois → atteint {eta ? `en ${fmtDate(eta, 'month')}` : '-'} {g.deadline && (onTrack ? <Badge tone="green">dans les temps</Badge> : <Badge tone="red">en retard</Badge>)}</div> : <div>Aucun versement programmé</div>)}
+                  {adv && g.deadline && left > 0 && <div>Pour tenir l'échéance : <b>{fmt(need, g.currency)}/mois</b></div>}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1">
                   <Button size="sm" variant="soft" icon={<ArrowDownCircle size={13} />} onClick={() => setMove({ g, dir: 1 })}>Verser</Button>
                   <Button size="sm" variant="ghost" icon={<ArrowUpCircle size={13} />} onClick={() => setMove({ g, dir: -1 })}>Retirer</Button>
-                  <Button size="sm" variant="ghost" icon={<CalendarPlus size={13} />} onClick={() => setRule({ kind: 'saving', goalId: g.id, label: `Épargne : ${g.name}`, amount: L.conv(need || 5000, g.currency, main), freq: 'monthly' })}>Programmer</Button>
+                  {adv && <Button size="sm" variant="ghost" icon={<CalendarPlus size={13} />} onClick={() => setRule({ kind: 'saving', goalId: g.id, label: `Épargne : ${g.name}`, amount: L.conv(need || 5000, g.currency, main), freq: 'monthly' })}>Programmer</Button>}
                   <Button size="sm" variant="ghost" icon={<Pencil size={13} />} onClick={() => setForm(g)} />
                 </div>
               </div>
@@ -96,10 +100,11 @@ export default function Savings() {
           })}
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      {adv ? <SavePlan goals={goals} /> : goals.length > 0 && <Upsell compact feature="goals_advanced" />}
+      {adv && <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Évolution de l'épargne affectée (12 mois)"><LinesChart data={history} cur={main} lines={[{ key: 'Épargne', name: 'Épargne', color: '#10b981' }]} /></Card>
         <Card title="Comparaison des objectifs"><BarsChart data={goals.map((g) => ({ label: g.name.slice(0, 14), Épargné: L.conv(L.goalSaved(g), g.currency), Reste: L.conv(Math.max(0, g.target - L.goalSaved(g)), g.currency) }))} cur={main} stacked bars={[{ key: 'Épargné', name: 'Épargné', color: '#10b981' }, { key: 'Reste', name: 'Reste', color: '#e2e8f0' }]} /></Card>
-      </div>
+      </div>}
       <Card title="Historique des mouvements" pad={false}>
         <div className="px-4 pb-3 sm:px-5">
           <Table head={['Date', 'Objectif', 'Note', 'Montant']}>
@@ -153,5 +158,37 @@ function MoveForm({ m, onClose }: { m: { g: Goal; dir: 1 | -1 } | null; onClose:
         <Field label="Note"><Input value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </div>
     </Modal>
+  );
+}
+
+/** Plan d'épargne : combien mettre sur chaque objectif ce mois-ci. */
+function SavePlan({ goals }: { goals: Goal[] }) {
+  const { L, main } = useData();
+  const ui = useUI();
+  const surplus = Math.max(0, Math.round(L.monthSeries(4).slice(0, 3).reduce((n, m) => n + m.net, 0) / 3 / 500) * 500);
+  const [amount, setAmount] = useState<number | null>(surplus || null);
+  const [busy, setBusy] = useState(false);
+  const needs = goals.map((g) => {
+    const left = L.conv(Math.max(0, g.target - L.goalSaved(g)), g.currency);
+    const need = g.deadline ? requiredMonthly(left, Math.max(1, monthsBetween(L.ref, g.deadline))) : 0;
+    return { id: g.id, left, need, priority: g.priority };
+  });
+  const plan = allocateSavings(amount ?? 0, needs);
+  if (!goals.some((g) => g.target > L.goalSaved(g))) return null;
+  return (
+    <Card title="Plan d'épargne du mois" subtitle="FINPILOT répartit ton épargne : d'abord ce qu'il faut pour tenir tes dates, puis le reste selon la priorité.">
+      <Field label="Ce que tu peux mettre de côté ce mois" hint={surplus ? `En moyenne, il te reste ${fmt(surplus, main)} par mois.` : undefined}><MoneyInput value={amount} onChange={setAmount} currency={main} /></Field>
+      <ul className="mt-3 divide-y divide-slate-100 text-sm dark:divide-white/5">
+        {goals.filter((g) => plan.get(g.id)).map((g) => <li key={g.id} className="flex items-center justify-between gap-2 py-2"><span className="truncate">{g.name}</span><b className="num">{fmt(plan.get(g.id) ?? 0, main)}</b></li>)}
+        {!plan.size && <li className="py-2 text-slate-500">Indique un montant pour voir la répartition.</li>}
+      </ul>
+      {plan.size > 0 && <Button variant="primary" className="mt-3" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try {
+          for (const g of goals) { const v = plan.get(g.id); if (v) await goalMovement(g, L.conv(v, main, g.currency), today(), 'Plan d\'épargne du mois'); }
+          ui.toast('Versements enregistrés sur tes objectifs.');
+        } finally { setBusy(false); }
+      }}>Verser selon ce plan</Button>}
+    </Card>
   );
 }

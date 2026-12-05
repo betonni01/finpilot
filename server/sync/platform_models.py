@@ -356,3 +356,32 @@ class LegalDoc(models.Model):
     body = models.TextField()
     published_at = models.DateTimeField(auto_now_add=True)
     active = models.BooleanField(default=True)
+
+
+class Family(models.Model):
+    """Formule Famille : jusqu'à 5 comptes. Le budget commun est chiffré ; la clé circule dans le lien d'invitation."""
+    id = models.CharField(max_length=64, primary_key=True)
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_owned")
+    name = models.CharField(max_length=80, default="Ma famille")
+    payload = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class FamilyMember(models.Model):
+    family = models.ForeignKey(Family, on_delete=models.CASCADE, related_name="members")
+    email = models.EmailField()
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="family_memberships")
+    status = models.CharField(max_length=12, default="pending")  # pending | active
+    invited_at = models.DateTimeField(auto_now_add=True)
+    joined_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = [("family", "email")]
+
+
+class FamilyEntry(models.Model):
+    """Une ligne du budget commun (dépense ou apport), chiffrée de bout en bout."""
+    family = models.ForeignKey(Family, on_delete=models.CASCADE, related_name="entries")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_entries")
+    payload = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)

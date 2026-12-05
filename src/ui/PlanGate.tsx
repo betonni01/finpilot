@@ -8,6 +8,10 @@ const WHY: Partial<Record<Feature, { title: string; text: string }>> = {
   debts: { title: 'Dettes et créances', text: 'Note ce que tu dois et ce qu\'on te doit, suis les remboursements et reçois un rappel avant chaque échéance.' },
   simulations: { title: 'Simulations', text: 'Crédit, achat en plusieurs fois, grosse dépense : vois l\'effet sur tes mois à venir avant de décider.' },
   export: { title: 'Export Excel et CSV', text: 'Sors tes opérations dans un tableau, pour ton comptable, ta banque ou ta tontine.' },
+  budget_advanced: { title: 'Budget avancé', text: 'Budgets à la semaine ou à l\'année, report du reste, budget par compte ou par projet, et la répartition besoins, envies, épargne.' },
+  stats_advanced: { title: 'Statistiques avancées', text: 'Ce qui change d\'un mois à l\'autre, tes plus grosses dépenses, tes jours qui coûtent cher et le rapport annuel.' },
+  goals_advanced: { title: 'Objectifs avancés', text: 'Date d\'arrivée prévue, montant à mettre chaque mois, versements programmés, et un plan qui répartit ton épargne entre tes objectifs.' },
+  family: { title: 'Gestion familiale', text: 'Jusqu\'à 5 comptes dans la famille, chacun avec toutes les fonctions Pro, et un budget commun de la maison.' },
   history_full: { title: 'Historique complet', text: 'Retrouve toutes tes opérations, même celles d\'il y a plus de 3 mois.' },
 };
 

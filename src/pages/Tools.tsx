@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Scale, ChevronRight, Users, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, MessageCircle, Cloud, History } from 'lucide-react';
+import { Scale, ChevronRight, Users, House, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, MessageCircle, Cloud, History } from 'lucide-react';
 import { cx } from '../ui/ui';
 import { AffordSheet } from '../ui/Afford';
 import { planFor, usePlan, type Feature } from '../plan';
@@ -8,6 +8,7 @@ import { planFor, usePlan, type Feature } from '../plan';
 type Tool = { to: string; icon: ReactNode; title: string; text: string; tone: 'gold' | 'green' | 'grey'; need?: Feature };
 // Chaque outil est présenté par ce qu'il apporte : c'est la vitrine des fonctions de FINPILOT.
 const TOOLS: Tool[] = [
+  { to: '/famille', icon: <House size={20} />, title: 'Famille', text: 'Un budget commun pour la maison, jusqu\'à 5 personnes.', tone: 'gold', need: 'family' },
   { to: '/cotisations', icon: <Users size={20} />, title: 'Tontines et cotisations', text: 'Qui a payé, qui reçoit, et quand c\'est ton tour.', tone: 'gold' },
   { to: '/epargne', icon: <Target size={20} />, title: 'Objectifs d\'épargne', text: 'Moto, rentrée, mariage : mets de côté pas à pas.', tone: 'gold' },
   { to: '/planification', icon: <LineChart size={20} />, title: 'Prévisions', text: 'Ton solde dans 1, 3 ou 6 mois, avant que ça arrive.', tone: 'green' },

@@ -524,6 +524,11 @@ def access_for(user) -> dict:
     ensure_catalog()
     sub = current_subscription(user)
     plan = sub.plan if sub and sub.status in ("active", "trialing", "grace") else Plan.objects.filter(code="decouverte").first()
+    if not plan or "family" not in (plan.features or []):
+        from .family import sponsor_plan
+        lent = sponsor_plan(user)
+        if lent:
+            plan = lent
     prof = profile_of(user)
     flags = {f.code: f for f in FeatureFlag.objects.all()}
     features = {}

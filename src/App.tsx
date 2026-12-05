@@ -47,6 +47,7 @@ const Assistant = lazy(() => import('./pages/Assistant'));
 const Journal = lazy(() => import('./pages/Journal'));
 const Suivi = lazy(() => import('./pages/Suivi'));
 const Abonnement = lazy(() => import('./pages/Abonnement'));
+const Famille = lazy(() => import('./pages/Famille'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
 const NAV: { group: string; items: NavItem[] }[] = [
@@ -221,6 +222,7 @@ function Shell() {
               <Route path="/journal" element={<Journal />} />
               <Route path="/parametres" element={<SettingsPage />} />
               <Route path="/abonnement" element={<Abonnement />} />
+              <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="*" element={<Home />} />
             </Routes>

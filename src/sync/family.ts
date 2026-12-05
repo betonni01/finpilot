@@ -1,0 +1,71 @@
+/** Formule Famille : budget commun chiffré de bout en bout. La clé circule dans le lien d'invitation, jamais vers le serveur. */
+import { db } from '../db/db';
+import { getKey, openText, sealText } from '../db/secure';
+import { newShareSecret, openJson, sealJson } from '../engine/tontineShare';
+import { api } from './sync';
+
+export interface FamilyMember { email: string; status: 'pending' | 'active'; owner: boolean }
+export interface FamilyInfo { id: string; name: string; owner: boolean; owner_email: string; me: string; members: FamilyMember[]; max: number; payload: string; active: boolean }
+export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
+export interface FamilySettings { budget: number; currency: string }
+export interface FamilyLine { kind: 'depense' | 'apport'; label: string; amount: number; currency: string; date: string }
+export interface FamilyEntry extends FamilyLine { id: number; author: string; createdAt: string }
+
+const META = 'family-key';
+
+export async function loadFamilyKey(): Promise<{ id: string; key: string } | null> {
+  const k = getKey();
+  const row = await db.meta.get(META);
+  if (!k || !row?.sealed) return null;
+  try { return JSON.parse(openText(k, String(row.sealed))); } catch { return null; }
+}
+export async function saveFamilyKey(v: { id: string; key: string } | null) {
+  const k = getKey();
+  if (!k) throw new Error('Ouvre d\'abord ton coffre.');
+  if (!v) { await db.meta.delete(META); return; }
+  await db.meta.put({ id: META, sealed: sealText(k, JSON.stringify(v)) });
+}
+
+export function familyLink(id: string, key: string) {
+  const base = `${location.origin}${location.pathname}`.replace(/\/$/, '');
+  return `${base}/#/famille?rejoindre=${id}&cle=${key}`;
+}
+export function parseFamilyLink(text: string): { id: string; key: string } | null {
+  const m = text.match(/rejoindre=([A-Za-z0-9_-]{16,64})&cle=([A-Za-z0-9_-]{40,64})/);
+  return m ? { id: m[1], key: m[2] } : null;
+}
+
+export const getFamily = () => api('/family/') as Promise<FamilyState>;
+
+export async function createFamily(name: string, settings: FamilySettings) {
+  const s = newShareSecret();
+  const r = await api('/family/', { method: 'POST', body: JSON.stringify({ id: s.id, name, payload: sealJson(s.key, settings) }) }) as FamilyInfo;
+  await saveFamilyKey(s);
+  return r;
+}
+export async function saveSettings(key: string, settings: FamilySettings, name?: string) {
+  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, settings), ...(name ? { name } : {}) }) }) as Promise<FamilyInfo>;
+}
+export function readSettings(key: string, payload: string): FamilySettings | null {
+  if (!payload) return null;
+  try { return openJson(key, payload) as FamilySettings; } catch { return null; }
+}
+export const invite = (email: string) => api('/family/members/', { method: 'POST', body: JSON.stringify({ email }) }) as Promise<FamilyInfo>;
+export const uninvite = (email: string) => api('/family/members/', { method: 'DELETE', body: JSON.stringify({ email }) });
+export async function joinFamily(id: string, key: string) {
+  const r = await api('/family/join/', { method: 'POST', body: JSON.stringify({ id }) }) as FamilyInfo;
+  await saveFamilyKey({ id, key });
+  return r;
+}
+export async function leaveFamily() { await api('/family/', { method: 'DELETE', body: '{}' }); await saveFamilyKey(null); }
+
+export async function listEntries(key: string): Promise<FamilyEntry[]> {
+  const r = await api('/family/entries/') as { entries: { id: number; author: string; payload: string; created_at: string }[] };
+  const out: FamilyEntry[] = [];
+  for (const e of r.entries) {
+    try { out.push({ ...(openJson(key, e.payload) as FamilyLine), id: e.id, author: e.author, createdAt: e.created_at }); } catch { /* ligne illisible avec cette clé */ }
+  }
+  return out;
+}
+export const addEntry = (key: string, line: FamilyLine) => api('/family/entries/', { method: 'POST', body: JSON.stringify({ payload: sealJson(key, line) }) });
+export const deleteEntry = (id: number) => api(`/family/entries/${id}/`, { method: 'DELETE' });

@@ -8,8 +8,12 @@ import { nowIso, uid } from '../db/db';
 import { addDays, addMonths, endOfMonth, monthLabel, startOfMonth } from '../engine/date';
 import { fmt, sum } from '../engine/money';
 import type { Budget } from '../engine/types';
+import { usePlan } from '../plan';
+import { Upsell, useGuard } from '../ui/PlanGate';
 
 export default function Budgets() {
+  const adv = usePlan().has('budget_advanced');
+  const guard = useGuard();
   const { s, L, main } = useData();
   const o = useOptions();
   const ui = useUI();
@@ -50,7 +54,7 @@ export default function Budgets() {
   return (
     <div className="space-y-5">
       <PageHeader title="Budgets" subtitle={`Alertes à ${s.settings.budgetAlerts.join(' %, ')} %`}
-        actions={<><Button icon={<Wand2 size={16} />} onClick={suggest}>Suggérer d'après mes dépenses</Button><Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau budget</Button></>} />
+        actions={<><Button icon={<Wand2 size={16} />} onClick={() => guard('budget_advanced', suggest)}>Suggérer d'après mes dépenses</Button><Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau budget</Button></>} />
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" icon={<ChevronLeft size={16} />} onClick={() => setOffset(offset - 1)} />
         <span className="min-w-36 text-center text-sm font-medium capitalize">{monthLabel(ref.slice(0, 7))}</span>
@@ -61,6 +65,7 @@ export default function Budgets() {
         <Stat label="Dépensé" value={fmt(totalSpent, main)} tone={totalSpent > totalBudget ? 'bad' : 'default'} />
         <Stat label="Reste" value={fmt(totalBudget - totalSpent, main)} tone={totalBudget - totalSpent < 0 ? 'bad' : 'good'} />
       </div>
+      {adv ? <Split /> : <Upsell compact feature="budget_advanced" />}
       {!rows.length ? <Card><Empty title="Aucun budget" text="Fixe une enveloppe par catégorie (courses, loisirs…) ou un budget global. FINPILOT t'alerte à chaque palier." action={<Button variant="primary" onClick={() => setForm({})}>Créer un budget</Button>} /></Card> : (
         <Card pad={false}>
           <div className="px-4 pb-3 sm:px-5">
@@ -90,6 +95,7 @@ export default function Budgets() {
 }
 
 function BudgetForm({ initial, onClose }: { initial: Partial<Budget> | null; onClose: () => void }) {
+  const adv = usePlan().has('budget_advanced');
   const { main } = useData();
   const o = useOptions();
   const ui = useUI();
@@ -107,14 +113,52 @@ function BudgetForm({ initial, onClose }: { initial: Partial<Budget> | null; onC
         <Field label="Catégorie"><Select value={b.categoryId ?? ''} onChange={(e) => set({ categoryId: e.target.value || null })} options={[{ value: '', label: 'Budget global (toutes dépenses)' }, ...o.catOpts('expense')]} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Montant"><MoneyInput value={b.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={main} /></Field>
-          <Field label="Période"><Select value={b.period} onChange={(e) => set({ period: e.target.value as Budget['period'] })} options={[{ value: 'weekly', label: 'Hebdomadaire' }, { value: 'monthly', label: 'Mensuel' }, { value: 'yearly', label: 'Annuel' }]} /></Field>
+          <Field label="Période"><Select value={b.period} onChange={(e) => set({ period: e.target.value as Budget['period'] })} options={adv ? [{ value: 'weekly', label: 'Hebdomadaire' }, { value: 'monthly', label: 'Mensuel' }, { value: 'yearly', label: 'Annuel' }] : [{ value: 'monthly', label: 'Mensuel' }]} /></Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        {adv ? <><div className="grid grid-cols-2 gap-3">
           <Field label="Limiter à un compte"><Select value={b.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value || null })} options={[{ value: '', label: 'Tous' }, ...o.accounts]} /></Field>
           <Field label="Budget de projet"><Select value={b.projectId ?? ''} onChange={(e) => set({ projectId: e.target.value || null })} options={[{ value: '', label: 'Non (personnel)' }, ...o.projects]} /></Field>
         </div>
-        <Toggle checked={!!b.rollover} onChange={(v) => set({ rollover: v })} label="Reporter l'excédent du mois précédent" />
+        <Toggle checked={!!b.rollover} onChange={(v) => set({ rollover: v })} label="Reporter l'excédent du mois précédent" /></>
+          : <p className="rounded-xl bg-gold-50 px-3 py-2 text-xs text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">Budget à la semaine ou à l'année, report du reste, budget par compte ou par projet : avec la formule Pro.</p>}
       </div>
     </Modal>
+  );
+}
+
+/** Répartition conseillée 50/30/20 : besoins (dépenses essentielles), envies (le reste), épargne (ce qui reste du revenu). */
+function Split() {
+  const { s, L, main } = useData();
+  const from = startOfMonth(addMonths(startOfMonth(L.ref), -3)), to = addDays(startOfMonth(L.ref), -1);
+  const income = sum(L.monthSeries(4).slice(0, 3).map((m) => m.income)) / 3;
+  const exp = s.txs.filter((t) => t.date >= from && t.date <= to && L.classify(t) === 'depense');
+  const needs = sum(exp.filter((t) => t.priority === 'essentielle').map((t) => L.txMain(t))) / 3;
+  const wants = sum(exp.filter((t) => t.priority !== 'essentielle').map((t) => L.txMain(t))) / 3;
+  const saved = Math.max(0, income - needs - wants);
+  if (!income) return null;
+  const parts = [
+    { k: 'Besoins', v: needs, goal: 0.5, text: 'Loyer, nourriture, transport, santé, école', tone: 'bg-brand-500' },
+    { k: 'Envies', v: wants, goal: 0.3, text: 'Sorties, habits, téléphone, cadeaux', tone: 'bg-gold-400' },
+    { k: 'Épargne', v: saved, goal: 0.2, text: 'Ce qui reste et que tu mets de côté', tone: 'bg-sky-500' },
+  ];
+  return (
+    <Card title="Répartition de ton revenu" subtitle={`Moyenne des 3 derniers mois : ${fmt(Math.round(income), main)} par mois. Repère conseillé : 50 % besoins, 30 % envies, 20 % épargne.`}>
+      <div className="flex h-3 overflow-hidden rounded-full bg-slate-100 dark:bg-white/5">{parts.map((p) => <div key={p.k} className={p.tone} style={{ width: `${Math.min(100, (p.v / income) * 100)}%` }} />)}</div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {parts.map((p) => {
+          const pct = p.v / income;
+          const ok = p.k === 'Épargne' ? pct >= p.goal : pct <= p.goal + 0.05;
+          return (
+            <div key={p.k} className="rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
+              <div className="flex items-center gap-2 text-sm font-bold"><span className={'h-2.5 w-2.5 rounded-full ' + p.tone} />{p.k}</div>
+              <div className="num mt-1 text-xl font-extrabold">{Math.round(pct * 100)} %<span className="ml-1 text-xs font-semibold text-slate-400">conseillé {Math.round(p.goal * 100)} %</span></div>
+              <div className="text-xs text-slate-500 dark:text-slate-400">{fmt(Math.round(p.v), main)} par mois · {p.text}</div>
+              <div className={'mt-1 text-xs font-semibold ' + (ok ? 'text-brand-700 dark:text-brand-300' : 'text-amber-600')}>{ok ? 'Bien' : p.k === 'Épargne' ? `Vise ${fmt(Math.round(income * p.goal), main)} par mois` : `À réduire de ${fmt(Math.round(p.v - income * p.goal), main)} par mois`}</div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Pour que le calcul soit juste, marque tes dépenses comme « essentielle » quand c'est un besoin.</p>
+    </Card>
   );
 }

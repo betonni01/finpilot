@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { useData } from './state';
 import { cx } from './ui/ui';
+import { ThemeToggle } from './ui/ThemeToggle';
 import { TxForm } from './ui/forms';
 import type { Tx } from './engine/types';
 import { LockGate, useLock } from './security/Lock';
@@ -123,7 +124,8 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
         </div>
       ))}
       <div className="mt-auto space-y-1"><NoticeBell up /><SyncBadge /></div>
-      <button onClick={lock} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"><Lock size={18} />Verrouiller</button>
+      <ThemeToggle label size={18} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-500 hover:bg-white/70 dark:hover:bg-white/5" />
+      <button onClick={lock} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-500 hover:bg-white/70 dark:hover:bg-white/5"><Lock size={18} />Verrouiller</button>
     </nav>
   );
 }
@@ -175,7 +177,7 @@ function Shell() {
         <header className="no-print sticky top-0 z-30 flex items-center justify-between bg-canvas/85 px-4 py-2.5 backdrop-blur-xl lg:hidden dark:bg-night/85">
           <button onClick={() => setMenu(true)} className="rounded-full p-2 hover:bg-white dark:hover:bg-white/5" aria-label="Menu, toutes les rubriques"><Menu size={22} /></button>
           <Logo />
-          <div className="flex items-center gap-1"><NoticeBell /><MicButton className="rounded-lg p-1.5" size={22} /><button onClick={() => nav('/assistant')} className="rounded-lg p-1.5" aria-label="Assistant"><MessageCircle /></button></div>
+          <div className="flex items-center gap-0.5"><ThemeToggle className="rounded-full p-2 hover:bg-white dark:hover:bg-white/5" size={21} /><NoticeBell /><MicButton className="rounded-lg p-1.5" size={22} /><button onClick={() => nav('/assistant')} className="rounded-lg p-1.5" aria-label="Assistant"><MessageCircle /></button></div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-32 pt-3 sm:px-6 lg:pb-10 lg:pt-8">
           <ExpiryBanner />

@@ -5,6 +5,7 @@ import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Secre
 import { changeMainCurrency, exportBackup, hashPin, readBackup, remove, restoreBackup, save, updateSettings, wipeAll } from '../db/repo';
 import { nowIso, uid } from '../db/db';
 import { loadDemo } from '../db/demo';
+import { ThemeChoice } from '../ui/ThemeToggle';
 import { fmtDate } from '../engine/date';
 import { CURRENCIES, fmt } from '../engine/money';
 import type { Category } from '../engine/types';
@@ -49,7 +50,7 @@ function General() {
         <div className="space-y-3">
           <Field label="Prénom"><Input defaultValue={st.userName ?? ''} onBlur={(e) => updateSettings({ userName: e.target.value })} /></Field>
           <Field label="Devise principale" hint="Les taux sont recalculés automatiquement. Le taux de la nouvelle devise doit exister."><Select value={main} onChange={async (e) => { try { await changeMainCurrency(e.target.value); ui.toast('Devise principale modifiée'); } catch (err) { ui.toast((err as Error).message, 'err'); } }} options={currencyOptions} /></Field>
-          <Field label="Thème"><Select value={st.theme} onChange={(e) => updateSettings({ theme: e.target.value as 'light' })} options={[{ value: 'system', label: 'Selon le système' }, { value: 'light', label: 'Clair' }, { value: 'dark', label: 'Sombre' }]} /></Field>
+          <div><span className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">Apparence</span><ThemeChoice /></div>
           <Field label="Langue et format"><Select value="fr" onChange={() => {}} options={[{ value: 'fr', label: 'Français · JJ/MM/AAAA · 1 234,56' }]} /></Field>
         </div>
       </Card>

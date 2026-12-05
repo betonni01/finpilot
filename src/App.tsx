@@ -149,7 +149,10 @@ function Shell() {
   const [add, setAdd] = useState(false);
   const [addInit, setAddInit] = useState<Partial<Tx> | undefined>();
   const loc = useLocation();
-  const nav = useNavigate();
+  const { s: data, L } = useData();
+  const profile = activeProfile();
+  const userName = data.settings.userName || profile.name;
+  const isHome = loc.pathname === '/';
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => { refreshMe().catch(() => {}); }, []);
   useEffect(() => {
@@ -174,10 +177,21 @@ function Shell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between bg-canvas/85 px-4 py-2.5 backdrop-blur-xl lg:hidden dark:bg-night/85">
-          <button onClick={() => setMenu(true)} className="rounded-full p-2 hover:bg-white dark:hover:bg-white/5" aria-label="Menu, toutes les rubriques"><Menu size={22} /></button>
-          <Logo />
-          <div className="flex items-center gap-0.5"><ThemeToggle className="rounded-full p-2 hover:bg-white dark:hover:bg-white/5" size={21} /><NoticeBell /><MicButton className="rounded-lg p-1.5" size={22} /><button onClick={() => nav('/assistant')} className="rounded-lg p-1.5" aria-label="Assistant"><MessageCircle /></button></div>
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-canvas/85 px-4 pb-2 pt-3 backdrop-blur-xl lg:hidden dark:bg-night/85">
+          <button onClick={() => setMenu(true)} className="flex min-w-0 items-center gap-3 text-left" aria-label="Ouvrir le menu">
+            <span className="relative shrink-0">
+              <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: profile.color }}>{userName.trim()[0]?.toUpperCase() ?? '?'}</span>
+              <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-slate-700 shadow ring-2 ring-canvas dark:bg-slate-800 dark:text-slate-200 dark:ring-night"><Menu size={12} strokeWidth={2.5} /></span>
+            </span>
+            {isHome
+              ? <span className="min-w-0"><span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(L.ref, 'long')}</span><span className="block truncate text-lg font-bold leading-tight">{new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}{userName ? ` ${userName}` : ''}</span></span>
+              : <span className="text-[15px] font-extrabold tracking-wide">FINPILOT</span>}
+          </button>
+          <div className="soft flex shrink-0 items-center rounded-full bg-white p-1 text-slate-600 dark:bg-panel dark:text-slate-300">
+            <ThemeToggle className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />
+            <MicButton className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />
+            <NoticeBell />
+          </div>
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-32 pt-3 sm:px-6 lg:pb-10 lg:pt-8">
           <ExpiryBanner />

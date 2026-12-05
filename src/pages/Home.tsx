@@ -39,15 +39,15 @@ export default function Home() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      <div className="flex items-center justify-between">
+      <div className="hidden items-center justify-between lg:flex">
         <div className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: activeProfile().color }}>{name.trim()[0]?.toUpperCase() ?? '?'}</span>
           <div><div className="text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(ref, 'long')}</div><div className="text-lg font-bold">{hello}{name ? ` ${name}` : ''}</div></div>
         </div>
-        <Link to="/calendrier" className="soft relative hidden h-11 w-11 items-center justify-center rounded-full bg-white text-slate-600 sm:flex dark:bg-panel dark:text-slate-300" aria-label="Échéances"><Bell size={19} /></Link>
+        <Link to="/calendrier" className="soft relative flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-600 dark:bg-panel dark:text-slate-300" aria-label="Échéances"><Bell size={19} /></Link>
       </div>
 
-      <div className="mt-4 grid gap-8 lg:mt-8 lg:grid-cols-[1.15fr_1fr] lg:gap-10">
+      <div className="grid gap-8 lg:mt-8 lg:grid-cols-[1.15fr_1fr] lg:gap-10">
         <div>
           <section className="glow -mx-2 rounded-[2rem] px-2 pb-2 pt-7 text-center lg:pt-10">
             <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">Tu peux dépenser</div>

@@ -29,7 +29,7 @@ export default function MyMoney() {
           <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Patrimoine net : <b className="num text-slate-800 dark:text-slate-100">{fmt(L.netWorth(), main)}</b></p>
         </div>
       </div>
-      <div className="sticky top-[60px] z-20 -mx-4 bg-canvas/85 px-4 pb-3 pt-1 backdrop-blur-xl lg:top-0 dark:bg-night/85">
+      <div className="sticky top-[64px] z-20 -mx-4 bg-canvas/85 px-4 pb-3 pt-1 backdrop-blur-xl lg:top-0 dark:bg-night/85">
         <div className="grid max-w-xl grid-cols-4 gap-1 rounded-2xl bg-slate-200/60 p-1 dark:bg-white/5" role="tablist">
           {SEGS.map((x) => (
             <button key={x.k} role="tab" aria-selected={seg.k === x.k} onClick={() => setQ({ v: x.k }, { replace: true })}

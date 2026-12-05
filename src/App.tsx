@@ -7,6 +7,7 @@ import {
 import { useData } from './state';
 import { cx } from './ui/ui';
 import { ThemeToggle } from './ui/ThemeToggle';
+import logoMark from './assets/logo-mark.webp';
 import { TxForm } from './ui/forms';
 import type { Tx } from './engine/types';
 import { LockGate, useLock } from './security/Lock';
@@ -87,8 +88,8 @@ const NAV: { group: string; items: NavItem[] }[] = [
 function Logo() {
   return (
     <div className="flex items-center gap-2.5">
-      <svg viewBox="0 0 512 512" className="h-8 w-8"><rect width="512" height="512" rx="112" fill="#0f172a" /><path d="M96 368 L208 256 L272 312 L416 160" fill="none" stroke="#34d399" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><circle cx="416" cy="160" r="28" fill="#34d399" /></svg>
-      <div className="leading-tight"><div className="text-sm font-extrabold tracking-wide">FINPILOT</div><div className="text-[11px] text-slate-500">Ton argent</div></div>
+      <img src={logoMark} alt="" className="h-9 w-9 rounded-xl shadow-sm" />
+      <div className="leading-tight"><div className="text-[15px] font-extrabold tracking-tight"><span className="text-[#0b2a7a] dark:text-sky-200">Fin</span><span className="text-[#1565e8] dark:text-sky-400">Pilot</span></div><div className="text-[11px] text-slate-500">Ton argent</div></div>
     </div>
   );
 }
@@ -185,7 +186,7 @@ function Shell() {
             </span>
             {isHome
               ? <span className="min-w-0"><span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(L.ref, 'long')}</span><span className="block truncate text-lg font-bold leading-tight">{new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}{userName ? ` ${userName}` : ''}</span></span>
-              : <span className="text-[15px] font-extrabold tracking-wide">FINPILOT</span>}
+              : <span className="flex items-center gap-2"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg shadow-sm" /><span className="text-[15px] font-extrabold tracking-tight"><span className="text-[#0b2a7a] dark:text-sky-200">Fin</span><span className="text-[#1565e8] dark:text-sky-400">Pilot</span></span></span>}
           </button>
           <div className="soft flex shrink-0 items-center rounded-full bg-white p-1 text-slate-600 dark:bg-panel dark:text-slate-300">
             <ThemeToggle className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />

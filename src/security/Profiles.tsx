@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Plus, Trash2, UserRound, ChevronRight } from 'lucide-react';
+import logoMark from '../assets/logo-mark.webp';
 import { activeProfile, createProfile, deleteProfile, listProfiles, markChosen, needsPicker, switchTo, type Profile } from '../db/profiles';
 
 /** Choix du profil avant d'ouvrir la moindre donnée. */
@@ -24,7 +25,7 @@ function Picker({ onContinue }: { onContinue: () => void }) {
     <div className="flex min-h-full flex-col items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center">
-          <svg viewBox="0 0 512 512" className="mx-auto h-12 w-12"><rect width="512" height="512" rx="112" fill="#0f172a" /><path d="M96 368 L208 256 L272 312 L416 160" fill="none" stroke="#34d399" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><circle cx="416" cy="160" r="28" fill="#34d399" /></svg>
+          <img src={logoMark} alt="FinPilot" className="mx-auto h-14 w-14 rounded-2xl shadow-sm" />
           <h1 className="mt-3 text-xl font-semibold">Qui utilise FINPILOT ?</h1>
           <p className="mt-1 text-sm text-slate-500">Chaque profil a ses propres données, son code PIN et son compte. Les autres profils n'y ont pas accès.</p>
         </div>

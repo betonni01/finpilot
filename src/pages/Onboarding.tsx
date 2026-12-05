@@ -9,6 +9,7 @@ import { addMonths, startOfMonth, today } from '../engine/date';
 import type { AccountType } from '../engine/types';
 import { ConnectForm } from './SyncSettings';
 import { Cloud, UserPlus, LogIn, HardDrive, ChevronRight } from 'lucide-react';
+import logoFull from '../assets/logo-full.webp';
 import { activeProfile, updateProfile } from '../db/profiles';
 
 interface AccDraft { name: string; type: AccountType; currency: string; balance: number | null }
@@ -59,8 +60,8 @@ export default function Onboarding() {
   return (
     <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-4 py-10">
       <div className="mb-8 text-center">
-        <svg viewBox="0 0 512 512" className="mx-auto h-14 w-14"><rect width="512" height="512" rx="112" fill="#0f172a" /><path d="M96 368 L208 256 L272 312 L416 160" fill="none" stroke="#34d399" strokeWidth="40" strokeLinecap="round" strokeLinejoin="round" /><circle cx="416" cy="160" r="28" fill="#34d399" /></svg>
-        <h1 className="mt-4 text-2xl font-semibold tracking-tight">FINPILOT</h1>
+        <img src={logoFull} alt="FinPilot" className="mx-auto h-28 w-auto dark:rounded-3xl dark:bg-white dark:px-5 dark:py-3" />
+        <h1 className="sr-only">FinPilot</h1>
         <p className="mt-1 text-sm text-slate-500">Suis ton argent, tes tontines et tes objectifs. Tes données restent sur cet appareil.</p>
       </div>
       {step === -1 && (

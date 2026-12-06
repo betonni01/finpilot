@@ -132,3 +132,16 @@ def test_daily_limit_enforced_by_server():
     assert owner.post("/api/family/entries/", line("depense", 900000), format="json").status_code == 201
     got = kid.get("/api/family/entries/").data
     assert got["spent_today"] == 10000 and got["entries"][0]["kind"] == "depense"
+
+
+@pytest.mark.django_db
+def test_famille_not_replaced_by_smaller_plan():
+    reg("admin@x.fr")
+    owner = reg("maman@x.fr")
+    subscribe_famille(owner)
+    for code in ("pro", "essentiel"):
+        r = owner.post("/api/billing/subscribe/", {"plan": code, "cycle": "monthly", "country": "BJ", "phone": "+22901971234", "method": "sandbox"}, format="json")
+        assert r.status_code == 409, r.data
+        assert "Famille" in str(r.data)
+    assert owner.get("/api/billing/me/").data["access"]["plan"] == "famille"
+    assert owner.post("/api/billing/subscribe/", {"plan": "famille", "cycle": "yearly", "country": "BJ", "phone": "+22901971234", "method": "sandbox"}, format="json").status_code == 201

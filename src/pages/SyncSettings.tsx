@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Link } from 'react-router-dom';
-import { planFor, usePlan } from '../plan';
+import { upgradeFor, usePlan } from '../plan';
 import { Cloud, CloudOff, RefreshCw, LogOut, Bell, BellOff, KeyRound, ShieldCheck, Lock, LockKeyhole, Smartphone, Trash2 } from 'lucide-react';
 import { db } from '../db/db';
 import { Badge, Button, Card, Field, Input, SecretInput, Tabs, cx, useUI } from '../ui/ui';
@@ -225,10 +225,10 @@ function PushCard({ c }: { c: SyncConfig }) {
             : <Button variant="primary" icon={<Bell size={15} />} disabled={busy || !pushSupported()} onClick={async () => { setBusy(true); try { await enablePush(); ui.toast('Notifications activées'); } catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); } }}>Activer sur cet appareil</Button>}
           {c.push && plan.has('reminders') && <Button variant="ghost" onClick={() => scheduleReminders().then((ok) => ui.toast(ok ? 'Rappels reprogrammés' : 'Les rappels sont inclus à partir d\'Essentiel.', ok ? 'ok' : 'info')).catch((e) => ui.toast(e.message, 'err'))}>Reprogrammer</Button>}
         </div>
-        {!plan.has('reminders') && (
+        {!plan.has('reminders') && upgradeFor('reminders', plan.code) && (
           <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-500/10 dark:text-brand-300">
             Les rappels avant chaque échéance sont inclus à partir d'Essentiel. Les nouvelles de tes tontines et de tes dettes arrivent quand même.{' '}
-            <Link className="font-semibold underline" to={`/abonnement?formule=${planFor('reminders').code}`}>Voir l'offre</Link>
+            <Link className="font-semibold underline" to={`/abonnement?formule=${upgradeFor('reminders', plan.code)?.code}`}>Voir l'offre</Link>
           </p>
         )}
       </div>

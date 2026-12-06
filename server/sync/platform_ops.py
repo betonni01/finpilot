@@ -779,10 +779,23 @@ def quote_subscription(user, plan_code, cycle, country, promo_code):
     return plan, row, (amount, promo), ""
 
 
+def held_plan(user):
+    """La formule ouverte en ce moment : la sienne, sinon celle que prête la famille."""
+    sub = current_subscription(user)
+    if sub and sub.status in ("active", "trialing", "grace") and sub.plan.code != "decouverte":
+        return sub.plan
+    from .family import sponsor_plan
+    return sponsor_plan(user)
+
+
 def begin_subscription(user, plan_code, cycle, country, promo_code, phone, method, trial=False):
     plan, row, quoted, err = quote_subscription(user, plan_code, cycle, country, promo_code)
     if err:
         return None, err
+    # Les formules s'emboîtent : on ne remplace pas une formule par une formule plus petite qu'elle contient déjà.
+    held = held_plan(user)
+    if held and held.sort > plan.sort:
+        return None, f"Ta formule {held.name} comprend déjà tout {plan.name}."
     amount, promo = quoted
     prof = profile_of(user)
     if not prof.country_id:

@@ -3,7 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { Scale, ChevronRight, Users, House, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, MessageCircle, Cloud, History } from 'lucide-react';
 import { cx } from '../ui/ui';
 import { AffordSheet } from '../ui/Afford';
-import { planFor, usePlan, type Feature } from '../plan';
+import { upgradeFor, usePlan, type Feature } from '../plan';
 
 type Tool = { to: string; icon: ReactNode; title: string; text: string; tone: 'gold' | 'green' | 'grey'; need?: Feature };
 // Chaque outil est présenté par ce qu'il apporte : c'est la vitrine des fonctions de FINPILOT.
@@ -45,7 +45,7 @@ export default function Tools() {
       <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
         {TOOLS.map((t) => (
           <Link key={t.title} to={t.to} className="soft relative rounded-3xl bg-white p-4 transition active:scale-[.98] dark:bg-panel">
-            {t.need && !plan.has(t.need) && <span className="absolute right-3 top-3 rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-bold text-gold-700 dark:bg-gold-400/15 dark:text-gold-300">{planFor(t.need).name}</span>}
+            {t.need && !plan.has(t.need) && upgradeFor(t.need, plan.code) && <span className="absolute right-3 top-3 rounded-full bg-gold-100 px-2 py-0.5 text-[11px] font-bold text-gold-700 dark:bg-gold-400/15 dark:text-gold-300">{upgradeFor(t.need, plan.code)?.name}</span>}
             <span className={cx('flex h-11 w-11 items-center justify-center rounded-2xl', TONE[t.tone])}>{t.icon}</span>
             <span className="mt-3 block text-[15px] font-bold leading-snug">{t.title}</span>
             <span className="mt-1 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">{t.text}</span>

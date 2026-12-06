@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLANS, planFor, planInfo } from './plan';
+import { PLANS, planFor, planInfo, upgradeFor } from './plan';
 
 describe('formules Bénin', () => {
   it('prix en FCFA', () => {
@@ -19,5 +19,17 @@ describe('formules Bénin', () => {
 describe('membres par tontine', () => {
   it('3 en Free, 20 en Essentiel, sans limite ensuite', () => {
     expect(PLANS.map((p) => p.limits.participants)).toEqual([3, 20, undefined, undefined]);
+  });
+});
+
+describe('hiérarchie des formules', () => {
+  it('Famille contient tout Pro : on ne lui propose jamais Pro ni Essentiel', () => {
+    for (const f of ['debts', 'export', 'budget_advanced', 'stats_advanced', 'goals_advanced', 'reminders'] as const) expect(upgradeFor(f, 'famille')).toBeNull();
+    expect(upgradeFor('debts', 'pro')).toBeNull();
+  });
+  it('on propose seulement une formule au-dessus', () => {
+    expect(upgradeFor('export', 'decouverte')?.code).toBe('pro');
+    expect(upgradeFor('export', 'essentiel')?.code).toBe('pro');
+    expect(upgradeFor('family', 'pro')?.code).toBe('famille');
   });
 });

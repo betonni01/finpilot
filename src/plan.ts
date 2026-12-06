@@ -34,6 +34,13 @@ export function historyFloor(p: { has: (f: Feature) => boolean; limit: (k: strin
 export const planInfo = (code: string) => PLANS.find((p) => p.code === code) ?? PLANS[0];
 /** Première formule qui ouvre cette fonction. */
 export const planFor = (f: Feature) => PLANS.find((p) => p.features.includes(f)) ?? PLANS[1];
+/** Rang de la formule : Free < Essentiel < Pro < Famille. Chacune contient toute la précédente. */
+export const planRank = (code: string) => Math.max(0, PLANS.findIndex((p) => p.code === code));
+/** Formule à proposer pour une fonction, ou null si la formule actuelle la contient déjà (jamais une formule plus petite). */
+export function upgradeFor(f: Feature, current: string) {
+  const need = planFor(f);
+  return planRank(need.code) > planRank(current) ? need : null;
+}
 
 type Known = NonNullable<SyncConfig['plan']>;
 const FREE: Known = { code: 'decouverte', name: 'Free', status: 'active', features: [], limits: PLANS[0].limits, at: '' };

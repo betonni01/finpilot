@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, ChevronRight, CreditCard, Lock, Phone, Sparkles, Star } from 'lucide-react';
-import { PLANS, planInfo, refreshPlan, usePlan } from '../plan';
+import { PLANS, planInfo, planRank, refreshPlan, usePlan } from '../plan';
 import { getConfig } from '../sync/sync';
 import { Button, Field, Input, Modal, PageHeader, Select, cx, useUI } from '../ui/ui';
 import { fmt } from '../engine/money';
@@ -153,7 +153,7 @@ export default function Abonnement() {
   useEffect(() => {
     if (!wantedPlan || online === null || done) return;
     const next = new URLSearchParams(params); next.delete('formule'); setParams(next, { replace: true });
-    if (PLANS.some((p) => p.code === wantedPlan) && wantedPlan !== current) open(wantedPlan).catch(() => {});
+    if (PLANS.some((p) => p.code === wantedPlan) && planRank(wantedPlan) > planRank(current)) open(wantedPlan).catch(() => {});
   }, [wantedPlan, online]); // eslint-disable-line
 
   const choose = async () => {
@@ -220,7 +220,9 @@ export default function Abonnement() {
               <ul className="mt-2 space-y-2">{p.items.map((t) => <li key={t} className="flex gap-2 text-sm"><Check size={16} className="mt-0.5 shrink-0 text-brand-600 dark:text-brand-400" />{t}</li>)}</ul>
               {p.code === current
                 ? <div className="mt-4 flex h-12 items-center justify-center rounded-2xl bg-slate-100 text-sm font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400">Ta formule actuelle</div>
-                : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/20 dark:bg-brand-500 dark:text-slate-950' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : `Choisir ${p.name}`}</button>}
+                : planRank(p.code) < planRank(current)
+                  ? <div className="mt-4 flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-brand-50 text-sm font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Check size={16} />Inclus dans ta formule {planInfo(current).name}</div>
+                  : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/20 dark:bg-brand-500 dark:text-slate-950' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : current === 'decouverte' ? `Choisir ${p.name}` : `Passer à ${p.name}`}</button>}
             </div>
           );
         })}

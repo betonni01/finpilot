@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock, Sparkles } from 'lucide-react';
-import { planFor, usePlan, type Feature } from '../plan';
+import { Lock, RefreshCw, Sparkles } from 'lucide-react';
+import { refreshPlan, upgradeFor, usePlan, type Feature } from '../plan';
 import { useUI } from './ui';
 
 const WHY: Partial<Record<Feature, { title: string; text: string }>> = {
@@ -17,14 +17,25 @@ const WHY: Partial<Record<Feature, { title: string; text: string }>> = {
 
 /** Carte qui présente une fonction réservée et mène aux formules. */
 export function Upsell({ feature, title, text, compact }: { feature: Feature; title?: string; text?: string; compact?: boolean }) {
-  const plan = planFor(feature);
+  const current = usePlan();
+  const plan = upgradeFor(feature, current.code);
   const why = WHY[feature];
+  const box = compact ? 'rounded-2xl bg-gold-50 p-4 dark:bg-gold-400/10' : 'soft mx-auto mt-6 max-w-md rounded-3xl bg-white p-6 text-center dark:bg-panel';
+  const btn = 'inline-flex items-center justify-center gap-1.5 rounded-2xl bg-brand-600 font-bold text-white dark:bg-brand-500 dark:text-slate-950 ' + (compact ? 'mt-3 h-10 px-4 text-sm' : 'mt-5 h-12 w-full text-sm');
+  // La formule actuelle contient déjà cette fonction (Famille contient tout Pro) : on ne propose jamais une formule plus petite.
+  if (!plan) return (
+    <div className={box}>
+      <div className={compact ? 'text-sm font-bold' : 'text-lg font-extrabold'}>{title ?? why?.title ?? 'Fonction incluse'}</div>
+      <p className={compact ? 'mt-1 text-sm text-slate-600 dark:text-slate-300' : 'mt-2 text-sm text-slate-500 dark:text-slate-400'}>Incluse dans ta formule {current.name}, mais pas encore ouverte sur ce téléphone.</p>
+      <button type="button" onClick={() => { refreshPlan().catch(() => {}); }} className={btn}><RefreshCw size={16} className="shrink-0" />Actualiser ma formule</button>
+    </div>
+  );
   return (
-    <div className={compact ? 'rounded-2xl bg-gold-50 p-4 dark:bg-gold-400/10' : 'soft mx-auto mt-6 max-w-md rounded-3xl bg-white p-6 text-center dark:bg-panel'}>
+    <div className={box}>
       {!compact && <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Lock size={24} /></span>}
       <div className={compact ? 'text-sm font-bold' : 'mt-4 text-lg font-extrabold'}>{title ?? why?.title ?? 'Fonction réservée'}</div>
       <p className={compact ? 'mt-1 text-sm text-slate-600 dark:text-slate-300' : 'mt-2 text-sm text-slate-500 dark:text-slate-400'}>{text ?? why?.text}</p>
-      <Link to={`/abonnement?formule=${plan.code}`} className={'inline-flex items-center justify-center gap-1.5 rounded-2xl bg-brand-600 font-bold text-white dark:bg-brand-500 dark:text-slate-950 ' + (compact ? 'mt-3 h-10 px-4 text-sm' : 'mt-5 h-12 w-full text-sm')}>
+      <Link to={`/abonnement?formule=${plan.code}`} className={btn}>
         <Sparkles size={16} className="shrink-0" />Passer à {plan.name}
       </Link>
       <div className={'text-xs text-slate-500 dark:text-slate-400 ' + (compact ? 'mt-1.5' : 'mt-2')}>Dès {plan.month} F par mois</div>
@@ -45,8 +56,16 @@ export function useGuard() {
   const nav = useNavigate();
   return (feature: Feature, action: () => void) => {
     if (p.has(feature)) return action();
-    ui.toast(`${WHY[feature]?.title ?? 'Cette fonction'} : disponible avec ${planFor(feature).name}.`, 'info');
-    nav(`/abonnement?formule=${planFor(feature).code}`);
+    const title = WHY[feature]?.title ?? 'Cette fonction';
+    const up = upgradeFor(feature, p.code);
+    if (!up) {
+      // Déjà incluse dans la formule (ex. Famille pour une fonction Pro) : on redemande la formule au serveur au lieu de vendre une formule plus petite.
+      refreshPlan().then((n) => (n.features.includes(feature) ? action() : ui.toast(`${title} : incluse dans ta formule ${p.name}, mais pas disponible pour le moment. Réessaie dans un instant.`, 'info')))
+        .catch(() => ui.toast(`${title} : incluse dans ta formule ${p.name}. Connecte-toi à Internet pour l'ouvrir.`, 'info'));
+      return;
+    }
+    ui.toast(`${title} : disponible avec ${up.name}.`, 'info');
+    nav(`/abonnement?formule=${up.code}`);
   };
 }
 

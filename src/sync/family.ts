@@ -6,13 +6,19 @@ import { newShareSecret, openJson, sealJson } from '../engine/tontineShare';
 import { api } from './sync';
 
 export interface FamilyMember { email: string; status: 'pending' | 'active'; owner: boolean }
-export interface FamilyInfo { id: string; name: string; owner: boolean; owner_email: string; me: string; members: FamilyMember[]; max: number; payload: string; active: boolean }
+export interface FamilyInfo {
+  id: string; name: string; owner: boolean; owner_email: string; me: string; members: FamilyMember[]; max: number; payload: string; active: boolean;
+  /** plafond de dépense par jour de chaque membre, appliqué par le serveur */
+  limits?: Record<string, number>; spent_today?: number;
+}
 export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
 /** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
 export interface FamilySettings {
   budget: number; currency: string; share?: number; shareStart?: string; collect?: Collect & { holder: string };
-  /** plafond de dépense par personne et par jour, fixé par le créateur (0 ou absent = pas de plafond) */
+  /** ancien plafond commun à tous, par jour (remplacé par limits) */
   dailyLimit?: number;
+  /** plafond de dépense par jour pour chaque membre, recopié depuis le serveur (FamilyInfo.limits) ; absent ou 0 = pas de plafond */
+  limits?: Record<string, number>;
 }
 /**
  * Ligne du budget commun. Un apport « declared » est un envoi Mobile Money direct que celui qui tient la caisse doit confirmer,
@@ -22,7 +28,8 @@ export interface FamilyLine {
   kind: 'depense' | 'apport' | 'confirm'; label: string; amount: number; currency: string; date: string;
   period?: string; status?: 'declared'; momoRef?: string; ref?: number; ok?: boolean;
 }
-export interface FamilyEntry extends FamilyLine { id: number; author: string; createdAt: string }
+/** srvKind / srvSpend : type et montant de dépense vus par le serveur (en clair, pour le plafond). */
+export interface FamilyEntry extends FamilyLine { id: number; author: string; createdAt: string; srvKind?: string; srvSpend?: number }
 
 const META = 'family-key';
 
@@ -56,8 +63,9 @@ export async function createFamily(name: string, settings: FamilySettings) {
   await saveFamilyKey(s);
   return r;
 }
-export async function saveSettings(key: string, settings: FamilySettings, name?: string) {
-  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, settings), ...(name ? { name } : {}) }) }) as Promise<FamilyInfo>;
+export async function saveSettings(key: string, settings: FamilySettings, name?: string, limits?: Record<string, number>) {
+  const { limits: _l, ...sealed } = settings; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, sealed), ...(name ? { name } : {}), ...(limits ? { limits } : {}) }) }) as Promise<FamilyInfo>;
 }
 export function readSettings(key: string, payload: string): FamilySettings | null {
   if (!payload) return null;
@@ -73,12 +81,15 @@ export async function joinFamily(id: string, key: string) {
 export async function leaveFamily() { await api('/family/', { method: 'DELETE', body: '{}' }); await saveFamilyKey(null); }
 
 export async function listEntries(key: string): Promise<FamilyEntry[]> {
-  const r = await api('/family/entries/') as { entries: { id: number; author: string; payload: string; created_at: string }[] };
+  const r = await api('/family/entries/') as { entries: { id: number; author: string; payload: string; created_at: string; kind?: string; spend?: number }[] };
   const out: FamilyEntry[] = [];
   for (const e of r.entries) {
-    try { out.push({ ...(openJson(key, e.payload) as FamilyLine), id: e.id, author: e.author, createdAt: e.created_at }); } catch { /* ligne illisible avec cette clé */ }
+    try { out.push({ ...(openJson(key, e.payload) as FamilyLine), id: e.id, author: e.author, createdAt: e.created_at, srvKind: e.kind ?? '', srvSpend: e.spend ?? 0 }); } catch { /* ligne illisible avec cette clé */ }
   }
   return out;
 }
-export const addEntry = (key: string, line: FamilyLine) => api('/family/entries/', { method: 'POST', body: JSON.stringify({ payload: sealJson(key, line) }) });
+/** Le type et le montant d'une dépense partent aussi en clair : le serveur refuse ce qui dépasse le plafond du jour. */
+export const addEntry = (key: string, line: FamilyLine) => api('/family/entries/', {
+  method: 'POST', body: JSON.stringify({ payload: sealJson(key, line), kind: line.kind, spend: line.kind === 'depense' ? Math.round(line.amount) : 0 }),
+});
 export const deleteEntry = (id: number) => api(`/family/entries/${id}/`, { method: 'DELETE' });

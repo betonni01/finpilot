@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leftToday, overLimit, potOf, spentOn } from './familyPot';
+import { beninDay, leftToday, limitFor, overLimit, potOf, spentOn, tampered } from './familyPot';
 import type { FamilyEntry, FamilySettings } from '../sync/family';
 
 const S: FamilySettings = { budget: 0, currency: 'XOF', share: 5000, shareStart: '2026-11-01', collect: { holder: 'maman', name: 'Maman', operator: 'mtn', phone: '+2290197000000' } };
@@ -35,7 +35,7 @@ describe('caisse commune', () => {
   });
   it('plafond par personne et par jour, compté sur l\'heure d\'enregistrement', () => {
     const L: FamilySettings = { ...S, dailyLimit: 10000 };
-    const at = (h: string) => new Date(`2026-12-06T${h}`).toISOString();
+    const at = (h: string) => new Date(`2026-12-06T${h}+01:00`).toISOString();
     const a = e({ kind: 'depense', amount: 6000, createdAt: at('09:00:00'), date: '2026-12-01' });
     const b = e({ kind: 'depense', amount: 3000, createdAt: at('12:00:00') });
     const other = e({ kind: 'depense', amount: 9000, author: 'koffi', createdAt: at('12:00:00') });
@@ -47,5 +47,25 @@ describe('caisse commune', () => {
     expect(leftToday(list, S, 'awa', '2026-12-06')).toBeNull();
     const c = e({ kind: 'depense', amount: 2000, createdAt: at('18:00:00') });
     expect([...overLimit([...list, c], L)]).toEqual([c.id]);
+  });
+  it('plafond différent pour chaque membre', () => {
+    const L: FamilySettings = { ...S, dailyLimit: 99999, limits: { awa: 3000, koffi: 0 } };
+    expect(limitFor(L, 'awa')).toBe(3000);
+    expect(limitFor(L, 'koffi')).toBe(0);
+    expect(limitFor(L, 'papa')).toBe(0);
+    const at = new Date('2026-12-06T10:00:00+01:00').toISOString();
+    const a = e({ kind: 'depense', amount: 4000, createdAt: at });
+    const k = e({ kind: 'depense', amount: 50000, author: 'koffi', createdAt: at });
+    expect(leftToday([a, k], L, 'awa', '2026-12-06')).toBe(0);
+    expect(leftToday([a, k], L, 'koffi', '2026-12-06')).toBeNull();
+    expect([...overLimit([a, k], L)]).toEqual([a.id]);
+  });
+  it('jour du Bénin et lignes modifiées hors de l\'app', () => {
+    expect(beninDay(new Date('2026-12-06T23:30:00Z'))).toBe('2026-12-07');
+    expect(beninDay(new Date('2026-12-06T22:59:00Z'))).toBe('2026-12-06');
+    expect(tampered(e({ kind: 'depense', amount: 5000 }))).toBe(false);
+    expect(tampered(e({ kind: 'depense', amount: 5000, srvKind: 'depense', srvSpend: 5000 }))).toBe(false);
+    expect(tampered(e({ kind: 'depense', amount: 50000, srvKind: 'depense', srvSpend: 500 }))).toBe(true);
+    expect(tampered(e({ kind: 'depense', amount: 50000, srvKind: 'apport', srvSpend: 0 }))).toBe(true);
   });
 });

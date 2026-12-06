@@ -1,7 +1,11 @@
-"""Formule Famille : 5 comptes au plus, budget commun chiffré. Le serveur ne lit aucun montant."""
+"""Formule Famille : 5 comptes au plus, budget commun chiffré.
+Le serveur ne lit que le montant des dépenses de la maison, pour appliquer le plafond du jour de chacun (choix de Beto, 6 déc 2026)."""
 import re
+from datetime import datetime, time, timedelta, timezone as dt_timezone
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
@@ -13,6 +17,19 @@ MAX_PEOPLE = 5
 MAX_ENTRIES = 5000
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 PAYLOAD_RE = re.compile(r"^[A-Za-z0-9+/=\s]{1,20000}$")
+KINDS = ("depense", "apport", "confirm")
+MAX_SPEND = 100_000_000_00
+# Le jour du plafond suit l'heure du Bénin (UTC+1, sans heure d'été), comme l'app.
+DAY_TZ = dt_timezone(timedelta(hours=1))
+
+
+def day_start(now=None):
+    local = (now or timezone.now()).astimezone(DAY_TZ)
+    return datetime.combine(local.date(), time.min, tzinfo=DAY_TZ)
+
+
+def spent_today(fam, user) -> int:
+    return FamilyEntry.objects.filter(family=fam, author=user, kind="depense", created_at__gte=day_start()).aggregate(t=Sum("spend"))["t"] or 0
 
 
 def _logins(user) -> list[str]:
@@ -51,7 +68,8 @@ def _public(fam: Family, user, owner: bool):
     members = [{"email": display(fam.owner), "status": "active", "owner": True}]
     members += [{"email": m.email, "status": m.status, "owner": False} for m in fam.members.order_by("invited_at")]
     return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
-            "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner)}
+            "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner),
+            "limits": fam.limits or {}, "spent_today": spent_today(fam, user)}
 
 
 @api_view(["GET", "POST", "PUT", "DELETE"])
@@ -90,6 +108,20 @@ def family(request):
             if payload and not PAYLOAD_RE.match(payload):
                 return _err("Données invalides.")
             fam.payload = payload
+        if "limits" in request.data:
+            raw = request.data.get("limits") or {}
+            if not isinstance(raw, dict):
+                return _err("Plafonds invalides.")
+            allowed = {display(fam.owner)} | {m.email for m in fam.members.all()}
+            limits = {}
+            for k, v in raw.items():
+                if k not in allowed:
+                    return _err("Ce plafond ne concerne pas un membre de la famille.")
+                if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > MAX_SPEND:
+                    return _err("Montant de plafond invalide.")
+                if v:
+                    limits[k] = v
+            fam.limits = limits
         fam.save()
         return Response(_public(fam, user, True))
     # DELETE : le créateur dissout la famille, un membre la quitte.
@@ -155,12 +187,31 @@ def entries(request):
         payload = str(request.data.get("payload", ""))
         if not PAYLOAD_RE.match(payload):
             return _err("Données invalides.")
-        if FamilyEntry.objects.filter(family=fam).count() >= MAX_ENTRIES:
-            return _err("Le budget commun est plein. Supprime les anciennes lignes pour en ajouter.", 409)
-        e = FamilyEntry.objects.create(family=fam, author=user, payload=payload)
-        return Response({"id": e.id, "author": display(user), "payload": e.payload, "created_at": e.created_at}, status=201)
+        kind = str(request.data.get("kind", ""))
+        spend = request.data.get("spend", 0)
+        if kind not in KINDS:
+            return _err("Type de ligne invalide. Mets l'application à jour.")
+        if isinstance(spend, bool) or not isinstance(spend, int) or spend < 0 or spend > MAX_SPEND or (kind == "depense") != (spend > 0):
+            return _err("Montant invalide.")
+        with transaction.atomic():
+            # Verrou sur la famille : deux dépenses envoyées en même temps ne passent pas toutes les deux sous le plafond.
+            fam = Family.objects.select_for_update().get(pk=fam.pk)
+            if FamilyEntry.objects.filter(family=fam).count() >= MAX_ENTRIES:
+                return _err("Le budget commun est plein. Supprime les anciennes lignes pour en ajouter.", 409)
+            limit = int((fam.limits or {}).get(display(user), 0) or 0)
+            if kind == "depense" and limit > 0:
+                left = limit - spent_today(fam, user)
+                if spend > left:
+                    return Response({"detail": "Plafond du jour atteint." if left <= 0 else "Cette dépense dépasse ton plafond du jour.",
+                                     "code": "daily_limit", "left": max(0, left), "limit": limit}, status=409)
+            e = FamilyEntry.objects.create(family=fam, author=user, payload=payload, kind=kind, spend=spend)
+        return Response(_row(e), status=201)
     rows = FamilyEntry.objects.select_related("author").filter(family=fam).order_by("-id")[:1000]
-    return Response({"entries": [{"id": e.id, "author": display(e.author), "payload": e.payload, "created_at": e.created_at} for e in rows]})
+    return Response({"entries": [_row(e) for e in rows], "limits": fam.limits or {}, "spent_today": spent_today(fam, user)})
+
+
+def _row(e):
+    return {"id": e.id, "author": display(e.author), "payload": e.payload, "created_at": e.created_at, "kind": e.kind, "spend": e.spend}
 
 
 @api_view(["DELETE"])

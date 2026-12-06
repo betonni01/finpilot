@@ -33,11 +33,23 @@ export function potOf(entries: FamilyEntry[], settings: FamilySettings | null, m
   return { balance, pending, answers, standings, counts };
 }
 
-/** Jour local d'une ligne, d'après l'heure d'enregistrement donnée par le serveur (on ne peut pas tricher en changeant la date). */
+/** Jour à l'heure du Bénin (UTC+1, sans heure d'été), le même que celui du serveur pour le plafond. */
+export function beninDay(d: Date = new Date()): string {
+  return new Date(d.getTime() + 3600_000).toISOString().slice(0, 10);
+}
+
+/** Jour d'une ligne, d'après l'heure d'enregistrement donnée par le serveur (on ne peut pas tricher en changeant la date). */
 export function entryDay(e: Pick<FamilyEntry, 'createdAt' | 'date'>): string {
   const d = e.createdAt ? new Date(e.createdAt) : null;
   if (!d || Number.isNaN(d.getTime())) return e.date;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return beninDay(d);
+}
+
+/** Ligne dont le type ou le montant chiffré ne correspond pas à ce que le serveur a contrôlé (app modifiée). */
+export function tampered(e: FamilyEntry): boolean {
+  if (!e.srvKind) return false; // ligne enregistrée avant le contrôle par le serveur
+  if (e.srvKind !== e.kind) return true;
+  return e.kind === 'depense' && e.srvSpend !== Math.round(e.amount);
 }
 
 /** Dépenses de la maison notées par une personne un jour donné. */
@@ -46,8 +58,14 @@ export function spentOn(entries: FamilyEntry[], author: string, day: string): nu
 }
 
 /** Ce qu'une personne peut encore dépenser aujourd'hui ; null s'il n'y a pas de plafond. */
+export function limitFor(settings: FamilySettings | null, who: string): number {
+  if (!settings) return 0;
+  if (settings.limits) return settings.limits[who] ?? 0;
+  return settings.dailyLimit ?? 0;
+}
+
 export function leftToday(entries: FamilyEntry[], settings: FamilySettings | null, author: string, day: string): number | null {
-  const lim = settings?.dailyLimit ?? 0;
+  const lim = limitFor(settings, author);
   if (lim <= 0) return null;
   return Math.max(0, lim - spentOn(entries, author, day));
 }
@@ -55,15 +73,14 @@ export function leftToday(entries: FamilyEntry[], settings: FamilySettings | nul
 /** Lignes de dépense qui ont fait passer leur auteur au-dessus du plafond du jour (visibles par tous). */
 export function overLimit(entries: FamilyEntry[], settings: FamilySettings | null): Set<number> {
   const out = new Set<number>();
-  const lim = settings?.dailyLimit ?? 0;
-  if (lim <= 0) return out;
   const run = new Map<string, number>();
   for (const e of [...entries].sort((a, b) => a.id - b.id)) {
     if (e.kind !== 'depense') continue;
     const k = `${e.author}|${entryDay(e)}`;
     const t = (run.get(k) ?? 0) + e.amount;
     run.set(k, t);
-    if (t > lim) out.add(e.id);
+    const lim = limitFor(settings, e.author);
+    if (lim > 0 && t > lim) out.add(e.id);
   }
   return out;
 }

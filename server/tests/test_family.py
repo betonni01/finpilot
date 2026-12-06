@@ -38,7 +38,7 @@ def test_family_flow():
     access = kid.get("/api/billing/me/").data["access"]
     assert access["plan"] == "famille" and access["features"]["export"] is True
 
-    e = kid.post("/api/family/entries/", {"payload": "c2VjcmV0"}, format="json")
+    e = kid.post("/api/family/entries/", {"payload": "c2VjcmV0", "kind": "apport", "spend": 0}, format="json")
     assert e.status_code == 201
     listed = owner.get("/api/family/entries/").data["entries"]
     assert listed[0]["author"] == "enfant@x.fr" and listed[0]["payload"] == "c2VjcmV0"
@@ -93,3 +93,35 @@ def test_family_invite_by_phone():
     r = member.post("/api/family/join/", {"id": fam_id}, format="json")
     assert r.status_code == 200, r.data
     assert member.get("/api/billing/me/").data["access"]["plan"] == "famille"
+
+
+@pytest.mark.django_db
+def test_daily_limit_enforced_by_server():
+    reg("admin@x.fr")
+    owner = reg("papa@x.fr")
+    kid = reg("enfant@x.fr")
+    subscribe_famille(owner)
+    owner.post("/api/family/", {"id": FID, "name": "Maison"}, format="json")
+    owner.post("/api/family/members/", {"email": "enfant@x.fr"}, format="json")
+    kid.post("/api/family/join/", {"id": FID}, format="json")
+    # seul le créateur fixe les plafonds, et seulement pour ses membres
+    assert kid.put("/api/family/", {"limits": {"enfant@x.fr": 1}}, format="json").status_code == 403
+    assert owner.put("/api/family/", {"limits": {"inconnu@x.fr": 5000}}, format="json").status_code == 400
+    assert owner.put("/api/family/", {"limits": {"enfant@x.fr": -1}}, format="json").status_code == 400
+    r = owner.put("/api/family/", {"limits": {"enfant@x.fr": 10000, "papa@x.fr": 0}}, format="json")
+    assert r.status_code == 200 and r.data["limits"] == {"enfant@x.fr": 10000}
+    line = lambda kind, spend: {"payload": "QUJD", "kind": kind, "spend": spend}
+    # ligne sans type ni montant cohérent : refusée
+    assert kid.post("/api/family/entries/", {"payload": "QUJD"}, format="json").status_code == 400
+    assert kid.post("/api/family/entries/", line("depense", 0), format="json").status_code == 400
+    assert kid.post("/api/family/entries/", line("apport", 500), format="json").status_code == 400
+    assert kid.post("/api/family/entries/", line("depense", 7000), format="json").status_code == 201
+    over = kid.post("/api/family/entries/", line("depense", 5000), format="json")
+    assert over.status_code == 409 and over.data["code"] == "daily_limit" and over.data["left"] == 3000
+    assert kid.post("/api/family/entries/", line("depense", 3000), format="json").status_code == 201
+    assert kid.post("/api/family/entries/", line("depense", 1), format="json").status_code == 409
+    assert kid.post("/api/family/entries/", line("apport", 0), format="json").status_code == 201
+    # le créateur n'a pas de plafond
+    assert owner.post("/api/family/entries/", line("depense", 900000), format="json").status_code == 201
+    got = kid.get("/api/family/entries/").data
+    assert got["spent_today"] == 10000 and got["entries"][0]["kind"] == "depense"

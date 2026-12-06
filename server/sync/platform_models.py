@@ -364,6 +364,8 @@ class Family(models.Model):
     owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_owned")
     name = models.CharField(max_length=80, default="Ma famille")
     payload = models.TextField(blank=True)
+    # Plafond de dépense par jour et par membre (identifiant affiché → montant), fixé par le créateur. En clair pour que le serveur l'applique.
+    limits = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -384,4 +386,7 @@ class FamilyEntry(models.Model):
     family = models.ForeignKey(Family, on_delete=models.CASCADE, related_name="entries")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_entries")
     payload = models.TextField()
+    # Nature et montant d'une dépense, en clair, pour que le serveur applique le plafond du jour (le libellé reste chiffré).
+    kind = models.CharField(max_length=10, blank=True, default="")
+    spend = models.BigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

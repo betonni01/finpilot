@@ -4,7 +4,7 @@
  */
 import { addDays, daysInMonth, MONTHS_FR, parts, type DStr } from './date';
 import { toMinor } from './money';
-import type { Account, Category, Debt } from './types';
+import type { Cotisation, Account, Category, Debt } from './types';
 
 export type VoiceIntent =
   | { type: 'tx'; kind: 'expense' | 'income'; amount: number; currency: string; categoryId?: string; accountId?: string; date: DStr; label: string; payee?: string; method?: string }
@@ -13,9 +13,17 @@ export type VoiceIntent =
   | { type: 'nav'; to: string; label: string }
   | { type: 'simulate'; label: string; amount: number; currency: string; installments?: number }
   | { type: 'question'; text: string }
+  | { type: 'theme'; mode: 'dark' | 'light' | 'system' }
+  | { type: 'cotis'; cotisationId?: string; name: string; amount?: number; currency?: string; date: DStr }
+  | { type: 'budget'; categoryId?: string; catLabel: string; amount: number; currency: string; period: 'monthly' | 'weekly' }
+  | { type: 'goal'; name: string; amount: number; currency: string; deadline?: DStr }
+  /** value en unités normales (3000 = 3 000 F ou 3 000 €) ; sans devise dite, c'est celle du compte de l'opération */
+  | { type: 'lastTx'; action: 'delete' | 'edit'; which: 'any' | 'expense' | 'income'; value?: number; currency?: string }
   | { type: 'incomplete'; text: string; missing: string };
 
-export interface VoiceContext { accounts: Pick<Account, 'id' | 'name' | 'type' | 'currency' | 'archived' | 'projectId' | 'liquid'>[]; categories: Pick<Category, 'id' | 'name' | 'kind'>[]; debts: Pick<Debt, 'id' | 'person' | 'direction' | 'archived'>[]; main: string; ref: DStr }
+export interface VoiceContext { accounts: Pick<Account, 'id' | 'name' | 'type' | 'currency' | 'archived' | 'projectId' | 'liquid'>[]; categories: Pick<Category, 'id' | 'name' | 'kind'>[]; debts: Pick<Debt, 'id' | 'person' | 'direction' | 'archived'>[]; main: string; ref: DStr;
+  /** tontines et cotisations, pour « j'ai versé ma part » */
+  cotisations?: Pick<Cotisation, 'id' | 'name' | 'type' | 'archived' | 'amount' | 'currency'>[] }
 
 export const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -188,7 +196,8 @@ function guessAccountStrict(t: string, accs: VoiceContext['accounts']): string |
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Retrouve dans la phrase d'origine (avec accents) le passage correspondant à des mots normalisés. */
 function fromOriginal(original: string, phrase: string): string {
-  const words = original.split(/\s+/);
+  // « l'écolage » → « écolage » : l'article élidé n'empêche pas de retrouver le mot tel qu'il a été dit.
+  const words = original.split(/\s+/).map((w) => w.replace(/^(?:l|d|qu|j|m|t|s|n)['’](?=\p{L})/iu, ''));
   const target = norm(phrase).split(' ');
   for (let i = 0; i + target.length <= words.length; i++) {
     const seg = words.slice(i, i + target.length);
@@ -211,7 +220,10 @@ function findPerson(t: string, debts: VoiceContext['debts'], dir?: 'dette' | 'cr
 
 // ------------------------------------------------------------------ pages
 const PAGES: [RegExp, string, string][] = [
-  [/tableau de bord|accueil|synthese/, '/', 'Tableau de bord'], [/transactions?|operations?|depenses|historique/, '/transactions', 'Transactions'],
+  [/mon argent|mes comptes et|argent/, '/argent', 'Mon argent'], [/outils?|fonctions?/, '/outils', 'les outils'],
+  [/famille/, '/famille', 'Famille'], [/abonnement|formule|forfait/, '/abonnement', 'ta formule'],
+  [/puis je|me le permettre|permettre/, '/outils?afford=1', 'Puis-je me le permettre'],
+  [/tableau de bord|synthese|tableau/, '/tableau', 'le tableau de bord'], [/accueil|maison|debut/, '/', 'l\'accueil'], [/transactions?|operations?|depenses|historique/, '/transactions', 'Transactions'],
   [/comptes?|portefeuilles?|soldes?/, '/comptes', 'Comptes'], [/engagements?|factures|echeances|abonnements/, '/engagements', 'Engagements'],
   [/calendrier|agenda/, '/calendrier', 'Calendrier'], [/simulat/, '/simulations', 'Simulations'], [/decision/, '/decision', 'Décisions'],
   [/planification|prevision|projection/, '/planification', 'Planification'], [/budgets?/, '/budgets', 'Budgets'], [/dettes?|creances?|prets?/, '/dettes', 'Dettes et créances'],
@@ -296,8 +308,24 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   const amt = extractAmount(t, ctx.main);
   const money = (cur: string, v: number) => toMinor(v, cur);
 
+  // Apparence
+  if (/\b(?:mode|theme|ecran|affichage)\s+(?:nuit|sombre|noir)\b|\b(?:passe|mets|met|active)\b.*\b(?:nuit|sombre)\b/.test(t)) return { type: 'theme', mode: 'dark' };
+  if (/\b(?:mode|theme|ecran|affichage)\s+(?:jour|clair|blanc)\b|\b(?:passe|mets|met|active)\b.*\b(?:jour|clair)\b/.test(t)) return { type: 'theme', mode: 'light' };
+  if (/\b(?:mode|theme) (?:auto|automatique)\b/.test(t)) return { type: 'theme', mode: 'system' };
+
+  // La dernière opération : supprimer ou corriger
+  const last = t.match(/\b(?:supprime|supprimer|efface|effacer|enleve|enlever|retire|annule|annuler|corrige|corriger|modifie|modifier|change|changer)\b(?:\s+\S+){0,3}?\s+(?:la |ma )?derniere (operation|depense|entree|saisie|transaction|revenu|chose)/);
+  if (last) {
+    const which = last[1] === 'depense' ? 'expense' : last[1] === 'revenu' || last[1] === 'entree' ? 'income' : 'any';
+    if (/\b(?:supprime|supprimer|efface|effacer|enleve|enlever|retire|annule|annuler)\b/.test(t)) return { type: 'lastTx', action: 'delete', which };
+    const rest = t.slice((last.index ?? 0) + last[0].length);
+    const fix = extractAmount(rest, ctx.main);
+    const said = /\b(?:euros?|eur|€|francs?|cfa|fcfa|dollars?)\b|€|\$/.test(rest);
+    return { type: 'lastTx', action: 'edit', which, value: fix?.value, currency: fix && said ? fix.currency : undefined };
+  }
+
   // Navigation
-  const nav = t.match(/^(?:ouvre|ouvrir|affiche|afficher|montre|montre moi|va|aller|aller a|aller sur|vas|emmene moi)\b(.*)$/);
+  const nav = t.match(/^(?:ouvre|ouvrir|affiche|afficher|montre|montre moi|va|vas|aller|aller a|aller sur|emmene moi|je veux voir|fais moi voir|retourne|retour|reviens)\b(.*)$/);
   if (nav) { for (const [re, to, label] of PAGES) if (re.test(nav[1])) return { type: 'nav', to, label }; }
 
   // Question : laissée à l'assistant. Une opération déjà faite (« j'ai payé… ») reste une opération.
@@ -306,6 +334,35 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
     || /\?\s*$/.test(original)
     || (!recorded && /\b(?:combien|c'est quoi|dis moi|il me reste|me restera|puis je|peux je|ou j'en suis)\b/.test(t));
   if (asks && !/^(?:ajoute|note|enregistre|simule)/.test(t)) return { type: 'question', text: original };
+
+  // Budget : « mets un budget de 20 mille pour le maquis »
+  if (/\bbudget\b/.test(t) && /\b(?:mets|met|mettre|cree|creer|fixe|fixer|ajoute|ajouter|definis|definir|prevois|limite)\b|^budget\b/.test(t)) {
+    if (!amt) return { type: 'incomplete', text: original, missing: 'le montant du budget' };
+    const what = t.replace(/\d[\d.,]*\s*(?:mille|francs?(?: cfa)?|fcfa|cfa|f|euros?)?/g, ' ').match(/\b(?:pour|sur|en|du|de la|des|au|aux|le|la)\s+([\p{L}' -]{3,40})$/u)?.[1]?.replace(/\b(?:par|chaque|tous les)\s+(?:mois|semaine)\b.*$/, '').replace(/^(?:le|la|les|l'|mon|ma|mes)\s*/, '').trim() ?? '';
+    const categoryId = what ? guessCategory(what, ctx.categories, 'expense') ?? ctx.categories.find((c) => norm(c.name).includes(what) || what.includes(norm(c.name)))?.id : undefined;
+    return { type: 'budget', categoryId, catLabel: what ? nice(original, what) : 'Toutes les dépenses', amount: money(amt.currency, amt.value), currency: amt.currency, period: /semaine/.test(t) ? 'weekly' : 'monthly' };
+  }
+
+  // Objectif d'épargne : « crée un objectif de 500 mille pour une moto »
+  if (/\b(?:objectif|(?:epargner|economiser|mettre de cote)\b.*\bpour)\b/.test(t) && !/^(?:j'ai|j ai)\b/.test(t) && /\b(?:cree|creer|ajoute|ajouter|nouvel?|fixe|fixer|je veux|mets|met|epargner|economiser|mettre de cote)\b|^(?:un |mon |nouvel )?objectif\b/.test(t)) {
+    if (!amt) return { type: 'incomplete', text: original, missing: 'le montant de l\'objectif' };
+    const obj = t.replace(/\d[\d.,]*\s*(?:mille|francs?(?: cfa)?|fcfa|cfa|f|euros?)?/g, ' ').replace(/\s+/g, ' ').match(/\bpour\s+(?:un |une |des |le |la |l'|mon |ma |mes )?([\p{L}' -]{2,40}?)(?:\s+(?:avant|d'ici|dans|en|pour|par)\b.*)?$/u)?.[1]?.trim();
+    const mi = MONTHS_N.findIndex((m) => new RegExp(`\\b(?:avant|d'ici|en|pour) ${m}\\b`).test(t));
+    let deadline: DStr | undefined;
+    if (mi >= 0) { const y = Number(ctx.ref.slice(0, 4)); const m = mi + 1; const yy = m <= Number(ctx.ref.slice(5, 7)) ? y + 1 : y; deadline = `${yy}-${String(m).padStart(2, '0')}-${String(new Date(yy, m, 0).getDate()).padStart(2, '0')}`; }
+    const yr = t.match(/\b(?:dans|d'ici) (\d+) (mois|ans?)\b/);
+    if (yr) { const d = new Date(ctx.ref + 'T12:00:00'); d.setMonth(d.getMonth() + Number(yr[1]) * (yr[2].startsWith('an') ? 12 : 1)); deadline = d.toISOString().slice(0, 10); }
+    return { type: 'goal', name: obj ? nice(original, obj) : 'Mon objectif', amount: money(amt.currency, amt.value), currency: amt.currency, deadline };
+  }
+
+  // Tontine : « j'ai versé ma part de la tontine »
+  const cotisList = (ctx.cotisations ?? []).filter((c) => !c.archived);
+  if (cotisList.length && /\b(?:verse|versee|paye|payee|cotise|donne|mis|envoye|regle|reglee)\b/.test(t) && /\b(?:ma part|ma cotisation|tontine|cotisation|association|caisse)\b/.test(t)) {
+    const named = cotisList.find((c) => t.includes(norm(c.name))) ?? cotisList.find((c) => norm(c.name).split(' ').some((w) => w.length > 3 && t.includes(w)));
+    const c = named ?? (cotisList.length === 1 ? cotisList[0] : cotisList.find((x) => x.type === 'tontine' && /tontine/.test(t) && cotisList.filter((y) => y.type === 'tontine').length === 1));
+    return { type: 'cotis', cotisationId: c?.id, name: c?.name ?? 'ta tontine', amount: amt ? money(amt.currency, amt.value) : undefined, currency: amt?.currency, date: extractPastDate(t, ctx.ref) };
+  }
+
 
   // Simulation
   if (/^(?:simule|simuler|fais une simulation|et si j'achete|et si j'achetais|si j'achete|si j'achetais)/.test(t)) {

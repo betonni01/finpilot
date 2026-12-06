@@ -7,12 +7,14 @@ import { TxForm } from '../ui/forms';
 import { ask, linesToSpeak, type Answer } from '../engine/assistant';
 import { parseConfirm, parseVoice, pickHeard, stripEcho, type VoiceIntent } from '../engine/voice';
 import { findDuplicate } from '../engine/insights';
-import { fmt } from '../engine/money';
+import { fmt, toMinor } from '../engine/money';
 import { fmtDate } from '../engine/date';
-import { convertBetween, createDebt, newTx, recordDebtPayment, save } from '../db/repo';
+import { convertBetween, createDebt, deleteTx, executeOccurrence, newTx, recordDebtPayment, save, updateSettings } from '../db/repo';
+import { pendingOccurrences } from '../engine/recurrence';
+import { addDays } from '../engine/date';
 import { uid } from '../db/db';
 import { getVoicePrefs, listen, micSupported, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs } from './speech';
-import type { Tx } from '../engine/types';
+import type { Budget, Goal, Rule, Tx } from '../engine/types';
 
 const Ctx = createContext<{ open: (text?: string) => void; supported: boolean }>({ open: () => {}, supported: false });
 export const useVoice = () => useContext(Ctx);
@@ -40,7 +42,12 @@ export function MicButton({ className, size = 20, label }: { className?: string;
   return <button onClick={() => open()} className={className} aria-label="Assistant vocal" title="Assistant vocal (V)"><Mic size={size} />{label}</button>;
 }
 
-interface Pending { intent: Extract<VoiceIntent, { type: 'tx' | 'debt' | 'transfer' }>; lines: { k: string; v: string }[]; title: string; warning?: string; blocked?: string }
+interface Pending {
+  intent: Extract<VoiceIntent, { type: 'tx' | 'debt' | 'transfer' | 'cotis' | 'budget' | 'goal' | 'lastTx' }>; lines: { k: string; v: string }[]; title: string; warning?: string; blocked?: string;
+  /** opération visée (« la dernière ») */ target?: Tx;
+  /** part de tontine à verser */ share?: { rule: Rule; date: string; amount: number; remaining: number };
+  /** budget existant à mettre à jour */ budget?: Budget;
+}
 
 function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText?: string }) {
   const { s, L, main } = useData();
@@ -144,6 +151,39 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
 
   // ---------------------------------------------------------------- compréhension
   function describe(i: Pending['intent']): Pending {
+    if (i.type === 'lastTx') {
+      const target = [...s.txs].filter((x) => (i.which === 'any' || x.kind === i.which)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.date < b.date ? 1 : -1))[0];
+      if (!target) return { intent: i, title: 'Dernière opération', lines: [], blocked: 'Je ne trouve aucune opération à modifier.' };
+      const cur = L.accCur(target.accountId);
+      const lines = [{ k: 'Opération', v: target.label }, { k: 'Montant', v: fmt(target.amount, cur) }, { k: 'Compte', v: accName(target.accountId) }, { k: 'Date', v: fmtDate(target.date, 'long') }];
+      if (i.action === 'delete') return { intent: i, target, title: 'Supprimer la dernière opération', lines };
+      return { intent: i, target, title: 'Corriger la dernière opération', lines: [...lines.slice(0, 1), { k: 'Montant', v: `${fmt(target.amount, cur)} → ${i.value ? fmt(toMinor(i.value, i.currency ?? cur), i.currency ?? cur) : '?'}` }, ...lines.slice(2)] };
+    }
+    if (i.type === 'cotis') {
+      const c = s.cotisations.find((x) => x.id === i.cotisationId);
+      const rule = c ? s.rules.find((r) => r.cotisationId === c.id && r.active) : undefined;
+      const next = rule ? pendingOccurrences([rule], s.occurrences, L.ref, addDays(L.ref, 31), 365, L.ref)[0] : undefined;
+      const amount = next ? (i.amount && i.currency === c!.currency ? i.amount : next.remaining) : 0;
+      const blocked = !c ? 'Je ne sais pas quelle tontine. Dis son nom, par exemple « j\'ai versé ma part de la tontine du quartier ».'
+        : !rule ? `Ta part n'est pas suivie dans « ${c.name} ». Ouvre la tontine et indique que tu en fais partie.`
+        : !next ? `Ta part de « ${c.name} » est déjà à jour.` : undefined;
+      return {
+        intent: i, title: 'Verser ma part de tontine', blocked,
+        share: rule && next ? { rule, date: next.date, amount, remaining: next.remaining } : undefined,
+        lines: c ? [{ k: 'Tontine', v: c.name }, { k: 'Montant', v: fmt(amount || c.amount, c.currency) }, ...(next ? [{ k: 'Échéance', v: fmtDate(next.date, 'long') }] : []), { k: 'Compte', v: accName(rule?.accountId ?? c.accountId ?? undefined) }] : [],
+      };
+    }
+    if (i.type === 'budget') {
+      const existing = s.budgets.find((b) => b.active && (b.categoryId ?? null) === (i.categoryId ?? null) && !b.projectId);
+      const blocked = !i.categoryId && i.catLabel !== 'Toutes les dépenses' ? `Je ne trouve pas la catégorie « ${i.catLabel} ». Dis par exemple « budget de 20 mille pour les restaurants ».` : undefined;
+      return {
+        intent: i, budget: existing, blocked, title: existing ? 'Changer le budget' : 'Nouveau budget',
+        lines: [{ k: 'Catégorie', v: i.categoryId ? catName(i.categoryId) : 'Toutes les dépenses' }, { k: 'Montant', v: `${existing ? `${fmt(existing.amount, main)} → ` : ''}${fmt(i.amount, i.currency)}` }, { k: 'Période', v: i.period === 'weekly' ? 'chaque semaine' : 'chaque mois' }],
+      };
+    }
+    if (i.type === 'goal') {
+      return { intent: i, title: 'Nouvel objectif d\'épargne', lines: [{ k: 'Objectif', v: i.name }, { k: 'Montant', v: fmt(i.amount, i.currency) }, ...(i.deadline ? [{ k: 'Pour le', v: fmtDate(i.deadline, 'long') }] : [])] };
+    }
     const amt = fmt(i.amount, i.currency);
     if (i.type === 'tx') {
       const acc = s.accounts.find((a) => a.id === i.accountId);
@@ -175,7 +215,15 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     const t = raw.trim();
     if (!t) return;
     setPhase('processing');
-    const intent = parseVoice(t, { accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref });
+    const intent = parseVoice(t, { accounts: s.accounts, categories: s.categories, debts: s.debts, cotisations: s.cotisations, main, ref: L.ref });
+    if (intent.type === 'theme') {
+      await updateSettings({ theme: intent.mode }, 'Apparence changée à la voix');
+      setPhase('idle'); await say(intent.mode === 'dark' ? 'Mode nuit activé.' : intent.mode === 'light' ? 'Mode jour activé.' : 'L\'apparence suit maintenant ton téléphone.'); onClose(); return;
+    }
+    if (intent.type === 'lastTx' && intent.action === 'edit' && !intent.value) {
+      const p = describe(intent);
+      if (p.target) { setPhase('idle'); await say('J\'ouvre ta dernière opération pour la corriger.'); setEdit(p.target); return; }
+    }
     if (intent.type === 'nav') { setPhase('idle'); await say(`J'ouvre ${intent.label}.`); nav(intent.to); onClose(); return; }
     if (intent.type === 'simulate') {
       setPhase('idle');
@@ -202,7 +250,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     const p = describe(intent);
     setPending(p); setPhase('confirm');
     if (p.blocked) { await say(p.blocked); return; }
-    const spoken = `${p.title} : ${p.lines.filter((l) => ['Montant', 'Libellé', 'Personne', 'Compte', 'Catégorie', 'Vers'].includes(l.k)).map((l) => `${l.k.toLowerCase()} ${l.v}`).join(', ')}.${p.warning ? ' Attention, doublon possible.' : ''} Je confirme ?`;
+    const spoken = `${p.title} : ${p.lines.filter((l) => ['Montant', 'Libellé', 'Personne', 'Compte', 'Catégorie', 'Vers', 'Opération', 'Tontine', 'Objectif'].includes(l.k)).map((l) => `${l.k.toLowerCase()} ${l.v}`).join(', ')}.${p.warning ? ' Attention, doublon possible.' : ''} Je confirme ?`;
     await say(toSpoken([spoken]));
     if (prefs?.vocalConfirm && micSupported()) start(true);
   }
@@ -222,7 +270,21 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     listener.current?.abort();
     const i = p.intent;
     try {
-      if (i.type === 'tx') {
+      if (i.type === 'lastTx') {
+        const target = p.target!;
+        if (i.action === 'delete') await deleteTx(target);
+        else { const cur = L.accCur(target.accountId); const from = i.currency ?? cur; await save('txs', { ...target, amount: await convertBetween(toMinor(i.value!, from), from, cur), updatedAt: new Date().toISOString() }, `Opération corrigée à la voix : ${target.label}`); }
+      } else if (i.type === 'cotis') {
+        const sh = p.share!;
+        await executeOccurrence(sh.rule, sh.date, { amount: sh.amount, actualDate: i.date, note: 'Saisi à la voix', full: sh.amount >= sh.remaining });
+      } else if (i.type === 'budget') {
+        const amount = await convertBetween(i.amount, i.currency, main);
+        const b: Budget = p.budget ? { ...p.budget, amount, period: i.period } : { id: uid(), categoryId: i.categoryId ?? null, amount, period: i.period, rollover: false, projectId: null, active: true, createdAt: new Date().toISOString() };
+        await save('budgets', b, `Budget ${p.budget ? 'changé' : 'créé'} à la voix`);
+      } else if (i.type === 'goal') {
+        const g: Goal = { id: uid(), name: i.name, target: i.amount, currency: i.currency, deadline: i.deadline ?? null, priority: 2, accountId: null, isEmergency: /urgence/i.test(i.name), archived: false, createdAt: new Date().toISOString() };
+        await save('goals', g, `Objectif créé à la voix : ${i.name}`);
+      } else if (i.type === 'tx') {
         const cur = s.accounts.find((a) => a.id === i.accountId)!.currency;
         const amount = await convertBetween(i.amount, i.currency, cur);
         await save('txs', newTx({ kind: i.kind, amount, accountId: i.accountId!, date: i.date, label: i.label, categoryId: i.categoryId, payee: i.payee, method: i.method, notes: i.currency !== cur ? `Dicté : ${fmt(i.amount, i.currency)}` : undefined }), `Opération dictée : ${i.label}`);
@@ -238,9 +300,10 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
         const fc = s.accounts.find((a) => a.id === i.fromId)!.currency, tc = s.accounts.find((a) => a.id === i.toId)!.currency;
         await save('txs', newTx({ kind: 'transfer', amount: await convertBetween(i.amount, i.currency, fc), accountId: i.fromId!, toAccountId: i.toId, toAmount: await convertBetween(i.amount, i.currency, tc), date: i.date, label: i.label }), `Transfert dicté`);
       }
-      ui.toast('Enregistré');
+      const doneMsg = i.type === 'lastTx' ? (i.action === 'delete' ? 'Opération supprimée.' : 'Opération corrigée.') : i.type === 'budget' ? 'Budget enregistré.' : i.type === 'goal' ? 'Objectif créé.' : i.type === 'cotis' ? 'Ta part est notée.' : "C'est enregistré.";
+      ui.toast(doneMsg);
       setPending(null); setPhase('idle');
-      await say("C'est enregistré.");
+      await say(doneMsg);
       if (prefs?.continuous && micSupported()) start(); else onClose();
     } catch (e) { setErr((e as Error).message); setPhase('error'); }
   }
@@ -250,6 +313,8 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     if (!p) return;
     const i = p.intent;
     listener.current?.abort(); stopSpeaking();
+    if (i.type === 'lastTx') { if (p.target) setEdit(p.target); return; }
+    if (i.type === 'cotis' || i.type === 'budget' || i.type === 'goal') { nav(i.type === 'cotis' ? '/cotisations' : i.type === 'budget' ? '/budgets' : '/epargne'); onClose(); return; }
     if (i.type === 'tx') setEdit({ kind: i.kind, amount: i.amount, accountId: i.accountId, date: i.date, label: i.label, categoryId: i.categoryId, payee: i.payee, method: i.method });
     else if (i.type === 'transfer') setEdit({ kind: 'transfer', amount: i.amount, accountId: i.fromId, toAccountId: i.toId, date: i.date, label: i.label });
     else setEdit({ kind: i.action === 'repay' ? 'debt_repay' : i.action === 'received' ? 'loan_back' : i.action === 'lend' ? 'loan_out' : 'debt_borrow', amount: i.amount, accountId: i.accountId, date: i.date, debtId: i.debtId, payee: i.person, label: p.title });

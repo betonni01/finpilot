@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { Scale, ChevronRight, Users, House, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, MessageCircle, Cloud, History } from 'lucide-react';
 import { cx } from '../ui/ui';
 import { AffordSheet } from '../ui/Afford';
@@ -25,7 +25,8 @@ const TOOLS: Tool[] = [
 const TONE = { gold: 'bg-gold-100 text-gold-700 dark:bg-gold-500/15 dark:text-gold-300', green: 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300', grey: 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300' };
 
 export default function Tools() {
-  const [afford, setAfford] = useState(false);
+  const [params] = useSearchParams();
+  const [afford, setAfford] = useState(params.get('afford') === '1');
   const plan = usePlan();
   return (
     <div>

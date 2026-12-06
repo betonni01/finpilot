@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Mic, Download, Volume2, ShieldCheck, Globe, Cpu } from 'lucide-react';
 import { Badge, Button, Card, Field, Progress, Select, Toggle, useUI, cx } from '../ui/ui';
-import { ASSISTANT_NAME, wakeSupported, browserSttSupported, frenchVoices, getVoicePrefs, isLocalModelCached, loadLocalModel, localSttSupported, onModelProgress, setVoicePrefs, speak, ttsSupported, type Engine, type VoicePrefs } from '../voice/speech';
+import { ASSISTANT_NAME, wakeSupported, browserSttSupported, frenchVoices, voiceScore, getVoicePrefs, isLocalModelCached, loadLocalModel, localSttSupported, onModelProgress, setVoicePrefs, speak, ttsSupported, type Engine, type VoicePrefs } from '../voice/speech';
 import { useVoice } from '../voice/VoiceAssistant';
 
 const MODELS: { value: VoicePrefs['model']; label: string; hint: string }[] = [
@@ -72,9 +72,10 @@ export function VoiceSettings() {
           <Toggle checked={p.speak} onChange={(v) => set({ speak: v })} label="Lire les réponses et les confirmations" />
           {ttsSupported() ? (
             <>
-              <Field label="Voix"><Select value={p.voiceURI ?? ''} onChange={(e) => set({ voiceURI: e.target.value || undefined })} options={[{ value: '', label: 'Voix française (sur l\'appareil si possible)' }, ...voices.map((v) => ({ value: v.voiceURI, label: v.localService ? v.name : `${v.name} (en ligne)` }))]} /></Field>
+              <Field label="Voix"><Select value={p.voiceURI ?? ''} onChange={(e) => set({ voiceURI: e.target.value || undefined })} options={[{ value: '', label: 'La plus naturelle (choisie pour toi)' }, ...voices.map((v) => ({ value: v.voiceURI, label: `${voiceScore(v) >= 40 ? '★ ' : ''}${v.name}${v.localService ? '' : ' (en ligne)'}` }))]} /></Field>
+              <p className="text-xs text-slate-500">Les voix marquées ★ sonnent plus humain. Essaie-les avec « Tester la voix ». S'il n'y en a pas, installe une voix française « améliorée » dans les réglages du téléphone (Synthèse vocale).</p>
               <Field label={`Vitesse : ${p.rate.toFixed(2).replace('.', ',')}`}><input type="range" min={0.7} max={1.5} step={0.05} value={p.rate} onChange={(e) => set({ rate: Number(e.target.value) })} className="w-full accent-emerald-500" /></Field>
-              <Button size="sm" onClick={() => speak('Ton disponible est de 15 000 francs. Prochain revenu le 28.', p)}>Tester la voix</Button>
+              <Button size="sm" onClick={() => speak('Bonjour ! Tu peux encore dépenser 15 000 francs cette semaine. Bonne journée !', p)}>Tester la voix</Button>
             </>
           ) : <p className="text-xs text-slate-500">La synthèse vocale n'est pas disponible dans ce navigateur.</p>}
         </div>

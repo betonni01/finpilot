@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitSpoken, toSpoken } from './speech';
+import { splitSpoken, toSpoken, voiceScore } from './speech';
 
 describe('lecture à voix haute', () => {
   it('lit toute une réponse de plusieurs phrases, découpée en morceaux courts', () => {
@@ -17,5 +17,20 @@ describe('lecture à voix haute', () => {
   it('signale la suite à l\'écran seulement pour une réponse très longue', () => {
     expect(toSpoken(['Court.'])).not.toMatch(/suite/);
     expect(toSpoken(['Une phrase. '.repeat(120)])).toMatch(/La suite est à l'écran\.$/);
+  });
+});
+
+describe('choix de la voix la plus naturelle', () => {
+  const v = (name: string, lang = 'fr-FR', localService = true, voiceURI = name) => ({ name, lang, localService, voiceURI });
+  it('préfère les voix neuronales et Google aux vieilles voix du système', () => {
+    const list = [v('Microsoft Hortense - French (France)'), v('Google français', 'fr-FR', false), v('Microsoft Denise Online (Natural) - French (France)', 'fr-FR', false), v('Amélie', 'fr-CA'), v('eSpeak French')];
+    const sorted = [...list].sort((a, b) => voiceScore(b) - voiceScore(a)).map((x) => x.name);
+    expect(sorted[0]).toMatch(/Denise.*Natural/);
+    expect(sorted[1]).toBe('Google français');
+    expect(sorted.slice(-2)).toEqual(expect.arrayContaining(['Microsoft Hortense - French (France)', 'eSpeak French']));
+  });
+  it('reconnaît les voix Google d\'Android et les voix améliorées d\'iPhone', () => {
+    expect(voiceScore(v('French France', 'fr-FR', true, 'fr-fr-x-frc-local'))).toBeGreaterThan(voiceScore(v('Microsoft Julie')));
+    expect(voiceScore(v('Thomas (Enhanced)'))).toBeGreaterThanOrEqual(40);
   });
 });

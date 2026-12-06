@@ -5,7 +5,7 @@ import { cleanTranscript } from '../engine/voice';
 export type Engine = 'auto' | 'browser' | 'local';
 export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean;
   /** l'app écoute son nom (« Pito ») tant qu'elle est ouverte à l'écran */ wake: boolean }
-export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'auto', model: 'onnx-community/whisper-tiny', allowRemoteModel: true, speak: true, rate: 1.05, vocalConfirm: true, continuous: false, wake: false };
+export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'auto', model: 'onnx-community/whisper-tiny', allowRemoteModel: true, speak: true, rate: 1, vocalConfirm: true, continuous: false, wake: false };
 /** Nom de l'assistant. */
 export const ASSISTANT_NAME = 'Pito';
 export async function getVoicePrefs(): Promise<VoicePrefs> { return { ...DEFAULT_VOICE, ...((await db.meta.get('voice')) as Partial<VoicePrefs> | undefined) }; }
@@ -291,16 +291,35 @@ export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
 
 // ------------------------------------------------------------------ synthèse vocale
 export const ttsSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window;
+/**
+ * Note d'une voix : plus elle est haute, plus elle sonne humain. Les voix « neuronales » (Natural, Premium, Enhanced,
+ * Neural) et celles de Google sont bien plus naturelles que les vieilles voix du système (Hortense, eSpeak…).
+ */
+export function voiceScore(v: Pick<SpeechSynthesisVoice, 'name' | 'lang' | 'localService' | 'voiceURI'>): number {
+  const id = `${v.name} ${v.voiceURI}`.toLowerCase();
+  let s = 0;
+  if (/natural|neural|premium|enhanced|amélioré|ameliore|wavenet|studio/.test(id)) s += 60;
+  if (/google/.test(id)) s += 35;
+  if (/fr-fr-x-[a-z]+-(?:local|network)/.test(id)) s += 30; // voix Google sur Android
+  if (/\b(?:amélie|amelie|thomas|audrey|aurélie|aurelie|marie|daniel|denise|henri|eloise|vivienne|remy|rémy|josephine|brigitte)\b/.test(id)) s += 15;
+  if (/espeak|hortense|julie|paul|pico|compact|robot|novelty|bad news|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|zarvox|wobble|albert|bahh/.test(id)) s -= 50;
+  if (/^fr[-_]fr/i.test(v.lang)) s += 8;
+  else if (/^fr[-_](?:ca|ch|be)/i.test(v.lang)) s += 2;
+  if (v.localService) s += 5; // marche sans Internet, à qualité égale
+  return s;
+}
 export function frenchVoices(): SpeechSynthesisVoice[] {
   if (!ttsSupported()) return [];
   return speechSynthesis.getVoices()
     .filter((v) => v.lang.toLowerCase().startsWith('fr'))
-    .sort((a, b) => Number(b.localService) - Number(a.localService) || Number(/fr-fr/i.test(b.lang)) - Number(/fr-fr/i.test(a.lang)));
+    .sort((a, b) => voiceScore(b) - voiceScore(a));
 }
 function pickVoice(uri?: string): SpeechSynthesisVoice | undefined {
-  const fr = frenchVoices();
-  if (uri) return speechSynthesis.getVoices().find((v) => v.voiceURI === uri) ?? fr.find((v) => v.localService) ?? fr[0];
-  return fr.find((v) => v.localService) ?? fr[0];
+  // Hors ligne, les voix « en ligne » se taisent : on prend la meilleure voix du téléphone.
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const fr = offline ? frenchVoices().filter((v) => v.localService) : frenchVoices();
+  if (uri) { const chosen = speechSynthesis.getVoices().find((v) => v.voiceURI === uri); if (chosen && (!offline || chosen.localService)) return chosen; }
+  return fr[0];
 }
 export function stopSpeaking() { speakRun++; if (ttsSupported()) speechSynthesis.cancel(); }
 /** Texte affichable → texte à prononcer (sans mise en forme, emoji ni symboles gênants). */

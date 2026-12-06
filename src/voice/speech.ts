@@ -241,39 +241,73 @@ function pickVoice(uri?: string): SpeechSynthesisVoice | undefined {
   if (uri) return speechSynthesis.getVoices().find((v) => v.voiceURI === uri) ?? fr.find((v) => v.localService) ?? fr[0];
   return fr.find((v) => v.localService) ?? fr[0];
 }
-export function stopSpeaking() { if (ttsSupported()) speechSynthesis.cancel(); }
+export function stopSpeaking() { speakRun++; if (ttsSupported()) speechSynthesis.cancel(); }
 /** Texte affichable → texte à prononcer (sans mise en forme, emoji ni symboles gênants). */
-export function toSpoken(lines: string[], max = 420): string {
-  let t = lines.join(' ').replace(/\*\*/g, '').replace(/\s[−-]\s/g, ' moins ')
+export function toSpoken(lines: string[], max = 900): string {
+  let t = lines.map((l) => l.replace(/^\s*\d+\.\s+/, '')).join(' ').replace(/\*\*/g, '').replace(/\s[−-]\s/g, ' moins ')
     .replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, (_, d, m) => `${Number(d)} ${['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][Number(m) - 1]}`).replace(/[•→]/g, ',').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim();
   t = t.replace(/(\d)\s(\d{3})/g, '$1$2').replace(/(\d+),(\d{2}) €/g, (_, a, b) => (b === '00' ? `${a} euros` : `${a} euros ${b}`)).replace(/ €/g, ' euros').replace(/F CFA|FCFA/g, 'francs CFA').replace(/ %/g, ' pour cent');
-  if (t.length > max) { const cut = t.slice(0, max); t = cut.slice(0, Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(', '), 80)) + '.'; }
+  if (t.length > max) { const cut = t.slice(0, max); t = cut.slice(0, Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(', '), 80)) + '. La suite est à l\'écran.'; }
   return t;
 }
-export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>): Promise<void> {
+/** Découpe en phrases courtes : Chrome (Android surtout) arrête de lui-même une lecture longue d'une quinzaine de secondes. */
+export function splitSpoken(text: string, max = 160): string[] {
+  const pieces: string[] = [];
+  for (const sentence of text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [text]) {
+    let rest = sentence.trim();
+    while (rest.length > max) {
+      const cut = rest.slice(0, max);
+      const at = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf(' : '), cut.lastIndexOf(' '));
+      const i = at > 40 ? at + 1 : max;
+      pieces.push(rest.slice(0, i).trim()); rest = rest.slice(i).trim();
+    }
+    if (rest) pieces.push(rest);
+  }
+  // Regroupe les phrases courtes pour une lecture fluide, sans dépasser `max`.
+  const out: string[] = [];
+  for (const p of pieces) {
+    if (out.length && out[out.length - 1].length + 1 + p.length <= max) out[out.length - 1] += ' ' + p;
+    else out.push(p);
+  }
+  return out;
+}
+let speakRun = 0;
+function sayOne(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>, run: number): Promise<boolean> {
   return new Promise((res) => {
-    if (!ttsSupported() || !text) return res();
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const done = () => { if (settled) return; settled = true; clearTimeout(timer); res(); };
-    const start = () => {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'fr-FR'; u.rate = prefs.rate;
-      const v = pickVoice(prefs.voiceURI);
-      if (v) u.voice = v;
-      u.onend = done; u.onerror = done;
-      speechSynthesis.speak(u);
-      // Chrome laisse parfois la synthèse en pause : rien ne sort et onend n'arrive jamais.
-      if (speechSynthesis.paused) speechSynthesis.resume();
-    };
-    if (speechSynthesis.getVoices().length) start();
-    else {
-      const on = () => { speechSynthesis.removeEventListener('voiceschanged', on); start(); };
-      speechSynthesis.addEventListener('voiceschanged', on);
-      setTimeout(() => { speechSynthesis.removeEventListener('voiceschanged', on); if (!settled) start(); }, 350);
+    const done = (ok: boolean) => { if (settled) return; settled = true; clearTimeout(timer); res(ok && run === speakRun); };
+    // Filet de sécurité large (voix lente, débit réglé bas) : il ne doit jamais couper une phrase en cours.
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => done(true), 4000 + (text.length * 120) / Math.max(0.5, prefs.rate || 1)); };
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'fr-FR'; u.rate = prefs.rate;
+    const v = pickVoice(prefs.voiceURI);
+    if (v) u.voice = v;
+    u.onstart = arm; u.onboundary = arm;
+    u.onend = () => done(true);
+    u.onerror = (e) => done(e.error !== 'interrupted' && e.error !== 'canceled');
+    speechSynthesis.speak(u);
+    // Chrome laisse parfois la synthèse en pause : rien ne sort et onend n'arrive jamais.
+    if (speechSynthesis.paused) speechSynthesis.resume();
+    arm();
+  });
+}
+export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>): Promise<void> {
+  if (!ttsSupported() || !text) return Promise.resolve();
+  const run = ++speakRun;
+  const ready = speechSynthesis.getVoices().length ? Promise.resolve() : new Promise<void>((r) => {
+    const on = () => { speechSynthesis.removeEventListener('voiceschanged', on); r(); };
+    speechSynthesis.addEventListener('voiceschanged', on);
+    setTimeout(on, 350);
+  });
+  return ready.then(async () => {
+    if (run !== speakRun) return;
+    speechSynthesis.cancel();
+    for (const part of splitSpoken(text)) {
+      if (run !== speakRun) return;
+      if (!(await sayOne(part, prefs, run))) break;
     }
-    // Si onend n'arrive jamais, on coupe vraiment : sinon la suite de la phrase sort encore quand le micro se rouvre.
-    timer = setTimeout(() => { if (settled) return; try { speechSynthesis.cancel(); } catch { /* déjà arrêté */ } done(); }, Math.min(20000, 1200 + text.length * 55));
+    // Si une phrase n'a jamais fini, on coupe vraiment : sinon la suite sort encore quand le micro se rouvre.
+    if (run === speakRun && speechSynthesis.speaking) { try { speechSynthesis.cancel(); } catch { /* déjà arrêté */ } }
   });
 }

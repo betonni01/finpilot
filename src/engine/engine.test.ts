@@ -251,7 +251,8 @@ describe('assistant', () => {
       expect(a.text.join(' ')).toMatch(/\d/);
       expect(a.text[0]).not.toMatch(/Exemples de questions/);
       expect(linesToSpeak(a).join(' ')).toMatch(/\d/);
-      expect(linesToSpeak(a)).toHaveLength(1);
+      expect(linesToSpeak(a).length).toBeGreaterThanOrEqual(1);
+      expect(linesToSpeak(a).join(' ')).not.toMatch(/Demande par exemple/);
     }
     expect(ask(L, 'bonjour comment vas-tu').text[0]).toMatch(/^Bonjour|^Bonsoir/);
     const unknown = ask(L, 'bidule machin truc');

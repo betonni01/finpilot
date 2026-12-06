@@ -346,7 +346,7 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
 
 /** Une seule phrase à lire : la suivante peut alors être posée sans reparler de la précédente. */
 export function linesToSpeak(a: Answer): string[] {
-  const useful = a.text.filter((l) => !/^•/.test(l.trim()) && !l.startsWith('Pour préciser') && !l.startsWith('Demande par exemple'));
-  const figures = useful.filter((l) => /\d|🟢|🟠|🔴/.test(l));
-  return (figures.length ? figures : useful).slice(0, 1);
+  // Toute la réponse affichée est lue jusqu'au bout (sauf les pistes « Demande par exemple… »).
+  return a.text.map((l) => l.trim().replace(/^•\s*/, '')).filter((l) => l && !l.startsWith('Pour préciser') && !l.startsWith('Demande par exemple'))
+    .map((l) => (/[.!?:;]$/.test(l) ? l : `${l}.`));
 }

@@ -146,7 +146,8 @@ def mask_email(email: str) -> str:
 
 
 def config() -> PlatformConfig:
-    row, _ = PlatformConfig.objects.get_or_create(pk=1)
+    # Contacts provisoires donnés par Beto (6 déc 2026) ; modifiables dans l'admin.
+    row, _ = PlatformConfig.objects.get_or_create(pk=1, defaults={"support_whatsapp": "+2290152894353", "support_email": "alainntcha4@gmail.com"})
     return row
 
 

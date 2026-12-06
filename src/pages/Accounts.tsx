@@ -40,7 +40,7 @@ export default function Accounts() {
   const groups = [
     { title: 'Comptes personnels disponibles', items: s.accounts.filter((a) => !a.projectId && a.liquid) },
     { title: 'Épargne', items: s.accounts.filter((a) => !a.projectId && !a.liquid) },
-    { title: 'Comptes de projets', items: s.accounts.filter((a) => a.projectId) },
+    { title: 'Comptes de mes projets (à part)', items: s.accounts.filter((a) => a.projectId) },
   ].map((g) => ({ ...g, items: g.items.filter((a) => showArch || !a.archived) }));
 
   const selAcc = s.accounts.find((a) => a.id === sel);
@@ -52,7 +52,7 @@ export default function Accounts() {
           <Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau compte</Button>
         </>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Liquidités personnelles" value={fmt(L.liquidTotal(), main)} />
+        <Stat label="Argent disponible" value={fmt(L.liquidTotal(), main)} />
         <Stat label="Épargne (comptes)" value={fmt(L.savingsAccountsTotal(), main)} />
         <Stat label="Espèces" value={fmt(L.cashTotal(), main)} />
         <Stat label="Total personnel" value={fmt(L.personalTotal(), main)} tone="brand" />
@@ -86,7 +86,7 @@ export default function Accounts() {
                   <div className="mt-3 flex flex-wrap gap-1">
                     <Button size="sm" variant="ghost" icon={<Pencil size={13} />} onClick={() => setForm(a)}>Modifier</Button>
                     <Button size="sm" variant="ghost" icon={<ArrowLeftRight size={13} />} onClick={() => setTr({ kind: 'transfer', accountId: a.id })}>Transférer</Button>
-                    <Button size="sm" variant="ghost" icon={<Scale size={13} />} onClick={() => setRec(a)}>Rapprocher</Button>
+                    <Button size="sm" variant="ghost" icon={<Scale size={13} />} onClick={() => setRec(a)}>Corriger le solde</Button>
                   </div>
                 </div>
               );

@@ -2,9 +2,10 @@
 export interface CurrencyInfo { dec: number; name: string }
 
 export const CURRENCIES: Record<string, CurrencyInfo> = {
-  EUR: { dec: 2, name: 'Euro' },
+  // Ordre des listes : le franc CFA d'abord (marché béninois).
   XOF: { dec: 0, name: 'Franc CFA (BCEAO)' },
   XAF: { dec: 0, name: 'Franc CFA (BEAC)' },
+  EUR: { dec: 2, name: 'Euro' },
   USD: { dec: 2, name: 'Dollar américain' },
   GBP: { dec: 2, name: 'Livre sterling' },
   CHF: { dec: 2, name: 'Franc suisse' },

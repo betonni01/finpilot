@@ -65,7 +65,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Opérations', items: [
     { to: '/comptes', label: 'Comptes', icon: <Wallet size={18} /> },
-    { to: '/engagements', label: 'Engagements', icon: <CalendarClock size={18} /> },
+    { to: '/engagements', label: 'Factures et revenus', icon: <CalendarClock size={18} /> },
     { to: '/calendrier', label: 'Calendrier', icon: <CalendarDays size={18} /> },
   ] },
   { group: 'Anticiper', items: [

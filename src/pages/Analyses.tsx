@@ -50,7 +50,7 @@ function Stats() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Revenus moyens (3 derniers mois)" value={fmt(Math.round(avgIn), main)} tone="good" />
         <Stat label="Dépenses moyennes (3 derniers mois)" value={fmt(Math.round(avgOut), main)} tone="bad" />
-        <Stat label="Taux d'épargne moyen" value={avgIn ? `${Math.round(((avgIn - avgOut) / avgIn) * 100)} %` : '-'} hint="(revenus − consommation) / revenus" />
+        <Stat label="Part de tes revenus gardée" value={avgIn ? `${Math.round(((avgIn - avgOut) / avgIn) * 100)} %` : '-'} hint="ce qui reste de tes revenus après tes dépenses" />
         <Stat label="Dépense moyenne par jour" value={fmt(Math.round(sum(exp.map((t) => L.txMain(t))) / 90), main)} hint="90 derniers jours" />
       </div>
       <Card title="Revenus, dépenses et solde mensuel (12 mois)"><BarsChart data={series} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} /></Card>
@@ -149,11 +149,11 @@ function Yearly() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`Revenus ${year}`} value={fmt(ti, main)} tone="good" /><Stat label={`Dépenses ${year}`} value={fmt(te, main)} tone="bad" />
         <Stat label="Capacité d'épargne" value={fmt(ti - te, main)} hint={ti ? `${Math.round(((ti - te) / ti) * 100)} % des revenus` : undefined} />
-        <Stat label="Patrimoine net (dernier mois)" value={fmt((data[data.length - 1]?.Patrimoine as number) ?? 0, main)} tone="brand" />
+        <Stat label="Ce que tu possèdes, dettes déduites" value={fmt((data[data.length - 1]?.Patrimoine as number) ?? 0, main)} tone="brand" />
       </div>
       <Card title="Revenus et dépenses"><BarsChart data={data} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} /></Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Évolution du patrimoine financier"><LinesChart data={data} cur={main} lines={[{ key: 'Patrimoine', name: 'Patrimoine net', color: '#0f766e' }]} /></Card>
+        <Card title="Ce que tu possèdes, mois par mois"><LinesChart data={data} cur={main} lines={[{ key: 'Patrimoine', name: 'Patrimoine net', color: '#0f766e' }]} /></Card>
         <Card title="Évolution de l'endettement"><LinesChart data={data} cur={main} lines={[{ key: 'Endettement', name: 'Dettes restantes', color: '#f43f5e' }]} /></Card>
       </div>
       <Card title="Capacité d'épargne mensuelle"><BarsChart data={data} cur={main} bars={[{ key: "Capacité d'épargne", name: "Capacité d'épargne", color: '#0ea5e9' }]} /></Card>
@@ -173,7 +173,7 @@ function Exports() {
     const sh: { name: string; rows: Record<string, string | number>[] }[] = [];
     if (sets.txs) sh.push({ name: 'Transactions', rows: s.txs.filter((t) => t.date >= from && t.date <= to).sort((a, b) => (a.date < b.date ? -1 : 1)).map((t) => ({ Date: t.date, Type: KIND_LABEL[t.kind], Libellé: t.label, Bénéficiaire: t.payee ?? '', Compte: o.accName(t.accountId), 'Vers': t.toAccountId ? o.accName(t.toAccountId) : '', Catégorie: o.cat(t.categoryId)?.name ?? '', Montant: toMajor(t.amount, L.accCur(t.accountId)), Devise: L.accCur(t.accountId), [`En ${main}`]: toMajor(L.txMain(t), main), Projet: s.projects.find((p) => p.id === t.projectId)?.name ?? '', Note: t.notes ?? '' })) });
     if (sets.accounts) sh.push({ name: 'Comptes', rows: s.accounts.map((a) => ({ Compte: a.name, Établissement: a.institution ?? '', Type: a.type, Devise: a.currency, 'Solde initial': toMajor(a.initialBalance, a.currency), 'Solde actuel': toMajor(L.balances.get(a.id) ?? 0, a.currency), Ouverture: a.openedAt, Statut: a.archived ? 'archivé' : 'actif' })) });
-    if (sets.rules) sh.push({ name: 'Engagements', rows: s.rules.map((r) => ({ Nom: r.label, Type: r.kind, Montant: toMajor(r.amount, L.accCur(r.accountId)), Devise: L.accCur(r.accountId), Fréquence: r.freq, Début: r.startDate, Fin: r.endDate ?? '', Actif: r.active ? 'oui' : 'non' })) });
+    if (sets.rules) sh.push({ name: 'Factures et revenus', rows: s.rules.map((r) => ({ Nom: r.label, Type: r.kind, Montant: toMajor(r.amount, L.accCur(r.accountId)), Devise: L.accCur(r.accountId), Fréquence: r.freq, Début: r.startDate, Fin: r.endDate ?? '', Actif: r.active ? 'oui' : 'non' })) });
     if (sets.debts) sh.push({ name: 'Dettes et créances', rows: s.debts.map((d) => ({ Sens: d.direction, Personne: d.person, Initial: toMajor(d.initialAmount, d.currency), Remboursé: toMajor(L.debtPaid(d), d.currency), Reste: toMajor(L.debtRemaining(d), d.currency), Devise: d.currency, Échéance: d.dueDate ?? '', Taux: d.rate ?? 0 })) });
     if (sets.goals) sh.push({ name: 'Épargne', rows: s.goals.map((g) => ({ Objectif: g.name, Cible: toMajor(g.target, g.currency), Épargné: toMajor(L.goalSaved(g), g.currency), Devise: g.currency, Échéance: g.deadline ?? '' })) });
     if (sets.cotis) sh.push({ name: 'Cotisations', rows: s.cotisPayments.filter((p) => p.date >= from && p.date <= to).map((p) => { const c = s.cotisations.find((x) => x.id === p.cotisationId); return { Cotisation: c?.name ?? '', Participant: c?.participants.find((x) => x.id === p.participantId)?.name ?? '', Période: p.period, Date: p.date, Montant: toMajor(p.amount, c?.currency ?? main) }; }) });
@@ -181,7 +181,7 @@ function Exports() {
     if (sets.budgets) sh.push({ name: 'Budgets', rows: s.budgets.map((b) => { const u = L.budgetUsage(b); return { Catégorie: b.categoryId ? o.cat(b.categoryId)?.name ?? '' : 'Global', Période: b.period, Limite: toMajor(u.limit, main), Dépensé: toMajor(u.spent, main), Reste: toMajor(u.left, main) }; }) });
     return sh;
   };
-  const labels: Record<keyof typeof sets, string> = { txs: 'Transactions (période)', accounts: 'Comptes', rules: 'Engagements', debts: 'Dettes et créances', goals: 'Épargne', cotis: 'Cotisations (période)', projects: 'Projets', budgets: 'Budgets' };
+  const labels: Record<keyof typeof sets, string> = { txs: 'Transactions (période)', accounts: 'Comptes', rules: 'Factures et revenus prévus', debts: 'Dettes et créances', goals: 'Épargne', cotis: 'Cotisations (période)', projects: 'Projets', budgets: 'Budgets' };
   return (
     <Card title="Exporter les données" subtitle="Choisis la période et les données à inclure">
       <div className="grid gap-3 sm:grid-cols-2"><Field label="Du"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field><Field label="Au"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field></div>

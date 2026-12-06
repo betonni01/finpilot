@@ -52,18 +52,18 @@ function General() {
       <Card title="Profil et affichage">
         <div className="space-y-3">
           <Field label="Prénom"><Input defaultValue={st.userName ?? ''} onBlur={(e) => updateSettings({ userName: e.target.value })} /></Field>
-          <Field label="Devise principale" hint="Les taux sont recalculés automatiquement. Le taux de la nouvelle devise doit exister."><Select value={main} onChange={async (e) => { try { await changeMainCurrency(e.target.value); ui.toast('Devise principale modifiée'); } catch (err) { ui.toast((err as Error).message, 'err'); } }} options={currencyOptions} /></Field>
+          <Field label="Devise principale" hint="Les montants dans d'autres devises sont convertis automatiquement."><Select value={main} onChange={async (e) => { try { await changeMainCurrency(e.target.value); ui.toast('Devise principale modifiée'); } catch (err) { ui.toast((err as Error).message, 'err'); } }} options={currencyOptions} /></Field>
           <div><span className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-400">Apparence</span><ThemeChoice /></div>
           <Field label="Langue et format"><Select value="fr" onChange={() => {}} options={[{ value: 'fr', label: 'Français · JJ/MM/AAAA · 1 234,56' }]} /></Field>
         </div>
       </Card>
       <Card title="Application">
         <div className="space-y-3 text-sm">
-          <div className="flex items-center justify-between"><span>Mode hors connexion</span><Badge tone="green">Actif : données locales</Badge></div>
+          <div className="flex items-center justify-between"><span>Marche sans internet</span><Badge tone="green">Oui : tes données sont sur ce téléphone</Badge></div>
           <div className="flex items-center justify-between"><span>Installée comme application</span>{standalone ? <Badge tone="green">Oui</Badge> : install ? <Button size="sm" variant="soft" icon={<Smartphone size={14} />} onClick={() => install.prompt()}>Installer FINPILOT</Button> : <Badge>Via le menu du navigateur</Badge>}</div>
           <p className="text-xs text-slate-500">Sur iPhone : Safari › Partager › « Sur l'écran d'accueil ». Sur Android et ordinateur : menu du navigateur › « Installer l'application ».</p>
-          <div className="flex items-center justify-between"><span>Version</span><span className="text-slate-500">FINPILOT 1.0 · architecture locale d'abord</span></div>
-          <div className="flex items-center justify-between"><span>Synchronisation multiappareil</span>{sync?.enabled && sync.access ? <Badge tone="green">Active ({sync.email})</Badge> : <Badge>Non configurée</Badge>}</div>
+          <div className="flex items-center justify-between"><span>Version</span><span className="text-slate-500">FINPILOT 1.0</span></div>
+          <div className="flex items-center justify-between"><span>Sauvegarde en ligne</span>{sync?.enabled && sync.access ? <Badge tone="green">Active ({sync.email})</Badge> : <Badge>Non configurée</Badge>}</div>
         </div>
       </Card>
     </div>
@@ -236,7 +236,7 @@ function Backup() {
           <div className="flex justify-between"><span>Espace utilisé</span><span>{est.usage != null ? `${(est.usage / 1e6).toFixed(1)} Mo` : '-'}{est.quota ? ` sur ${(est.quota / 1e9).toFixed(1)} Go` : ''}</span></div>
           <div className="flex justify-between"><span>Stockage persistant</span>{est.persisted ? <Badge tone="green">Accordé</Badge> : <Badge tone="amber">Non garanti</Badge>}</div>
           <p className="text-xs text-slate-500">Si le stockage n'est pas persistant, le navigateur peut effacer les données en cas de manque d'espace : installe l'application et fais des sauvegardes régulières.</p>
-          <div className="flex justify-between"><span>Volume</span><span>{s.txs.length} opérations · {s.rules.length} engagements · {s.accounts.length} comptes</span></div>
+          <div className="flex justify-between"><span>Volume</span><span>{s.txs.length} opérations · {s.rules.length} paiements prévus · {s.accounts.length} comptes</span></div>
         </div>
       </Card>
       <Card title="Données">

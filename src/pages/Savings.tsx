@@ -42,8 +42,8 @@ export default function Savings() {
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvel objectif</Button>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Épargne totale" value={fmt(L.totalSavings(), main)} tone="good" />
-        <Stat label="Affectée aux objectifs" value={fmt(sum(goals.map((g) => L.conv(L.goalSaved(g), g.currency))), main)} />
-        <Stat label="Versements programmés / mois" value={fmt(sum(L.activeRules().filter((r) => r.kind === 'saving').map((r) => L.ruleMonthly(r))), main)} />
+        <Stat label="Réservée à tes objectifs" value={fmt(sum(goals.map((g) => L.conv(L.goalSaved(g), g.currency))), main)} />
+        <Stat label="Prévu chaque mois" value={fmt(sum(L.activeRules().filter((r) => r.kind === 'saving').map((r) => L.ruleMonthly(r))), main)} />
         <Stat label="Objectifs actifs" value={String(goals.length)} />
       </div>
 
@@ -53,7 +53,7 @@ export default function Savings() {
             <div className="text-xs text-slate-500">Dépenses essentielles mensuelles</div>
             <div className="num text-2xl font-semibold">{fmt(ess.total, main)}</div>
             <ul className="mt-2 space-y-0.5 text-xs text-slate-500">{ess.lines.map((l, i) => <li key={i} className="flex justify-between gap-2"><span className="truncate">{l.label}</span><span className="num">{fmt(l.amount, main)}</span></li>)}</ul>
-            {!ess.total && <p className="mt-2 text-xs text-amber-600">Marque tes charges comme essentielles dans « Engagements » pour calculer ce montant.</p>}
+            {!ess.total && <p className="mt-2 text-xs text-amber-600">Marque tes charges comme essentielles dans « Factures et revenus » pour calculer ce montant.</p>}
           </div>
           <div className="space-y-2">
             {[1, 3, 6].map((m) => (
@@ -81,7 +81,7 @@ export default function Savings() {
             const onTrack = !g.deadline || (eta != null && eta <= g.deadline);
             return (
               <div key={g.id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80 dark:bg-slate-900 dark:ring-slate-800">
-                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate font-medium">{g.name}</div><div className="text-xs text-slate-500">{g.accountId ? `sur ${s.accounts.find((a) => a.id === g.accountId)?.name}` : 'affecté sur tes comptes disponibles'}</div></div><div className="flex gap-1">{g.isEmergency && <Badge tone="green">Urgence</Badge>}<Badge tone={g.priority === 1 ? 'red' : g.priority === 2 ? 'amber' : 'slate'}>P{g.priority}</Badge></div></div>
+                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate font-medium">{g.name}</div><div className="text-xs text-slate-500">{g.accountId ? `sur ${s.accounts.find((a) => a.id === g.accountId)?.name}` : 'mis de côté sur tes comptes'}</div></div><div className="flex gap-1">{g.isEmergency && <Badge tone="green">Urgence</Badge>}<Badge tone={g.priority === 1 ? 'red' : g.priority === 2 ? 'amber' : 'slate'}>{g.priority === 1 ? 'Très important' : g.priority === 2 ? 'Important' : 'Plus tard'}</Badge></div></div>
                 <div className="mt-3 flex items-end justify-between"><Money v={saved} cur={g.currency} className="text-2xl font-semibold" /><span className="text-xs text-slate-500">sur {fmt(g.target, g.currency)}</span></div>
                 <div className="mt-2"><Progress value={g.target ? saved / g.target : 0} tone="brand" /></div>
                 <div className="mt-2 space-y-0.5 text-xs text-slate-500">

@@ -312,7 +312,7 @@ async function doSync(): Promise<SyncConfig | undefined> {
       await setConfig({ lastSeq: res.last_seq });
       if (!res.has_more) break;
     }
-    if (sent || received || conflicts) await db.audit.add({ at: nowIso(), entity: 'system', entityId: 'sync', action: 'update', summary: `Synchronisation : ${sent} envoyé(s), ${received} reçu(s)${conflicts ? `, ${conflicts} conflit(s) résolu(s) en faveur de la version la plus récente` : ''}` });
+    if (sent || received || conflicts) await db.audit.add({ at: nowIso(), entity: 'system', entityId: 'sync', action: 'update', summary: `Sauvegarde en ligne : ${sent} élément(s) envoyé(s), ${received} reçu(s) d'un autre appareil${conflicts ? `, ${conflicts} modifiée(s) des deux côtés (la plus récente est gardée)` : ''}` });
     const next = await setConfig({ lastSyncAt: nowIso(), lastError: null, stats: { sent, received, conflicts } });
     if (next.push) import('./push').then((m) => m.scheduleReminders()).catch(() => {});
     return next;

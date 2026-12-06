@@ -133,7 +133,7 @@ export default function Onboarding() {
                 <label className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">le</span><Input type="number" min={1} max={31} className="pl-8" value={rent.day} onChange={(e) => setRent({ ...rent, day: Number(e.target.value) })} aria-label="Jour de paiement" /></label>
               </div>
             </div>
-            <p className="px-1 text-xs text-slate-500 dark:text-slate-400">Les autres factures s'ajoutent plus tard dans Engagements.</p>
+            <p className="px-1 text-xs text-slate-500 dark:text-slate-400">Les autres factures s'ajoutent plus tard dans « Factures et revenus ».</p>
           </div>
         )}
         <div className="mt-auto pt-8">

@@ -27,7 +27,7 @@ export default function MyMoney() {
       <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Mon argent</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Patrimoine net : <b className="num text-slate-800 dark:text-slate-100">{fmt(L.netWorth(), main)}</b></p>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Tout ce que tu as, dettes déduites : <b className="num text-slate-800 dark:text-slate-100">{fmt(L.netWorth(), main)}</b></p>
         </div>
       </div>
       <div className="sticky top-[64px] z-20 -mx-4 bg-canvas/85 px-4 pb-3 pt-1 backdrop-blur-xl lg:top-0 dark:bg-night/85">

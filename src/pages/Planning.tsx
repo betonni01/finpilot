@@ -54,11 +54,11 @@ export default function Planning() {
       <Tabs value={h} onChange={setH} items={H} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`Disponible dans ${H.find((x) => x.value === h)?.label}`} value={M(data.r.end.free)} tone={data.r.end.free < 0 ? 'bad' : 'brand'} hint={`solde total ${M(data.r.end.balance)}`} />
-        <Stat label="Point bas sur la période" value={M(data.r.min.value)} tone={data.r.min.value < s.settings.safetyThreshold ? 'bad' : 'good'} hint={<span>le {fmtDate(data.r.min.date)} · <LevelBadge level={levelOf(data.r.min.value, L)} /></span>} />
-        <Stat label="Fourchette à l'horizon" value={<span className="text-base">{M(data.lo.end.free)} → {M(data.hi.end.free)}</span>} hint="pessimiste → optimiste" />
+        <Stat label="Ton solde le plus bas" value={M(data.r.min.value)} tone={data.r.min.value < s.settings.safetyThreshold ? 'bad' : 'good'} hint={<span>le {fmtDate(data.r.min.date)} · <LevelBadge level={levelOf(data.r.min.value, L)} /></span>} />
+        <Stat label="Entre le pire et le meilleur cas" value={<span className="text-base">{M(data.lo.end.free)} → {M(data.hi.end.free)}</span>} hint="pessimiste → optimiste" />
         <Stat label="Dépenses variables estimées" value={M(data.r.variableDaily) + '/j'} hint={data.r.variableSource} />
       </div>
-      <Card title="Trajectoire projetée" subtitle="Vert : disponible (scénario réaliste) · bleu : solde total · pointillés : scénarios optimiste et pessimiste">
+      <Card title="Ton solde dans le temps" subtitle="Vert : ce que tu pourras dépenser · bleu : tout ton argent · pointillés : cas favorable et défavorable">
         <BalanceChart data={data.chart} cur={main} threshold={s.settings.safetyThreshold} height={300} />
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">

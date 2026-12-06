@@ -14,7 +14,7 @@ export const KIND_LABEL: Record<TxKind, string> = {
   loan_out: 'Prêt accordé', loan_back: 'Remboursement reçu',
 };
 export const FREQ_LABEL: Record<Freq, string> = { once: 'Une seule fois', daily: 'Chaque jour', weekly: 'Chaque semaine', monthly: 'Chaque mois', quarterly: 'Chaque trimestre', yearly: 'Chaque année' };
-export const RULE_KIND_LABEL: Record<RuleKind, string> = { income: 'Revenu', expense: 'Charge / dépense', saving: 'Épargne programmée', debt_repay: 'Remboursement de dette', loan_back: 'Remboursement attendu', transfer: 'Transfert' };
+export const RULE_KIND_LABEL: Record<RuleKind, string> = { income: 'Revenu', expense: 'Facture ou dépense', saving: 'Épargne programmée', debt_repay: 'Remboursement de dette', loan_back: 'Remboursement attendu', transfer: 'Transfert' };
 export const METHODS = ['Carte bancaire', 'Virement', 'Prélèvement', 'Espèces', 'Mobile money', 'Chèque', 'Autre'].map((m) => ({ value: m, label: m }));
 
 export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; onClose: () => void; initial?: Partial<Tx>; onDelete?: () => void }) {

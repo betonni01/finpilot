@@ -12,7 +12,7 @@ interface Ev { date: string; type: EvType; label: string; amount?: number; cur?:
 const TYPE_META: Record<EvType, { label: string; color: string }> = {
   revenu: { label: 'Revenus', color: 'bg-emerald-500' }, charge: { label: 'Factures et charges', color: 'bg-rose-500' }, remboursement: { label: 'Remboursements', color: 'bg-violet-500' },
   cotisation: { label: 'Cotisations', color: 'bg-amber-500' }, epargne: { label: 'Épargne', color: 'bg-teal-500' }, projet: { label: 'Projets', color: 'bg-sky-500' },
-  echeance: { label: 'Échéances (dettes, objectifs)', color: 'bg-orange-500' }, reel: { label: 'Opérations réelles', color: 'bg-slate-400' },
+  echeance: { label: 'Échéances (dettes, objectifs)', color: 'bg-orange-500' }, reel: { label: 'Déjà payé ou reçu', color: 'bg-slate-400' },
 };
 
 export default function CalendarPage() {

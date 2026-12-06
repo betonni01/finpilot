@@ -67,10 +67,10 @@ export default function Dashboard() {
               <div className="num relative mt-1 text-4xl font-extrabold tracking-tight">{M(avail.value)}</div>
               <p className="mt-1 text-xs text-slate-500">Ce que tu peux dépenser {avail.next ? `d'ici le ${fmtDate(avail.next.date, 'day')}` : `jusqu'au ${fmtDate(avail.until, 'day')}`}, sans piocher dans tes échéances ni dans ta réserve.</p>
               <dl className="relative mt-4 space-y-1.5 text-sm">
-                <Row k="Liquidités sur les comptes" v={M(avail.liquid)} />
-                <Row k="− Épargne affectée" v={M(-avail.alloc)} muted />
-                <Row k={`− Engagements jusqu'au ${fmtDate(avail.until, 'day')}`} v={M(-avail.commitments)} muted />
-                <Row k="− Réserve de sécurité" v={M(-avail.reserve)} muted />
+                <Row k="Argent sur tes comptes" v={M(avail.liquid)} />
+                <Row k="− Mis de côté pour tes objectifs" v={M(-avail.alloc)} muted />
+                <Row k={`− Factures et paiements prévus jusqu'au ${fmtDate(avail.until, 'day')}`} v={M(-avail.commitments)} muted />
+                <Row k="− Minimum à toujours garder" v={M(-avail.reserve)} muted />
               </dl>
               {avail.next && <div className="mt-3 rounded-2xl bg-white/15 px-3 py-2 text-xs text-white">Prochain revenu certain : <b>{avail.next.label}</b> {M(avail.next.amount)} le {fmtDate(avail.next.date, 'day')}</div>}
             </div>
@@ -82,7 +82,7 @@ export default function Dashboard() {
                 <Row k="Revenus mensuels" v={M(rav.totalIncome)} strong />
                 {rav.charges.sort((a, b) => b.amount - a.amount).map((c, i) => <Row key={i} k={c.label} v={M(-c.amount)} muted badge={c.kind !== 'Charge' ? c.kind : undefined} />)}
               </div>
-              <Link to="/engagements" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Gérer les engagements <ChevronRight size={14} /></Link>
+              <Link to="/engagements" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline dark:text-brand-300">Voir les factures et revenus <ChevronRight size={14} /></Link>
             </div>
           </div>
         <Card title="Alertes" subtitle="Analyse automatique de tes données" pad={false}>
@@ -103,7 +103,7 @@ export default function Dashboard() {
         <Stat label="Solde total (liquidités)" value={M(L.liquidTotal())} hint={`dont espèces ${M(L.cashTotal())}`} onClick={() => nav('/comptes')} />
         <Stat label="Revenus du mois" value={M(data.income)} tone="good" hint={`Dépenses : ${M(data.expense)}`} onClick={() => nav('/analyses')} />
         <Stat label="Épargne totale" value={M(L.totalSavings())} onClick={() => nav('/epargne')} />
-        <Stat label="Engagements à 30 jours" value={M(data.commit30)} tone="warn" onClick={() => nav('/engagements')} />
+        <Stat label="À payer dans 30 jours" value={M(data.commit30)} tone="warn" onClick={() => nav('/engagements')} />
         <Stat label="Dettes restantes" value={M(L.totalDebts())} tone={L.totalDebts() > 0 ? 'bad' : 'default'} onClick={() => nav('/dettes')} />
         <Stat label="Créances à récupérer" value={M(L.totalClaims())} onClick={() => nav('/dettes')} />
         <Stat label="Patrimoine financier net" value={M(L.netWorth())} tone="brand" hint="comptes + créances − dettes" />
@@ -141,7 +141,7 @@ export default function Dashboard() {
                 );
               })}
             </ul>
-          ) : <p className="px-5 pb-5 text-sm text-slate-500">Rien de prévu. Ajoute tes revenus et charges récurrents dans « Engagements ».</p>}
+          ) : <p className="px-5 pb-5 text-sm text-slate-500">Rien de prévu. Ajoute tes revenus et charges récurrents dans « Factures et revenus ».</p>}
         </Card>
         <Card title="Fin de mois : 3 scénarios" subtitle={`au ${fmtDate(eom, 'long')}`}>
           <div className="space-y-3">

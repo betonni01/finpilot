@@ -54,7 +54,7 @@ function Purchase({ seed }: { seed: Partial<VirtualOp> | null }) {
   async function validate() {
     if (!res || !acc) return;
     const sched = expandOp(op, L);
-    const ok = await ui.confirm({ title: 'Valider cet achat ?', text: `L'achat sera ajouté à tes engagements (${sched.length} échéance(s), total ${fmt(res.cost.total, main)}). Il ne sera considéré comme payé qu'après confirmation de chaque échéance.`, confirmLabel: 'Ajouter aux engagements' });
+    const ok = await ui.confirm({ title: 'Valider cet achat ?', text: `L'achat sera ajouté à tes paiements prévus (${sched.length} échéance(s), total ${fmt(res.cost.total, main)}). Il ne sera considéré comme payé qu'après confirmation de chaque échéance.`, confirmLabel: 'Ajouter à mes paiements prévus' });
     if (!ok) return;
     const at = nowIso();
     const base: Omit<Rule, 'id' | 'label' | 'amount' | 'freq' | 'startDate'> = { kind: 'expense', accountId: acc, interval: 1, certainty: 'certaine', essential: false, active: true, createdAt: at, updatedAt: at, categoryId: op.mode === 'comptant' || op.mode === 'epargne' ? 'divers' : 'mensualites' };
@@ -69,7 +69,7 @@ function Purchase({ seed }: { seed: Partial<VirtualOp> | null }) {
     }
     const w = s.wishes.find((x) => x.name === op.label && x.status === 'envie');
     if (w) await save('wishes', { ...w, status: 'planifie', targetDate: op.date }, 'Achat planifié');
-    ui.toast('Achat ajouté aux engagements');
+    ui.toast('Achat ajouté à tes paiements prévus');
   }
   async function saveScenario() {
     await save('scenarios', { id: uid(), name: `${op.label} · ${fmt(op.amount, main)}`, createdAt: nowIso(), ops: [op], changes: [], kind: 'achat' }, 'Scénario enregistré');

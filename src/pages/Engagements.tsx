@@ -34,15 +34,15 @@ export default function Engagements() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Engagements" subtitle="Revenus, loyers, factures et épargne prévus. Rien n'est compté comme payé tant que tu ne le confirmes pas."
+      <PageHeader title="Factures et revenus" subtitle="Revenus, loyers, factures et épargne prévus. Rien n'est compté comme payé tant que tu ne le confirmes pas."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvelle opération planifiée</Button>} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="En retard" value={String(late.length)} tone={late.length ? 'bad' : 'default'} hint={late.length ? fmt(sum(late.map((p) => L.conv(p.remaining, L.accCur(p.rule.accountId)))), main) : 'aucun'} />
         <Stat label={`Sorties prévues (${horizon} j)`} value={fmt(outSum, main)} tone="warn" />
         <Stat label={`Entrées prévues (${horizon} j)`} value={fmt(inSum, main)} tone="good" />
-        <Stat label="Règles actives" value={String(s.rules.filter((r) => r.active).length)} hint={`${s.rules.length} au total`} />
+        <Stat label="Paiements réguliers actifs" value={String(s.rules.filter((r) => r.active).length)} hint={`${s.rules.length} au total`} />
       </div>
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'echeancier', label: 'Échéancier' }, { value: 'regles', label: 'Règles récurrentes' }, { value: 'abonnements', label: 'Abonnements' }, { value: 'historique', label: 'Historique' }]} />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'echeancier', label: 'À venir' }, { value: 'regles', label: 'Règles récurrentes' }, { value: 'abonnements', label: 'Abonnements' }, { value: 'historique', label: 'Historique' }]} />
 
       {tab === 'echeancier' && (
         <Card pad={false} title="Échéances à venir et en retard" action={<>

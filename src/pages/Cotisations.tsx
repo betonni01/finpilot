@@ -44,7 +44,7 @@ export default function Cotisations() {
   useEffect(() => { loadFollows().then(setFollows).catch(() => {}); }, []);
   return (
     <div className="space-y-5">
-      <PageHeader title="Tontines et cotisations" subtitle="Tontines, associations et tours. Ta part apparaît dans tes engagements."
+      <PageHeader title="Tontines et cotisations" subtitle="Tontines, associations et tours. Ta part apparaît dans tes paiements prévus."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={create}>Nouvelle cotisation</Button>} />
       {!list.length ? <Card><Empty icon={<Users size={36} />} title="Aucune cotisation" text="Crée une tontine ou une cotisation pour suivre qui a payé, les retards et le solde collectif." action={<Button variant="primary" onClick={() => setForm({})}>Créer</Button>} /></Card> : (
         <>
@@ -281,7 +281,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
         <div className="grid grid-cols-3 gap-3"><Field label={c.freq === 'once' ? 'Date limite' : 'Premier versement'}><Input type="date" value={c.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value })} /></Field><Field label="Fin"><Input type="date" value={c.endDate ?? ''} onChange={(e) => set({ endDate: e.target.value || null })} /></Field><Field label="Organisateur"><Input value={c.organizer ?? ''} onChange={(e) => set({ organizer: e.target.value })} /></Field></div>
         <Field label="Participants (un par ligne, dans l'ordre des bénéficiaires)" hint={`Écris « Moi » pour ta propre participation.${seats ? ` ${names.split('\n').filter((n) => n.trim()).length}/${seats} membres avec ta formule ${plan.name}.` : ''}`}><Textarea rows={5} value={names} onChange={(e) => setNames(e.target.value)} /></Field>
         <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
-          <Toggle checked={mine} onChange={setMine} label="Je participe : ajouter ma part à mes engagements" />
+          <Toggle checked={mine} onChange={setMine} label="Je participe : ajouter ma part à mes paiements prévus" />
           {mine && <Field label="Compte débité pour ma part"><Select value={c.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>}
         </div>
         <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">

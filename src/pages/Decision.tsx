@@ -49,7 +49,7 @@ export default function Decision() {
     const list = useOpt ? opt.placed.filter((p) => p.date).map((p) => p.op as Op) : ops;
     const acc = s.accounts.find((a) => !a.projectId && a.liquid && !a.archived);
     if (!acc) return ui.toast('Crée d\'abord un compte', 'err');
-    if (!(await ui.confirm({ title: 'Ajouter ces décisions à tes engagements ?', text: `${list.length} opération(s) planifiée(s) seront créées. Elles alimenteront tes prévisions et ne seront considérées comme exécutées qu'après confirmation.`, confirmLabel: 'Planifier' }))) return;
+    if (!(await ui.confirm({ title: 'Ajouter ces décisions à tes paiements prévus ?', text: `${list.length} opération(s) planifiée(s) seront créées. Elles alimenteront tes prévisions et ne seront considérées comme exécutées qu'après confirmation.`, confirmLabel: 'Planifier' }))) return;
     const at = nowIso();
     for (const op of list) {
       const amt = L.conv(op.amount, main, acc.currency);

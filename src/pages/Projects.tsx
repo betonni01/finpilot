@@ -33,9 +33,9 @@ export default function Projects() {
               <button key={p.id} onClick={() => setSel(p.id)} className="rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200/80 hover:ring-slate-300 dark:bg-slate-900 dark:ring-slate-800 dark:hover:ring-slate-700">
                 <div className="flex items-start justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="h-3 w-3 shrink-0 rounded-full" style={{ background: p.color ?? '#8b5cf6' }} /><span className="truncate font-medium">{p.name}</span></div><Badge tone={STATUS[p.status].tone}>{STATUS[p.status].label}</Badge></div>
                 <div className="mt-1 truncate text-xs text-slate-500">{p.domain}{p.description ? ` · ${p.description}` : ''}</div>
-                <div className="mt-3 grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-500">Budget</div><div className="num font-semibold">{fmt(p.budget, p.currency, { compact: true })}</div></div><div><div className="text-slate-500">Dépensé</div><div className="num font-semibold">{fmt(st.expenses, p.currency, { compact: true })}</div></div><div><div className="text-slate-500">Trésorerie</div><div className={cx('num font-semibold', st.treasury < 0 && 'text-rose-600')}>{fmt(st.treasury, p.currency, { compact: true })}</div></div></div>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-xs"><div><div className="text-slate-500">Budget</div><div className="num font-semibold">{fmt(p.budget, p.currency, { compact: true })}</div></div><div><div className="text-slate-500">Dépensé</div><div className="num font-semibold">{fmt(st.expenses, p.currency, { compact: true })}</div></div><div><div className="text-slate-500">En caisse</div><div className={cx('num font-semibold', st.treasury < 0 && 'text-rose-600')}>{fmt(st.treasury, p.currency, { compact: true })}</div></div></div>
                 <div className="mt-2"><Progress value={st.consumedPct} /></div>
-                <div className="mt-1 text-[11px] text-slate-500">{Math.round(st.consumedPct * 100)} % du budget consommé · engagé {fmt(st.committed, p.currency)}</div>
+                <div className="mt-1 text-[11px] text-slate-500">{Math.round(st.consumedPct * 100)} % du budget utilisé · déjà prévu {fmt(st.committed, p.currency)}</div>
               </button>
             );
           })}
@@ -115,7 +115,7 @@ function ProjectDetail({ p, onEdit }: { p: Project; onEdit: () => void }) {
         <Stat label="Budget initial" value={fmt(p.budget, c)} hint={`${Math.round(st.consumedPct * 100)} % consommé`} />
         <Stat label="Dépenses réelles" value={fmt(st.expenses, c)} tone="bad" hint={`engagées : ${fmt(st.committed, c)}`} />
         <Stat label="Budget restant" value={fmt(st.budgetLeft, c)} tone={st.budgetLeft < 0 ? 'bad' : 'good'} hint="budget − réel − engagé" />
-        <Stat label="Trésorerie disponible" value={fmt(st.treasury, c)} tone={st.treasury < 0 ? 'bad' : 'brand'} hint={pAcc ? `compte ${pAcc.name}` : 'apports + recettes − dépenses'} />
+        <Stat label="Argent en caisse" value={fmt(st.treasury, c)} tone={st.treasury < 0 ? 'bad' : 'brand'} hint={pAcc ? `compte ${pAcc.name}` : 'apports + recettes − dépenses'} />
         <Stat label="Recettes générées" value={fmt(st.revenues, c)} tone="good" hint={`prévues : ${fmt(st.plannedIncome, c)}`} />
         <Stat label="Financements et apports" value={fmt(st.financing, c)} hint={`dont personnel ${fmt(st.personalContrib, c)}`} />
         <Stat label="Résultat financier" value={fmt(st.result, c, { sign: true })} tone={st.result >= 0 ? 'good' : 'bad'} hint={st.financing ? `rentabilité ${(roi * 100).toFixed(0)} % des fonds engagés` : undefined} />

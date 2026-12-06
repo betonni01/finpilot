@@ -224,7 +224,7 @@ const PAGES: [RegExp, string, string][] = [
   [/famille/, '/famille', 'Famille'], [/abonnement|formule|forfait/, '/abonnement', 'ta formule'],
   [/puis je|me le permettre|permettre/, '/outils?afford=1', 'Puis-je me le permettre'],
   [/tableau de bord|synthese|tableau/, '/tableau', 'le tableau de bord'], [/accueil|maison|debut/, '/', 'l\'accueil'], [/transactions?|operations?|depenses|historique/, '/transactions', 'Transactions'],
-  [/comptes?|portefeuilles?|soldes?/, '/comptes', 'Comptes'], [/engagements?|factures|echeances|abonnements/, '/engagements', 'Engagements'],
+  [/comptes?|portefeuilles?|soldes?/, '/comptes', 'Comptes'], [/engagements?|factures|echeances|abonnements/, '/engagements', 'Factures et revenus'],
   [/calendrier|agenda/, '/calendrier', 'Calendrier'], [/simulat/, '/simulations', 'Simulations'], [/decision/, '/decision', 'Décisions'],
   [/planification|prevision|projection/, '/planification', 'Planification'], [/budgets?/, '/budgets', 'Budgets'], [/dettes?|creances?|prets?/, '/dettes', 'Dettes et créances'],
   [/epargne|objectifs?|fonds d'urgence/, '/epargne', 'Épargne'], [/cotisations?|tontines?/, '/cotisations', 'Cotisations'], [/projets?/, '/projets', 'Projets'],

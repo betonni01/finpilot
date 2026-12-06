@@ -124,7 +124,7 @@ export async function enableVault(pass: string, kind: 'code' | 'phrase' = 'phras
   await db.meta.put({ id: 'vault', ...w, createdAt: nowIso(), kind } as VaultMeta);
   openedWith = pass;
   await db.meta.delete('keys');
-  await db.audit.add({ at: nowIso(), entity: 'system', entityId: 'vault', action: 'create', summary: 'Coffre chiffré activé' });
+  await db.audit.add({ at: nowIso(), entity: 'system', entityId: 'vault', action: 'create', summary: 'Protection de tes données activée' });
 }
 
 export async function disableVault(_pass: string): Promise<never> {

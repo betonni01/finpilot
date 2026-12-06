@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { historyFloor, usePlan } from '../plan';
 import { useNavigate, Link } from 'react-router-dom';
 import { Mic, Square, Send, Check, X, Pencil, Volume2, VolumeX, RotateCcw } from 'lucide-react';
 import { useData } from '../state';
@@ -68,6 +69,7 @@ interface Pending {
 
 function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initialText?: string; woke?: boolean }) {
   const { s, L, main } = useData();
+  const plan = usePlan();
   const ctxRef = useRef({ accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref });
   ctxRef.current = { accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref };
   const voiceCtx = () => ctxRef.current;
@@ -261,7 +263,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
     }
     if (intent.type === 'incomplete') { setErr(`Il me manque ${intent.missing}. Peux-tu répéter avec ${intent.missing} ?`); setPhase('error'); await say(`Il me manque ${intent.missing}.`); return; }
     if (intent.type === 'question') {
-      const a = ask(L, t, askCtx.current);
+      const a = ask(L, t, askCtx.current, historyFloor(plan, L.ref));
       askCtx.current = a.ctx;
       setAnswer(a); setPhase('answer');
       const said = toSpoken(linesToSpeak(a));

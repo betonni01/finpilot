@@ -10,6 +10,8 @@ import { addDays, fmtDate, today } from '../engine/date';
 import { fmt } from '../engine/money';
 import { txEffectOn } from '../engine/ledger';
 import type { Account, AccountType, Tx } from '../engine/types';
+import { historyFloor, usePlan } from '../plan';
+import { OlderHidden } from '../ui/PlanGate';
 
 const TYPES: { value: AccountType; label: string }[] = [
   { value: 'banque', label: 'Compte bancaire' }, { value: 'epargne', label: 'Compte épargne' }, { value: 'especes', label: 'Espèces' },
@@ -192,13 +194,17 @@ function Reconcile({ a, onClose }: { a: Account | null; onClose: () => void }) {
 function AccountHistory({ a, onClose }: { a: Account; onClose: () => void }) {
   const { s, L } = useData();
   const o = useOptions();
-  const txs = s.txs.filter((t) => t.accountId === a.id || t.toAccountId === a.id).sort((x, y) => (x.date < y.date ? 1 : -1));
+  const hf = historyFloor(usePlan(), L.ref);
+  const all = s.txs.filter((t) => t.accountId === a.id || t.toAccountId === a.id).sort((x, y) => (x.date < y.date ? 1 : -1));
+  // Free : les soldes tiennent compte de tout, mais seules les opérations des derniers mois sont listées.
+  const txs = all.filter((t) => t.date >= hf.floor);
   let run = L.balances.get(a.id) ?? 0;
   const rows = txs.slice(0, 150).map((t) => { const e = txEffectOn(t, a.id); const r = { t, e, bal: run }; run -= e; return r; });
   return (
     <Modal open onClose={onClose} wide title={`Historique : ${a.name}`}>
       <div className="mb-3 flex flex-wrap gap-4 text-sm"><span>Solde actuel : <Money v={L.balances.get(a.id) ?? 0} cur={a.currency} className="font-semibold" /></span><span>Solde initial : <Money v={a.initialBalance} cur={a.currency} /> au {fmtDate(a.openedAt)}</span><span>{txs.length} opérations</span></div>
       <div className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+        {txs.length < all.length && <OlderHidden months={hf.months} className="mb-2" />}
         {rows.map(({ t, e, bal }) => (
           <div key={t.id} className="flex items-center justify-between gap-3 py-2">
             <div className="min-w-0"><div className="truncate font-medium">{t.label}</div><div className="text-xs text-slate-500">{fmtDate(t.date)} · {t.kind === 'transfer' ? (t.accountId === a.id ? `vers ${o.accName(t.toAccountId)}` : `depuis ${o.accName(t.accountId)}`) : o.cat(t.categoryId)?.name ?? ''}</div></div>

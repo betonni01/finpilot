@@ -1,6 +1,8 @@
 import uuid
 
 import pytest
+
+from tests.conftest import give_plan
 from rest_framework.test import APIClient
 
 PWD = "Un mot de passe solide 42"
@@ -30,7 +32,8 @@ def open_reg(settings):
 
 @pytest.mark.django_db
 def test_payer_and_organizer_sign_and_a_notice_has_no_amount(open_reg):
-    owner = auth_user(mail())
+    owner = auth_user(m := mail())
+    give_plan(m)
     member = auth_user(mail())
     board = sid()
     assert owner.put(f"/api/shares/{board}/", {"payload": "Y2lwaGVy", "owner_seat": "organizer"}, format="json").status_code == 200
@@ -66,7 +69,8 @@ def test_payer_and_organizer_sign_and_a_notice_has_no_amount(open_reg):
 
 @pytest.mark.django_db
 def test_both_sides_of_a_debt_can_sign(open_reg):
-    owner = auth_user(mail())
+    owner = auth_user(m := mail())
+    give_plan(m)
     other = auth_user(mail())
     board = sid()
     assert owner.put(f"/api/shares/{board}/", {"payload": "ZGVwdGU=", "owner_seat": "debtor"}, format="json").status_code == 200
@@ -84,7 +88,8 @@ def test_both_sides_of_a_debt_can_sign(open_reg):
 
 @pytest.mark.django_db
 def test_member_declares_a_direct_payment_and_organizer_answers(open_reg):
-    owner = auth_user(mail())
+    owner = auth_user(m := mail())
+    give_plan(m)
     member = auth_user(mail())
     board = sid()
     assert owner.put(f"/api/shares/{board}/", {"payload": "Y2lwaGVy", "owner_seat": "organizer"}, format="json").status_code == 200

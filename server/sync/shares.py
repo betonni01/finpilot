@@ -20,6 +20,15 @@ ROLES = {"payer", "organizer", "debtor", "creditor"}
 PATHS = {"/cotisations", "/dettes"}
 
 
+def _plan_refusal(user, feature: str, detail: str):
+    """Réponse 403 lisible par l'app quand la formule n'inclut pas la fonction."""
+    from .platform_ops import access_for
+    access = access_for(user)
+    if access["features"].get(feature):
+        return None, access
+    return Response({"code": "plan_required", "feature": feature, "detail": detail}, status=403), access
+
+
 def _payload_ok(raw) -> str | None:
     if not isinstance(raw, str) or not raw or len(raw) > MAX_PAYLOAD:
         return None
@@ -107,7 +116,15 @@ def share(request, pk):
             fields.append("owner_seat")
         row.save(update_fields=fields)
     else:
-        row = SharedBoard.objects.create(id=pk, owner=request.user, payload=payload, owner_seat=seat or "organizer")
+        # Nouveau suivi : réservé aux formules qui incluent le partage, dans la limite de tontines de la formule.
+        refusal, access = _plan_refusal(request.user, "sharing", "Le suivi partagé est inclus à partir d'Essentiel.")
+        if refusal:
+            return refusal
+        seat = seat or "organizer"
+        cap = (access.get("limits") or {}).get("cotisations")
+        if seat == "organizer" and cap and SharedBoard.objects.filter(owner=request.user, owner_seat="organizer").count() >= cap:
+            return Response({"code": "plan_limit", "limit": "cotisations", "detail": f"Ta formule permet {cap} tontine(s) suivie(s). Coupe un suivi ou passe à la formule supérieure."}, status=403)
+        row = SharedBoard.objects.create(id=pk, owner=request.user, payload=payload, owner_seat=seat)
     return Response({"updated_at": row.updated_at})
 
 
@@ -186,6 +203,12 @@ def claim(request, pk):
     taken = BoardClaim.objects.filter(board=row, seat=seat).exclude(user=request.user).first()
     if taken:
         return Response({"detail": "Cette place est déjà prise."}, status=403)
+    if row.owner_seat == "organizer" and not BoardClaim.objects.filter(board=row, user=request.user).exists():
+        # Les membres rejoignent gratuitement, mais le nombre de places suit la formule de l'organisateur.
+        from .platform_ops import access_for
+        cap = (access_for(row.owner).get("limits") or {}).get("participants")
+        if cap and BoardClaim.objects.filter(board=row).count() >= cap:
+            return Response({"code": "plan_limit", "limit": "participants", "detail": "Cette tontine a atteint le nombre de membres prévu par la formule de l'organisateur."}, status=403)
     BoardClaim.objects.update_or_create(board=row, user=request.user, defaults={"seat": seat})
     BoardWatch.objects.get_or_create(board=row, user=request.user)
     return Response({"seat": seat})

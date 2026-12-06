@@ -6,6 +6,8 @@ import { ExecuteForm } from '../ui/forms';
 import { addDays, addMonths, DAYS_FR, endOfMonth, fmtDate, monthLabel, startOfMonth, startOfWeek, today } from '../engine/date';
 import { occurrenceDates, occId, type PendingOcc } from '../engine/recurrence';
 import type { Rule } from '../engine/types';
+import { historyFloor, usePlan } from '../plan';
+import { OlderHidden } from '../ui/PlanGate';
 
 type EvType = 'revenu' | 'charge' | 'remboursement' | 'cotisation' | 'epargne' | 'projet' | 'echeance' | 'reel';
 interface Ev { date: string; type: EvType; label: string; amount?: number; cur?: string; status?: 'paid' | 'partial' | 'cancelled' | 'pending' | 'late'; rule?: Rule; remaining?: number }
@@ -17,6 +19,7 @@ const TYPE_META: Record<EvType, { label: string; color: string }> = {
 
 export default function CalendarPage() {
   const { s, L } = useData();
+  const hf = historyFloor(usePlan(), L.ref);
   const [view, setView] = useState<'mois' | 'semaine' | 'jour'>('mois');
   const [cursor, setCursor] = useState(today());
   const [sel, setSel] = useState(today());
@@ -39,9 +42,9 @@ export default function CalendarPage() {
     for (const d of s.debts) if (!d.archived && d.dueDate && d.dueDate >= range[0] && d.dueDate <= range[1]) out.push({ date: d.dueDate, type: 'echeance', label: `${d.direction === 'dette' ? 'Dette' : 'Créance'} : ${d.person}`, amount: L.debtRemaining(d), cur: d.currency });
     for (const g of s.goals) if (!g.archived && g.deadline && g.deadline >= range[0] && g.deadline <= range[1]) out.push({ date: g.deadline, type: 'echeance', label: `Objectif : ${g.name}`, amount: g.target, cur: g.currency });
     for (const p of s.projects) { if (p.archived) continue; if (p.startDate >= range[0] && p.startDate <= range[1]) out.push({ date: p.startDate, type: 'projet', label: `Lancement : ${p.name}` }); if (p.endDate && p.endDate >= range[0] && p.endDate <= range[1]) out.push({ date: p.endDate, type: 'projet', label: `Fin prévue : ${p.name}` }); }
-    for (const t of s.txs) if (!t.ruleId && t.date >= range[0] && t.date <= range[1]) out.push({ date: t.date, type: 'reel', label: t.label, amount: t.amount, cur: L.accCur(t.accountId), status: 'paid' });
+    for (const t of s.txs) if (!t.ruleId && t.date >= hf.floor && t.date >= range[0] && t.date <= range[1]) out.push({ date: t.date, type: 'reel', label: t.label, amount: t.amount, cur: L.accCur(t.accountId), status: 'paid' });
     return out.filter((e) => filters[e.type]);
-  }, [s, L, range[0], range[1], filters]); // eslint-disable-line
+  }, [s, L, range[0], range[1], filters, hf.floor]); // eslint-disable-line
   const byDay = useMemo(() => { const m = new Map<string, Ev[]>(); for (const e of events) m.set(e.date, [...(m.get(e.date) ?? []), e]); return m; }, [events]);
   const move = (n: number) => setCursor(view === 'mois' ? addMonths(startOfMonth(cursor), n) : addDays(cursor, n * (view === 'semaine' ? 7 : 1)));
   const days: string[] = [];
@@ -52,6 +55,7 @@ export default function CalendarPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Calendrier" subtitle="Revenus, factures, cotisations et échéances." />
+      {range[0] < hf.floor && <OlderHidden months={hf.months} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2"><Button size="sm" variant="ghost" icon={<ChevronLeft size={16} />} onClick={() => move(-1)} /><span className="min-w-44 text-center font-medium capitalize">{title}</span><Button size="sm" variant="ghost" icon={<ChevronRight size={16} />} onClick={() => move(1)} /><Button size="sm" onClick={() => { setCursor(today()); setSel(today()); }}>Aujourd'hui</Button></div>
         <Tabs value={view} onChange={setView} items={[{ value: 'mois', label: 'Mois' }, { value: 'semaine', label: 'Semaine' }, { value: 'jour', label: 'Jour' }]} />

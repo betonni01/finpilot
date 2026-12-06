@@ -280,6 +280,11 @@ def reminders(request):
     if not isinstance(items, list) or len(items) > 200:
         return Response({"detail": "Liste invalide."}, status=400)
     now = timezone.now()
+    from .platform_ops import access_for
+    if not access_for(request.user)["features"].get("reminders"):
+        # Formule sans rappels : on retire ceux qui restaient, l'app propose la formule.
+        Reminder.objects.filter(user=request.user, sent_at__isnull=True).delete()
+        return Response({"scheduled": 0, "plan_required": True, "feature": "reminders"})
     with transaction.atomic():
         Reminder.objects.filter(user=request.user, sent_at__isnull=True).delete()
         sent_keys = set(Reminder.objects.filter(user=request.user).values_list("key", flat=True))

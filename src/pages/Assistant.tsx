@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { historyFloor, usePlan } from '../plan';
 import { Link } from 'react-router-dom';
 import { Send, Bot } from 'lucide-react';
 import { useData } from '../state';
@@ -15,6 +16,7 @@ function Rich({ text }: { text: string }) {
 
 export default function Assistant() {
   const { L } = useData();
+  const plan = usePlan();
   const [q, setQ] = useState('');
   const [msgs, setMsgs] = useState<{ role: 'user' | 'bot'; text?: string; a?: Answer }[]>([]);
   const end = useRef<HTMLDivElement>(null);
@@ -23,7 +25,7 @@ export default function Assistant() {
     if (!text.trim()) return;
     // La dernière réponse dit de quoi on parlait : « et le mois dernier ? » s'y rattache.
     const prev = [...msgs].reverse().find((m) => m.role === 'bot')?.a?.ctx;
-    const a = ask(L, text, prev);
+    const a = ask(L, text, prev, historyFloor(plan, L.ref));
     setMsgs((m) => [...m, { role: 'user', text }, { role: 'bot', a }]);
     setQ('');
   };

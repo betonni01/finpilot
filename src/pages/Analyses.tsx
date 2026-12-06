@@ -8,8 +8,8 @@ import { addDays, addMonths, endOfMonth, fmtDate, monthLabel, startOfMonth, week
 import { fmt, sum, toMajor } from '../engine/money';
 import { exportSheets, exportRows } from '../ui/exporters';
 import { KIND_LABEL } from '../ui/forms';
-import { PlanGate, Upsell, useGuard } from '../ui/PlanGate';
-import { usePlan } from '../plan';
+import { OlderHidden, PlanGate, Upsell, useGuard } from '../ui/PlanGate';
+import { historyFloor, usePlan } from '../plan';
 
 export default function Analyses() {
   const [tab, setTab] = useState<'stats' | 'mensuel' | 'annuel' | 'exports'>('stats');
@@ -26,18 +26,22 @@ export default function Analyses() {
 }
 
 function Stats() {
-  const adv = usePlan().has('stats_advanced');
+  const plan = usePlan();
+  const adv = plan.has('stats_advanced');
   const { s, L, main } = useData();
   const o = useOptions();
+  const hf = historyFloor(plan, L.ref);
   const [months, setMonths] = useState('3');
-  const n = Number(months);
+  // Free : la comparaison ne remonte pas avant les mois visibles.
+  const n = hf.months ? Math.min(Number(months), hf.months - 1) : Number(months);
+  const compareOpts = [{ value: '1', label: 'vs mois dernier' }, { value: '3', label: 'vs moyenne 3 mois' }, { value: '6', label: 'vs moyenne 6 mois' }].filter((x) => !hf.months || Number(x.value) <= hf.months - 1);
   const ref = L.ref;
   const cur = { from: startOfMonth(ref), to: endOfMonth(ref) };
   const prevFrom = startOfMonth(addMonths(startOfMonth(ref), -n)), prevTo = addDays(startOfMonth(ref), -1);
   const now = L.expenseByCategory(cur.from, cur.to), prev = L.expenseByCategory(prevFrom, prevTo);
   const keys = [...new Set([...now.keys(), ...prev.keys()])];
   const rows = keys.map((k) => { const a = now.get(k) ?? 0, b = (prev.get(k) ?? 0) / n; return { k, name: o.cat(k)?.name ?? 'Sans catégorie', icon: o.cat(k)?.icon, a, b, d: b ? (a - b) / b : null }; }).sort((x, y) => y.a - x.a);
-  const period = { from: addDays(ref, -89), to: ref };
+  const period = { from: [addDays(ref, -89), hf.floor].sort()[1], to: ref };
   const exp = s.txs.filter((t) => t.date >= period.from && t.date <= period.to && L.classify(t) === 'depense');
   const payees = [...exp.reduce((m, t) => m.set(t.payee || t.label, (m.get(t.payee || t.label) ?? 0) + L.txMain(t)), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 10);
   const prio = ['essentielle', 'utile', 'confort', ''].map((p) => ({ name: p ? p[0].toUpperCase() + p.slice(1) : 'Non renseignée', value: sum(exp.filter((t) => (t.priority ?? '') === p).map((t) => L.txMain(t))), color: { essentielle: '#0ea5e9', utile: '#10b981', confort: '#f59e0b', '': '#cbd5e1' }[p]! })).filter((x) => x.value);
@@ -64,7 +68,7 @@ function Stats() {
           return <ul className="space-y-2 text-sm">{moved.map((r) => <li key={r.k} className="flex items-start gap-2"><span className={cx('mt-0.5 shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold', r.a > r.b ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300')}>{r.a > r.b ? '+' : ''}{Math.round((r.d ?? 0) * 100)} %</span><span>{r.icon} <b>{r.name}</b> : {fmt(r.a, main)} depuis le début du mois, pour {fmt(Math.round(r.b), main)} d'habitude à cette date.</span></li>)}</ul>;
         })()}
       </Card>
-      <Card title="Comparaison avec les mois précédents" action={<Select className="h-8 w-44 text-xs" value={months} onChange={(e) => setMonths(e.target.value)} options={[{ value: '1', label: 'vs mois dernier' }, { value: '3', label: 'vs moyenne 3 mois' }, { value: '6', label: 'vs moyenne 6 mois' }]} />} pad={false}>
+      <Card title="Comparaison avec les mois précédents" action={<Select className="h-8 w-44 text-xs" value={String(n)} onChange={(e) => setMonths(e.target.value)} options={compareOpts} />} pad={false}>
         <div className="px-4 pb-3 sm:px-5"><Table head={['Catégorie', 'Ce mois', 'Référence', 'Évolution']}>
           {rows.map((r) => <tr key={r.k}><td className={td}>{r.icon} {r.name}</td><td className={td}><Money v={r.a} cur={main} className="font-medium" /></td><td className={td}><Money v={Math.round(r.b)} cur={main} className="text-slate-500" /></td><td className={td}>{r.d == null ? <Badge>nouveau</Badge> : <Badge tone={r.d > 0.25 ? 'red' : r.d < -0.1 ? 'green' : 'slate'}>{r.d > 0 ? '+' : ''}{Math.round(r.d * 100)} %</Badge>}</td></tr>)}
         </Table></div>
@@ -82,6 +86,7 @@ function Stats() {
 
 function Monthly() {
   const { s, L, main } = useData();
+  const hf = historyFloor(usePlan(), L.ref);
   const o = useOptions();
   const [month, setMonth] = useState(addDays(startOfMonth(L.ref), -1).slice(0, 7));
   const from = month + '-01', to = endOfMonth(from);
@@ -98,9 +103,10 @@ function Monthly() {
   const balEnd = accountBalances(s.accounts, s.txs, to), balStart = accountBalances(s.accounts, s.txs, addDays(from, -1));
   const liquidIds = s.accounts.filter((a) => !a.projectId && a.liquid).map((a) => a.id);
   const tot = (m: Map<string, number>, ids: string[]) => sum(ids.map((id) => L.conv(m.get(id) ?? 0, L.accCur(id))));
-  const months = Array.from({ length: 18 }, (_, i) => addMonths(startOfMonth(L.ref), -i).slice(0, 7));
+  const months = Array.from({ length: 18 }, (_, i) => addMonths(startOfMonth(L.ref), -i).slice(0, 7)).filter((m) => m + '-01' >= hf.floor);
   return (
     <div className="space-y-4">
+      <OlderHidden months={hf.months} className="no-print" />
       <div className="no-print flex flex-wrap items-end gap-3"><Field label="Mois"><Select value={month} onChange={(e) => setMonth(e.target.value)} options={months.map((m) => ({ value: m, label: monthLabel(m) }))} /></Field><Button icon={<Printer size={16} />} onClick={() => window.print()}>Imprimer / PDF</Button></div>
       <Card className="print-area">
         <div className="mb-4 flex items-end justify-between border-b border-slate-100 pb-3 dark:border-slate-800"><div><div className="text-xs uppercase tracking-wide text-slate-500">Rapport mensuel FINPILOT</div><h2 className="text-xl font-semibold capitalize">{monthLabel(month)}</h2></div><div className="text-right text-xs text-slate-500">{s.settings.userName}<br />édité le {fmtDate(L.ref, 'long')}</div></div>
@@ -127,12 +133,14 @@ function Monthly() {
 function Yearly() {
   const { s, L, main } = useData();
   const [year, setYear] = useState(L.ref.slice(0, 4));
-  const years = [...new Set([L.ref.slice(0, 4), ...s.txs.map((t) => t.date.slice(0, 4))])].sort().reverse();
+  const hf = historyFloor(usePlan(), L.ref);
+  const years = [...new Set([L.ref.slice(0, 4), ...s.txs.map((t) => t.date.slice(0, 4))])].filter((y) => y >= hf.floor.slice(0, 4)).sort().reverse();
   const data = useMemo(() => {
     const out: Record<string, number | string>[] = [];
     for (let m = 1; m <= 12; m++) {
       const from = `${year}-${String(m).padStart(2, '0')}-01`; const to = endOfMonth(from);
       if (from > L.ref) break;
+      if (to < hf.floor) continue; // Free : mois cachés
       const bal = accountBalances(s.accounts, s.txs, to);
       const assets = sum(s.accounts.filter((a) => !a.projectId).map((a) => L.conv(bal.get(a.id) ?? 0, a.currency)));
       const debtAt = (dir: 'dette' | 'creance') => sum(s.debts.filter((d) => d.direction === dir && d.createdAt <= to).map((d) => { const paid = sum(s.txs.filter((t) => t.debtId === d.id && t.date <= to && t.kind === (dir === 'dette' ? 'debt_repay' : 'loan_back')).map((t) => L.conv(t.amount, L.accCur(t.accountId), d.currency))); return L.conv(Math.max(0, d.initialAmount - paid), d.currency); }));
@@ -141,10 +149,11 @@ function Yearly() {
       out.push({ label: monthLabel(from.slice(0, 7)).slice(0, 4) + '.', Revenus: income, Dépenses: expense, 'Capacité d\'épargne': income - expense, Patrimoine: assets + claims - debts, Endettement: debts });
     }
     return out;
-  }, [s, L, year]);
+  }, [s, L, year, hf.floor]);
   const ti = sum(data.map((d) => d.Revenus as number)), te = sum(data.map((d) => d.Dépenses as number));
   return (
     <div className="space-y-4">
+      <OlderHidden months={hf.months} className="no-print" />
       <div className="no-print flex items-end gap-3"><Field label="Année"><Select value={year} onChange={(e) => setYear(e.target.value)} options={years.map((y) => ({ value: y, label: y }))} /></Field><Button icon={<Printer size={16} />} onClick={() => window.print()}>Imprimer / PDF</Button></div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`Revenus ${year}`} value={fmt(ti, main)} tone="good" /><Stat label={`Dépenses ${year}`} value={fmt(te, main)} tone="bad" />

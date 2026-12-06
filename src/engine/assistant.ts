@@ -1,7 +1,7 @@
 import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_FR, monthLabel, monthsBetween, parts, startOfMonth, type DStr } from './date';
 import { convert, fmt, parseAmount, toMinor } from './money';
 import { answerApp } from './appguide';
-import { askMore, followUp, spendCtx, type AskCtx } from './askMore';
+import { askMore, followUp, periodOf, spendCtx, type AskCtx } from './askMore';
 import { capabilities, outOfScope, staleNote } from './limits';
 import { askRich, smallTalk } from './askRich';
 import { courtesy } from './politeness';
@@ -141,7 +141,17 @@ export function parseDate(q: string, ref: DStr): { date: DStr; month?: boolean; 
 
 const LVL_TXT: Record<Level, string> = { ok: '🟢 Achat raisonnable', tendu: '🟠 Achat possible mais tendu', risque: '🔴 Achat risqué' };
 
-export function ask(L: Ledger, asked: string, prev?: AskCtx): Answer {
+/** Formule Free : date la plus ancienne que Pito peut lire, et le nombre de mois visibles. */
+export interface AskLimits { floor?: DStr; months?: number }
+
+export function ask(L: Ledger, asked: string, prev?: AskCtx, lim?: AskLimits): Answer {
+  if (lim?.floor && lim.months) {
+    const per = periodOf(norm(smsToFrench(asked)), L.ref);
+    if (per.explicit && per.from < lim.floor) return {
+      text: [`Avec Free, je ne regarde que les ${lim.months} derniers mois, et ta question remonte plus loin. L'historique complet est inclus dans Essentiel.`, 'Tes anciennes opérations restent gardées et comptent dans tes soldes.'],
+      level: 'info', actions: [{ label: 'Voir Essentiel', to: '/abonnement?formule=essentiel' }],
+    };
+  }
   const a = answer(L, asked, prev);
   // L'assistant ne voit que ce qui est noté : si rien ne l'a été depuis une semaine, il le dit.
   if (a.fresh && L.s.accounts.length) { const n = staleNote(L); if (n) a.text.push(n); }

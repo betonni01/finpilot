@@ -14,6 +14,7 @@ import { disableShare, enableShare, loadFollows, publishCotisation, type Follow 
 import { TontineSignMount } from './Validation';
 import { MobilePay } from './Abonnement';
 import { PLANS, usePlan } from '../plan';
+import { useGuard } from '../ui/PlanGate';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone, standingOf } from '../engine/standing';
 import { StandingPill, ToConfirm, answerDeclared, readDeclared, type DeclaredLine } from '../ui/PayShare';
 import type { Cotisation, CotisPayment, Freq, MomoOperator } from '../engine/types';
@@ -73,6 +74,7 @@ function periodsOf(c: Cotisation, ref: string) {
 function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
   const { s, L } = useData();
   const ui = useUI();
+  const guard = useGuard();
   const [cell, setCell] = useState<{ pid: string; period: string } | null>(null);
   const [exp, setExp] = useState(false);
   const [exec, setExec] = useState(false);
@@ -138,7 +140,7 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
         <Stat label="Participants en retard" value={String(late.length)} tone={late.length ? 'bad' : 'good'} hint={late.length ? `${fmt(sum(late.map((l) => l.owed)), c.currency)} dus` : 'tout le monde est à jour'} />
       </div>
       <Card title={c.name} subtitle={`${c.organizer ? `Organisé par ${c.organizer} · ` : ''}${c.participants.length} participants · ${fmt(c.amount, c.currency)} ${c.freq !== 'once' ? FREQ_LABEL[c.freq].toLowerCase() : '(ponctuelle)'} · depuis le ${fmtDate(c.startDate)}`}
-        action={<><Button size="sm" variant="ghost" icon={<Share2 size={14} />} onClick={() => { setShareErr(''); setShare(true); }}>Suivi</Button><Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button></>} pad={false}>
+        action={<><Button size="sm" variant="ghost" icon={<Share2 size={14} />} onClick={() => { const open = () => { setShareErr(''); setShare(true); }; if (c.shareId) open(); else guard('sharing', open); }}>Suivi</Button><Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button></>} pad={false}>
         <div className="scroll-thin overflow-x-auto px-4 pb-4 sm:px-5">
           <table className="w-full text-sm">
             <thead><tr className="text-xs text-slate-500"><th className="py-2 pr-3 text-left font-medium">Participant</th>{periods.map((p) => <th key={p} className="px-1.5 py-2 text-center font-medium">{c.freq === 'once' ? 'Versement' : fmtDate(p, 'day').replace(/^\S+\s/, '')}</th>)}<th className="py-2 pl-3 text-right font-medium">Total</th></tr></thead>

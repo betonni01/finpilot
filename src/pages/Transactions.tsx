@@ -8,7 +8,7 @@ import { addDays, addMonths, endOfMonth, fmtDate, monthLabel, startOfMonth } fro
 import { fmt, toMajor } from '../engine/money';
 import { exportRows } from '../ui/exporters';
 import { useGuard } from '../ui/PlanGate';
-import { usePlan } from '../plan';
+import { historyFloor, usePlan } from '../plan';
 import { Link } from 'react-router-dom';
 import type { Tx } from '../engine/types';
 
@@ -18,11 +18,6 @@ const PERIODS = [
   { value: '90', label: '3 derniers mois' }, { value: 'year', label: 'Cette année' }, { value: 'all', label: 'Tout' }, { value: 'custom', label: 'Personnalisée' },
 ];
 
-/** Premier jour du mois, n mois avant la date donnée (AAAA-MM-JJ). */
-function backMonths(iso: string, n: number) {
-  const [y, m] = iso.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 10);
-}
 
 export default function Transactions() {
   const { s, L, main } = useData();
@@ -43,9 +38,8 @@ export default function Transactions() {
   const [sheet, setSheet] = useState(false);
   const plan = usePlan();
   const guard = useGuard();
-  const months = plan.has('history_full') ? undefined : plan.limit('history_months');
   // Free : on montre les derniers mois seulement. Les anciennes opérations restent gardées et comptent dans les soldes.
-  const floor = months ? backMonths(L.ref, months - 1) : '0000-01-01';
+  const { months, floor } = historyFloor(plan, L.ref);
 
   const range = useMemo(() => {
     const r = L.ref;

@@ -585,8 +585,9 @@ def access_for(user) -> dict:
         "plan": plan.code if plan else "decouverte",
         "plan_name": plan.name if plan else "Free",
         "status": sub.status if sub else "active",
-        "expires_at": sub.current_period_end if sub else None,
-        "grace_until": sub.grace_until if sub else None,
+        # Dates de l'abonnement seulement s'il donne la formule (pas pour une formule prêtée par la famille).
+        "expires_at": sub.current_period_end if sub and plan and sub.plan_id == plan.id else None,
+        "grace_until": sub.grace_until if sub and plan and sub.plan_id == plan.id else None,
         "features": features,
         "limits": plan.limits if plan else {},
         "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),

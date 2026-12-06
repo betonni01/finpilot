@@ -66,9 +66,11 @@ export function buildReminders(s: Snapshot, _detailed = false, ref = today()): R
   return items.sort((a, b) => a.fire_at.localeCompare(b.fire_at)).slice(0, 200);
 }
 
-export async function scheduleReminders() {
+/** Envoie les rappels au serveur. Renvoie false si la formule n'inclut pas les rappels (le serveur les refuse). */
+export async function scheduleReminders(): Promise<boolean> {
   const c = await getConfig();
-  if (!c?.push || !c.access) return;
+  if (!c?.push || !c.access) return true;
   const items = buildReminders(await snapshot(), false);
-  await api('/push/reminders/', { method: 'POST', body: JSON.stringify({ device: c.device, reminders: items }) });
+  const r = await api('/push/reminders/', { method: 'POST', body: JSON.stringify({ device: c.device, reminders: items }) });
+  return !r?.plan_required;
 }

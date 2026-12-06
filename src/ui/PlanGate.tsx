@@ -49,3 +49,13 @@ export function useGuard() {
     nav(`/abonnement?formule=${planFor(feature).code}`);
   };
 }
+
+/** Free : rappelle que les mois plus anciens sont gardés mais cachés, avec le chemin vers Essentiel. */
+export function OlderHidden({ months, className }: { months?: number; className?: string }) {
+  if (!months) return null;
+  return (
+    <Link to="/abonnement?formule=essentiel" className={`block rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700 dark:bg-gold-400/10 dark:text-gold-300 ${className ?? ''}`}>
+      Avec Free, tu vois les {months} derniers mois. Les opérations plus anciennes restent gardées et comptent dans tes soldes. <b>Voir tout l'historique avec Essentiel</b>
+    </Link>
+  );
+}

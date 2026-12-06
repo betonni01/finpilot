@@ -4,6 +4,7 @@ import { answerApp } from './appguide';
 import { askMore, followUp, spendCtx, type AskCtx } from './askMore';
 import { capabilities, outOfScope, staleNote } from './limits';
 import { askRich, smallTalk } from './askRich';
+import { courtesy } from './politeness';
 import { fixLocalWords } from './voice';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
@@ -153,6 +154,15 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
   if (/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b/i.test(question)) {
     if (prev && L.s.accounts.length) { const f = followUp(L, question, prev); if (f) return f; }
     question = question.replace(/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b(?:\s+(?:pour|avec))?\s*/i, '') || question;
+  }
+  // Bonnes manières : « merci beaucoup », « bonsoir Pito », « bonne année »… Une vraie demande entourée de
+  // politesse est traitée normalement, avec un mot d'accueil devant (« Bonsoir Awa ! » puis la réponse).
+  const polite = courtesy(question, { name: L.s.settings.userName });
+  if (polite.answer) return polite.answer;
+  if (polite.rest && polite.rest !== question) {
+    const a = answer(L, polite.rest, prev);
+    if (polite.lead) a.text.unshift(polite.lead);
+    return a;
   }
   const known = smallTalk(question, L.ref) ?? capabilities(question) ?? outOfScope(question);
   if (known) return known;

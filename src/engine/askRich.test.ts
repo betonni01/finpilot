@@ -52,7 +52,7 @@ const CASES: [string, string][] = [
   ['Combien j\'ai dépensé le week-end dernier ?', 'le week-end dernier : **12 600'],
   ['Combien je peux dépenser aujourd\'hui ?', 'par jour**'],
   ['Est-ce que je peux acheter une télé à 150 000 ?', ': télé à 150 000'],
-  ['Bonjour', 'Pose-moi une question'],
+  ['Bonjour', 'Que puis-je faire pour toi'],
   ['Merci', 'Avec plaisir'],
   ['On est quel jour ?', 'dimanche 6 décembre 2026'],
   ["C'est quoi le reste à vivre ?", '**reste à vivre**'],

@@ -36,13 +36,7 @@ const DEFS: [RegExp, string][] = [
 
 export function smallTalk(question: string, ref: DStr): Answer | null {
   const q = clean(question);
-  const ideas = ['Je peux dépenser combien par jour ?', "Combien j'ai dépensé ce mois ?", 'Que sais-tu faire ?'];
-  if (/^(?:bonjour|bonsoir|salut|coucou|hello|bjr|bsr|slt|cc|yo|hey|bonne journee)\b/.test(q) && q.split(' ').length <= 4) {
-    return { text: [`${new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'} ! Pose-moi une question sur ton argent, je réponds avec tes chiffres.`], level: 'info', suggestions: ideas };
-  }
-  if (/^(?:merci|mrc|thanks|super|parfait|top|genial|cool|ok merci|d'accord merci|c'est bon|ok|d'accord|dac)\b/.test(q) && q.split(' ').length <= 4) return { text: ['Avec plaisir. 🙂 Une autre question ?'], level: 'info' };
-  if (/^(?:ca va|comment (?:tu vas|vas tu|ca va)|tu vas bien|la forme)\b/.test(q) && q.split(' ').length <= 5) return { text: ['Ça va bien, merci ! Et toi, tu veux faire le point sur ton argent ?'], level: 'info', suggestions: ['Est-ce que je vais finir le mois ?', 'Je peux dépenser combien par jour ?', 'Où je peux couper pour économiser ?'] };
-  if (/^(?:au revoir|bye|a plus|a bientot|bonne nuit|ciao|tchao)\b/.test(q)) return { text: ['À bientôt ! Pense à noter tes dépenses du jour. 👋'], level: 'info' };
+  // Salutations, remerciements et autres bonnes manières : voir politeness.ts (appelé avant, dans ask()).
   if (/quel jour (?:on est|sommes nous|est on|nous sommes)|on est (?:le )?quel jour|quelle (?:est la )?date|la date (?:d'aujourd'hui|du jour)|aujourd'hui on est/.test(q)) return { text: [`Nous sommes le **${longDay(ref)}**.`], level: 'info' };
   if (/^(?:c'est quoi|c est quoi|qu'est ce que c'est|qu'est ce qu|que veut dire|ca veut dire quoi|definition|explique(?: moi)?|c'est quoi la difference)\b/.test(q) || /\bveut dire quoi\b/.test(q)) {
     for (const [re, txt] of DEFS) if (re.test(q)) return { text: [txt], level: 'info' };

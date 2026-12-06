@@ -5,14 +5,22 @@ import type { Account, Cotisation, Debt, DocFile, Goal, Occurrence, Rule, Settin
 import type { Table } from 'dexie';
 import { docBlob, readDocBytes, storeBlob } from './vault';
 import { setKey, setVaultMode } from './secure';
+import { SECRET, stripSecrets } from '../engine/auditView';
 
 type AnyRow = { id: string } & Record<string, unknown>;
 const T = (name: DataTable | 'docs') => (db as unknown as Record<string, Table<AnyRow, string>>)[name];
 
-function strip(o: unknown) {
-  if (!o || typeof o !== 'object') return o;
-  const { blob, ...rest } = o as Record<string, unknown>;
-  return blob ? { ...rest, blob: '[fichier]' } : rest;
+/** Le journal ne garde ni fichier ni donnée secrète (empreinte du code, clés de partage). */
+const strip = stripSecrets;
+
+/** Retire une fois pour toutes les données secrètes gardées par les anciennes versions du journal. */
+export async function scrubAudit() {
+  const FLAG = 'audit-scrub-1';
+  if (await db.meta.get(FLAG)) return;
+  const rows = await db.audit.toArray();
+  const dirty = rows.filter((r) => [r.before, r.after].some((o) => o && typeof o === 'object' && Object.keys(o as object).some((k) => SECRET.test(k))));
+  for (const r of dirty) await db.audit.put({ ...r, before: stripSecrets(r.before), after: stripSecrets(r.after) });
+  await db.meta.put({ id: FLAG, sealed: '1' });
 }
 
 /** Écriture tracée : chaque modification financière est historisée (quoi, quand, pourquoi). */

@@ -19,6 +19,7 @@ import { ExpiryBanner } from './pages/Abonnement';
 import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
+import { scrubAudit } from './db/repo';
 import { Users as UsersIcon, CreditCard } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
@@ -158,6 +159,7 @@ function Shell() {
   const isHome = loc.pathname === '/';
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => { refreshMe().catch(() => {}); }, []);
+  useEffect(() => { scrubAudit().catch(() => {}); }, []);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if ((e.key === 'n' || e.key === 'N') && !(e.target as HTMLElement)?.closest('input,textarea,select') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setAddInit(undefined); setAdd(true); } };
     window.addEventListener('keydown', h);

@@ -153,5 +153,11 @@ class Mailbox(models.Model):
     smtp_password = models.TextField(blank=True)
 
 
+class LegacyPassword(models.Model):
+    """Compte créé avant la connexion simplifiée : le serveur connaît encore le mot de passe lui-même, pas son dérivé.
+    Seuls ces comptes peuvent demander à l'application d'envoyer le mot de passe tel quel, une fois, pour passer au dérivé."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="legacy_password")
+
+
 # Modèles commerciaux et d'administration. Le coffre chiffré n'est pas lu ici.
 from .platform_models import *  # noqa: E402,F401,F403

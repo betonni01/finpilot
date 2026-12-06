@@ -182,3 +182,47 @@ def test_phone_login_and_derived_password():
     assert r.status_code == 200, r.data
     assert c.post("/api/auth/register/", {"email": "+229 01 97 12 34 56", "password": secret}, format="json").status_code == 400
     assert c.post("/api/auth/register/", {"email": "pas un numéro", "password": secret}, format="json").status_code == 400
+
+
+@pytest.mark.django_db
+def test_raw_password_only_for_old_accounts():
+    """Un compte récent ne demande jamais le mot de passe tel quel ; un ancien compte, si, une fois."""
+    from django.contrib.auth import get_user_model
+    from sync.identity import auth_secret
+    from sync.models import LegacyPassword
+    c = APIClient()
+    secret = auth_secret("Cotonou2026", "+2290197000001")
+    assert c.post("/api/auth/register/", {"email": "0197000001", "password": secret}, format="json").status_code == 201
+    r = c.post("/api/auth/token/", {"username": "0197000001", "password": "faux"}, format="json")
+    assert r.status_code == 401 and not r.data.get("legacy")
+    old = get_user_model().objects.create_user(username="ancien@x.fr", email="ancien@x.fr", password="Ancien mot 2025")
+    LegacyPassword.objects.create(user=old)
+    r = c.post("/api/auth/token/", {"username": "ancien@x.fr", "password": auth_secret("Ancien mot 2025", "ancien@x.fr")}, format="json")
+    assert r.status_code == 401 and r.data["legacy"] is True
+    tok = c.post("/api/auth/token/", {"username": "ancien@x.fr", "password": "Ancien mot 2025"}, format="json").data["access"]
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + tok)
+    new = auth_secret("Ancien mot 2025", "ancien@x.fr")
+    assert c.post("/api/auth/password/", {"old_password": "Ancien mot 2025", "new_password": new}, format="json").status_code == 200
+    assert not LegacyPassword.objects.filter(user=old).exists()
+
+
+@pytest.mark.django_db
+def test_replacing_key_or_wiping_needs_password():
+    c = APIClient()
+    tok = c.post("/api/auth/register/", {"email": "cle@x.fr", "password": "Mot de passe 2026"}, format="json").data["access"]
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + tok)
+    body = {"salt": "c2Fs", "wrapped": "d3JhcA==", "iter": 600000}
+    assert c.put("/api/sync/keyinfo/", body, format="json").status_code == 200
+    assert c.put("/api/sync/keyinfo/", {**body, "replace": True}, format="json").status_code == 403
+    assert c.put("/api/sync/keyinfo/", {**body, "replace": True, "proof": "Mot de passe 2026"}, format="json").status_code == 200
+    assert c.post("/api/sync/reset/", {"forget_key": True}, format="json").status_code == 403
+    assert c.post("/api/sync/reset/", {"forget_key": True, "proof": "Mot de passe 2026"}, format="json").status_code == 200
+
+
+def test_client_ip_ignores_forged_forwarded_for(settings, rf):
+    from sync.platform_ops import client_ip
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 2}
+    req = rf.get("/", HTTP_X_FORWARDED_FOR="6.6.6.6, 41.85.1.2, 104.22.17.40", REMOTE_ADDR="10.0.0.1")
+    assert client_ip(req) == "41.85.1.2"
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 0}
+    assert client_ip(req) == "10.0.0.1"

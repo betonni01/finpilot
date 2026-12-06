@@ -115,8 +115,16 @@ def token_portal(request) -> str:
 
 
 def client_ip(request) -> str:
-    raw = request.META.get("HTTP_X_FORWARDED_FOR", "") if request else ""
-    return ((raw.split(",")[0] if raw else "") or (request.META.get("REMOTE_ADDR") if request else "") or "")[:64]
+    """Adresse du client, lue comme la limite de tentatives (les premières valeurs de X-Forwarded-For peuvent être inventées)."""
+    if not request:
+        return ""
+    n = settings.REST_FRAMEWORK.get("NUM_PROXIES") or 0
+    raw = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if n and raw:
+        parts = [p.strip() for p in raw.split(",") if p.strip()]
+        if parts:
+            return parts[-min(n, len(parts))][:64]
+    return (request.META.get("REMOTE_ADDR") or "")[:64]
 
 
 def client_ua(request) -> str:

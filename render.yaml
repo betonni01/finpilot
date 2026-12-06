@@ -24,6 +24,9 @@ services:
         value: https://finpilot-pilotage.web.app
       - key: FINPILOT_REGISTRATION
         value: open
+      # Cloudflare puis le relais de Render : l'adresse du client est l'avant-dernière de X-Forwarded-For.
+      - key: FINPILOT_PROXIES
+        value: "2"
       - key: VAPID_SUBJECT
         value: mailto:admin@finpilot-pilotage.web.app
       - key: VAPID_PUBLIC_KEY

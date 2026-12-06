@@ -17,7 +17,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .accounts import mail_enabled, quota_bytes, register_user, registration_mode
-from .models import PushSubscription, Reminder, SyncRecord, Vault
+from .models import LegacyPassword, PushSubscription, Reminder, SyncRecord, Vault
 from .throttles import AuthThrottle
 
 User = get_user_model()
@@ -45,8 +45,11 @@ class LoginView(TokenObtainPairView):
         from rest_framework.exceptions import APIException
         try:
             response = super().post(request, *args, **kwargs)
-        except APIException:
+        except APIException as e:
             note_login_failure(request, username)
+            # Ancien compte : l'application peut alors réessayer une fois avec le mot de passe lui-même pour passer au dérivé.
+            if e.status_code == 401 and username and LegacyPassword.objects.filter(user__username=username).exists():
+                return Response({"detail": e.detail.get("detail", "Identifiants refusés.") if isinstance(e.detail, dict) else str(e.detail), "legacy": True}, status=401)
             raise
         if response.status_code >= 400:
             note_login_failure(request, username)
@@ -93,6 +96,9 @@ def keyinfo(request):
     if request.method == "PUT":
         if v.wrapped_key and not request.data.get("replace"):
             return Response({"detail": "Une clé existe déjà pour ce compte."}, status=409)
+        # Remplacer la clé rend les données illisibles pour les autres appareils : le mot de passe est exigé, pas seulement la session.
+        if v.wrapped_key and not request.user.check_password(str(request.data.get("proof", ""))):
+            return Response({"detail": "Mot de passe requis pour changer la clé."}, status=403)
         salt, wrapped = str(request.data.get("salt", "")), str(request.data.get("wrapped", ""))
         it = int(request.data.get("iter", 600_000))
         if not salt or not wrapped or it < 100_000:
@@ -165,7 +171,9 @@ def push(request):
 
 @api_view(["POST"])
 def reset_data(request):
-    """Efface les données synchronisées (la clé est conservée sauf demande)."""
+    """Efface les données synchronisées (la clé est conservée sauf demande). Demande le mot de passe, pas seulement la session."""
+    if not request.user.check_password(str(request.data.get("proof", ""))):
+        return Response({"detail": "Mot de passe incorrect."}, status=403)
     SyncRecord.objects.filter(user=request.user).delete()
     v = _vault(request.user)
     v.usage_bytes = 0
@@ -195,6 +203,7 @@ def change_password(request):
         return Response({"detail": " ".join(e.messages)}, status=400)
     user.set_password(new)
     user.save()
+    LegacyPassword.objects.filter(user=user).delete()
     from .accounts import revoke_sessions
     revoke_sessions(user)
     try:

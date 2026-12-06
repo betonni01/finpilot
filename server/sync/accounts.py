@@ -165,6 +165,8 @@ def password_reset_confirm(request):
         return Response({"detail": " ".join(e.messages)}, status=400)
     user.set_password(new)
     user.save()
+    from .models import LegacyPassword
+    LegacyPassword.objects.filter(user=user).delete()
     r.used = True
     r.save(update_fields=["used"])
     revoke_sessions(user)

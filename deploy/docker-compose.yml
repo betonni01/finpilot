@@ -23,6 +23,7 @@ services:
       DATABASE_URL: postgres://finpilot:${POSTGRES_PASSWORD}@db:5432/finpilot
       DJANGO_ALLOWED_HOSTS: ${DOMAIN},api,localhost
       DJANGO_CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+      FINPILOT_PROXIES: "1"
     depends_on:
       db: { condition: service_healthy }
 

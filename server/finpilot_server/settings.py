@@ -76,6 +76,9 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("FINPILOT_AUTH_RATE", "10/min"), "user": "600/min"},
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.UserRateThrottle"],
     "EXCEPTION_HANDLER": "rest_framework.views.exception_handler",
+    # Nombre de relais devant l'API (Render : 2, Cloudflare puis Render ; Docker avec Caddy : 1).
+    # L'adresse du client est lue à cette position en partant de la fin de X-Forwarded-For, que le client ne peut pas falsifier.
+    "NUM_PROXIES": int(os.environ.get("FINPILOT_PROXIES", "0")),
 }
 
 SIMPLE_JWT = {

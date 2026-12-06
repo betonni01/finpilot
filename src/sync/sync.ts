@@ -57,7 +57,7 @@ const listeners = new Set<Listener>();
 export function onConfig(l: Listener) { listeners.add(l); return () => listeners.delete(l); }
 
 // ------------------------------------------------------------------ HTTP
-export class ApiError extends Error { constructor(msg: string, public status: number) { super(msg); } }
+export class ApiError extends Error { constructor(msg: string, public status: number, public data: Record<string, unknown> = {}) { super(msg); } }
 async function raw(server: string, path: string, init: RequestInit = {}, token?: string) {
   let res: Response;
   try {
@@ -65,7 +65,7 @@ async function raw(server: string, path: string, init: RequestInit = {}, token?:
   } catch { throw new ApiError('Pas de connexion au serveur. Vérifie ta connexion internet, puis réessaie.', 0); }
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
-  if (!res.ok) throw new ApiError(data.detail || (res.status === 401 ? 'Session expirée, reconnecte-toi.' : `Erreur serveur (${res.status})`), res.status);
+  if (!res.ok) throw new ApiError(data.detail || (res.status === 401 ? 'Session expirée, reconnecte-toi.' : `Erreur serveur (${res.status})`), res.status, data);
   return data;
 }
 export async function api(path: string, init: RequestInit = {}) {
@@ -97,7 +97,8 @@ async function login(server: string, id: string, password: string) {
   try {
     return await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret }) });
   } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 401) throw e;
+    // Seul un compte créé avant la connexion simplifiée (le serveur le signale) reçoit le mot de passe tel quel, une seule fois.
+    if (!(e instanceof ApiError) || e.status !== 401 || !e.data.legacy) throw e;
     // Compte créé avant la connexion simplifiée : le serveur connaît encore le mot de passe lui-même. On le remplace par le dérivé.
     const old = await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password }) }).catch(() => { throw e; });
     await raw(server, '/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: password, new_password: secret }) }, old.access);
@@ -121,8 +122,9 @@ export async function connect(o: ConnectOpts): Promise<'new' | 'joined'> {
   const key = getKey();
   if (!info.has_key || o.restart) {
     if (!key) throw new Error('Clé locale indisponible.');
-    if (o.restart) await api('/sync/reset/', { method: 'POST', body: JSON.stringify({ forget_key: true }) });
-    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(o.password, key)), replace: true }) });
+    const proof = await authSecret(o.password, id);
+    if (o.restart) await api('/sync/reset/', { method: 'POST', body: JSON.stringify({ forget_key: true, proof }) });
+    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(o.password, key)), replace: true, proof }) });
     await markAllDirty();
     await setConfig({ enabled: true });
     await syncNow();
@@ -134,7 +136,7 @@ export async function connect(o: ConnectOpts): Promise<'new' | 'joined'> {
     if (!o.oldSecret) throw new KeyMismatch();
     serverKey = await unwrapKey(o.oldSecret, info).catch(() => { throw new Error('Ancien mot de passe ou ancienne phrase incorrect.'); });
     // désormais, le mot de passe seul ouvre la clé
-    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(o.password, serverKey)), replace: true }) });
+    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(o.password, serverKey)), replace: true, proof: await authSecret(o.password, id) }) });
   }
   const mode = o.mode ?? ((await hasLocalData()) ? 'merge' : 'replace');
   await adoptKey(serverKey);
@@ -170,7 +172,7 @@ export async function changePassword(oldPassword: string, newPassword: string) {
   await api('/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: await authSecret(oldPassword, id), new_password: await authSecret(newPassword, id) }) });
   const t = await raw(c.server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: await authSecret(newPassword, id) }) });
   await setConfig({ access: t.access, refresh: t.refresh });
-  await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(newPassword, key)), replace: true }) });
+  await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(newPassword, key)), replace: true, proof: await authSecret(newPassword, id) }) });
 }
 
 /** Dérivé à envoyer quand le serveur demande le mot de passe (suppression du compte…). */

@@ -13,6 +13,12 @@ from sync.platform_ops import totp_now
 PWD = "Un mot de passe solide 42"
 
 
+
+@pytest.fixture(autouse=True)
+def _admin_bootstrap(settings):
+    settings.FINPILOT_BOOTSTRAP_ADMIN = "admin@x.fr"
+    settings.FINPILOT_ADMIN_ENROLL_KEY = "cle-test"
+
 def reg(email):
     return APIClient().post("/api/auth/register/", {"email": email, "password": PWD}, format="json")
 
@@ -25,7 +31,7 @@ def auth(r):
 
 def portal(email):
     c = APIClient()
-    r = c.post("/api/pilotage/login/", {"username": email, "password": PWD}, format="json")
+    r = c.post("/api/pilotage/login/", {"username": email, "password": PWD, "enroll_key": "cle-test"}, format="json")
     assert r.status_code == 200, r.data
     if r.data.get("enrollment"):
         c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
@@ -181,7 +187,12 @@ def test_account_security_and_admin_cannot_see_vault(settings):
 @pytest.mark.django_db
 def test_admin_login_requires_authenticator():
     reg("admin@x.fr")
-    first = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD}, format="json")
+    # Mot de passe juste mais pas de clé d'activation : pas d'enrôlement (un mot de passe volé ne suffit pas).
+    nokey = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD}, format="json")
+    assert nokey.status_code == 401 and nokey.data["need_enroll_key"] is True and "secret" not in nokey.data
+    bad = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": "faux"}, format="json")
+    assert bad.status_code == 401 and "secret" not in bad.data
+    first = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": "cle-test"}, format="json")
     assert first.status_code == 200 and first.data["enrollment"] is True and "refresh" not in first.data
     assert first.data["otpauth"].startswith("otpauth://totp/")
     bare = APIClient()
@@ -245,10 +256,35 @@ def test_welcome_month_for_existing_users():
 
 
 @pytest.mark.django_db
-def test_portal_accepts_password_from_app():
+def test_portal_accepts_password_from_app(settings):
     from sync.identity import auth_secret
+    settings.FINPILOT_BOOTSTRAP_ADMIN = "chef@x.fr"
     c = APIClient()
     c.post("/api/auth/register/", {"email": "chef@x.fr", "password": auth_secret("Cotonou2026", "chef@x.fr")}, format="json")
-    r = c.post("/api/pilotage/login/", {"username": "chef@x.fr", "password": "Cotonou2026"}, format="json")
+    r = c.post("/api/pilotage/login/", {"username": "chef@x.fr", "password": "Cotonou2026", "enroll_key": "cle-test"}, format="json")
     assert r.status_code == 200 and r.data.get("enrollment"), r.data
     assert c.post("/api/pilotage/login/", {"username": "chef@x.fr", "password": "mauvais"}, format="json").status_code == 401
+
+
+@pytest.mark.django_db
+def test_first_account_is_not_admin_unless_named(settings):
+    settings.FINPILOT_BOOTSTRAP_ADMIN = ""
+    r = reg("premier@x.fr")
+    assert r.status_code == 201 and r.data["is_staff"] is False
+    assert APIClient().get("/api/health/").data["first_user"] is False
+
+
+@pytest.mark.django_db
+def test_someone_else_registering_first_gets_no_admin_rights(settings):
+    settings.FINPILOT_BOOTSTRAP_ADMIN = "admin@x.fr"
+    assert reg("intrus@x.fr").data["is_staff"] is False
+    # la base n'est plus vide : plus aucun compte ne devient admin tout seul
+    assert reg("admin@x.fr").data["is_staff"] is False
+
+
+@pytest.mark.django_db
+def test_enrollment_refused_when_server_has_no_key(settings):
+    settings.FINPILOT_ADMIN_ENROLL_KEY = ""
+    reg("admin@x.fr")
+    r = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": "x"}, format="json")
+    assert r.status_code == 403 and "FINPILOT_ADMIN_ENROLL_KEY" in r.data["detail"]

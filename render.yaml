@@ -16,6 +16,9 @@ services:
         value: "0"
       - key: DJANGO_SECRET_KEY
         generateValue: true
+      # Clé demandée une seule fois pour activer la double authentification d'un administrateur.
+      - key: FINPILOT_ADMIN_ENROLL_KEY
+        generateValue: true
       - key: DATABASE_URL
         sync: false
       - key: FINPILOT_CORS_ORIGINS
@@ -24,9 +27,6 @@ services:
         value: https://finpilot-pilotage.web.app
       - key: FINPILOT_REGISTRATION
         value: open
-      # Cloudflare puis le relais de Render : l'adresse du client est l'avant-dernière de X-Forwarded-For.
-      - key: FINPILOT_PROXIES
-        value: "2"
       - key: VAPID_SUBJECT
         value: mailto:admin@finpilot-pilotage.web.app
       - key: VAPID_PUBLIC_KEY
@@ -47,11 +47,3 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
-      # Réveil gratuit : la même valeur va dans le service externe qui appelle /api/tick/ toutes les 10 minutes.
-      - key: FINPILOT_TICK_KEY
-        generateValue: true
-
-  # Tâches planifiées payantes retirées (décision du 6 déc 2026 : pas de service payant).
-  # Elles sont remplacées par /api/tick/, appelé gratuitement de l'extérieur (voir deploy/REVEIL.md).
-  # Pour reprendre plutôt les services payants : reprendre les deux services « cron »
-  # (send_reminders toutes les 5 minutes, platform_tick toutes les heures) du render.yaml du commit 629d452.

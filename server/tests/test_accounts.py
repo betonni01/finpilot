@@ -5,6 +5,12 @@ from rest_framework.test import APIClient
 PWD = "Un mot de passe solide 42"
 
 
+
+@pytest.fixture(autouse=True)
+def _admin_bootstrap(settings):
+    settings.FINPILOT_BOOTSTRAP_ADMIN = "admin@x.fr"
+    settings.FINPILOT_ADMIN_ENROLL_KEY = "cle-test"
+
 def reg(email, invite="", c=None):
     c = c or APIClient()
     return c.post("/api/auth/register/", {"email": email, "password": PWD, "invite": invite}, format="json")
@@ -19,7 +25,7 @@ def auth(r):
 def portal(email):
     from sync.platform_ops import totp_now
     c = APIClient()
-    r = c.post("/api/pilotage/login/", {"username": email, "password": PWD}, format="json")
+    r = c.post("/api/pilotage/login/", {"username": email, "password": PWD, "enroll_key": "cle-test"}, format="json")
     assert r.status_code == 200, r.data
     if r.data.get("enrollment"):
         c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")

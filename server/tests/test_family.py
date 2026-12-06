@@ -5,6 +5,12 @@ PWD = "Un mot de passe solide 42"
 FID = "famille-test-0123456789"
 
 
+
+@pytest.fixture(autouse=True)
+def _admin_bootstrap(settings):
+    settings.FINPILOT_BOOTSTRAP_ADMIN = "admin@x.fr"
+    settings.FINPILOT_ADMIN_ENROLL_KEY = "cle-test"
+
 def reg(email):
     r = APIClient().post("/api/auth/register/", {"email": email, "password": PWD}, format="json")
     c = APIClient()

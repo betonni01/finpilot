@@ -106,6 +106,10 @@ FINPILOT_SIGNUPS_PER_HOUR = int(os.environ.get("FINPILOT_SIGNUPS_PER_HOUR", "300
 FINPILOT_PUBLIC_URL = os.environ.get("FINPILOT_PUBLIC_URL", "")
 # Clé secrète du réveil externe (/api/tick/) : rappels, expirations, serveur gardé éveillé. Vide = désactivé.
 FINPILOT_TICK_KEY = os.environ.get("FINPILOT_TICK_KEY", "")
+# Sur une base vide, seul ce compte (e-mail ou numéro) devient administrateur à l'inscription. Vide : personne.
+FINPILOT_BOOTSTRAP_ADMIN = os.environ.get("FINPILOT_BOOTSTRAP_ADMIN", "").strip()
+# Clé à saisir pour activer la double authentification d'un administrateur (preuve d'accès au serveur, en plus du mot de passe).
+FINPILOT_ADMIN_ENROLL_KEY = os.environ.get("FINPILOT_ADMIN_ENROLL_KEY", "").strip()
 # Paiements en mode test (bouton « Confirmer le paiement test ») : ouverts en développement, réservés à l'équipe en production.
 FINPILOT_TEST_PAYMENTS = os.environ.get("FINPILOT_TEST_PAYMENTS", "1" if DEBUG else "0") == "1"
 

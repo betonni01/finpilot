@@ -30,7 +30,7 @@ Ouvre ensuite `https://ton-domaine` :
 
 ## Partager FINPILOT avec d'autres personnes
 
-1. **Le premier compte créé sur le serveur devient administrateur** : crée le tien en premier.
+1. **Compte administrateur** : sur une base vide, seul le compte indiqué dans `FINPILOT_BOOTSTRAP_ADMIN` (ton e-mail ou ton numéro) devient administrateur à l'inscription. Sans cette variable, personne ne le devient tout seul. Pour activer la double authentification de l'admin, il faut aussi la clé `FINPILOT_ADMIN_ENROLL_KEY` (à générer sur Render) : le mot de passe seul ne suffit pas.
 2. Par défaut, l'inscription se fait **sur invitation**. Dans l'application : menu Serveur › Administration › « Créer un code d'invitation », puis « Copier le message » et envoie-le (WhatsApp, SMS, e-mail). Le code peut servir une ou plusieurs fois, avec une date d'expiration.
    En ligne de commande : `docker compose exec api python manage.py create_invite --uses 5 --days 30`.
 3. La personne ouvre l'adresse de l'application, choisit « Créer mon compte », saisit le code et choisit sa propre phrase secrète.

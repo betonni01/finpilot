@@ -2,6 +2,8 @@
 import csv
 from datetime import timedelta
 import hmac
+
+from django.conf import settings
 import hashlib
 import io
 
@@ -86,6 +88,17 @@ def pilot_login(request):
         note_login_failure(request, username)
         return _err("Identifiants refusés.", 401)
     if not member.totp_enabled:
+        # Le mot de passe seul ne suffit pas pour activer la double authentification : il faut aussi la clé
+        # d'activation réglée sur le serveur (Render › Environment). Un mot de passe volé ne donne donc pas l'admin.
+        key = settings.FINPILOT_ADMIN_ENROLL_KEY
+        given = str(request.data.get("enroll_key") or "").strip()
+        if not key:
+            return _err("Double authentification pas encore activable : ajoute la variable FINPILOT_ADMIN_ENROLL_KEY sur le serveur.", 403)
+        if not given:
+            return Response({"detail": "Saisis la clé d'activation (variable FINPILOT_ADMIN_ENROLL_KEY sur Render).", "need_enroll_key": True}, status=401)
+        if not hmac.compare_digest(given.encode(), key.encode()):
+            note_login_failure(request, username)
+            return _err("Clé d'activation incorrecte.", 401)
         secret = new_totp_secret()
         member.totp_pending_enc = seal(secret)
         member.save(update_fields=["totp_pending_enc"])

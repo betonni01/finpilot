@@ -41,9 +41,15 @@ def revoke_sessions(user):
     Vault.objects.update_or_create(user=user, defaults={"tokens_after": timezone.now()})
 
 
+def bootstrap_login() -> str:
+    from .identity import normalize_login
+    raw = getattr(settings, "FINPILOT_BOOTSTRAP_ADMIN", "")
+    return normalize_login(raw) if raw else ""
+
+
 def registration_mode():
-    if not User.objects.exists():
-        return "bootstrap"  # premier compte = administrateur, sans invitation
+    if not User.objects.exists() and bootstrap_login():
+        return "bootstrap"  # base vide : le compte désigné par FINPILOT_BOOTSTRAP_ADMIN devient administrateur
     return settings.FINPILOT_REGISTRATION if settings.FINPILOT_REGISTRATION in ("open", "invite", "closed") else "invite"
 
 
@@ -60,6 +66,9 @@ def register_user(email, password, invite_code=""):
         raise ValueError("Numéro de téléphone ou adresse e-mail invalide.")
     with transaction.atomic():
         mode = registration_mode()
+        if mode == "bootstrap" and email != bootstrap_login():
+            # Un autre compte arrive en premier : inscription ordinaire, sans aucun droit d'administration.
+            mode = settings.FINPILOT_REGISTRATION if settings.FINPILOT_REGISTRATION in ("open", "invite", "closed") else "invite"
         if mode == "closed":
             raise ValueError("Les inscriptions sont fermées sur ce serveur.")
         invite = None

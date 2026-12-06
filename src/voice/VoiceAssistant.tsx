@@ -264,7 +264,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
             </button>
             <div className="min-h-5 text-center text-sm text-slate-500">
               {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêts.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : 'Touche le micro pour parler'}
-              {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-400">{Math.round(loadPct)} %</div>}
+              {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-500">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}
           </div>

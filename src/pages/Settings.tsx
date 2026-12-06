@@ -92,7 +92,7 @@ function Rates() {
             <td className={td}><Input className="h-8 w-36" type="number" step="any" defaultValue={+r.rate.toPrecision(8)} onBlur={(e) => { const v = Number(e.target.value); if (v > 0 && v !== r.rate) upd(r.currency, v).then(() => ui.toast('Taux mis à jour')); }} /></td>
             <td className={td + ' num text-xs text-slate-500'}>{(1 / r.rate).toLocaleString('fr-FR', { maximumFractionDigits: 4 })} {r.currency}</td>
             <td className={td + ' text-xs'}>{fmtDate(r.updatedAt?.slice(0, 10))}</td>
-            <td className={td}>{!['XOF', 'XAF'].includes(r.currency) && <button className="text-slate-400 hover:text-rose-600" onClick={() => remove('rates', r.currency, 'Devise retirée')}><Trash2 size={14} /></button>}</td></tr>
+            <td className={td}>{!['XOF', 'XAF'].includes(r.currency) && <button className="text-slate-500 hover:text-rose-600" onClick={() => remove('rates', r.currency, 'Devise retirée')}><Trash2 size={14} /></button>}</td></tr>
         ))}
       </Table>
       <div className="mt-4 flex flex-wrap items-end gap-2">
@@ -119,7 +119,7 @@ function Categories() {
             <ul className="space-y-1.5">{s.categories.filter((c) => c.group === g).map((c) => (
               <li key={c.id} className={`flex items-center justify-between gap-2 text-sm ${c.archived ? 'opacity-50' : ''}`}>
                 <span className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.color }} /><span className="truncate">{c.icon} {c.name}</span>{c.essential && <Badge tone="violet">essentielle</Badge>}{c.financing && <Badge tone="blue">financement</Badge>}</span>
-                <button className="text-slate-400 hover:text-slate-700" onClick={() => setEdit(c)}><Pencil size={14} /></button>
+                <button className="text-slate-500 hover:text-slate-700" onClick={() => setEdit(c)}><Pencil size={14} /></button>
               </li>
             ))}</ul>
           </Card>

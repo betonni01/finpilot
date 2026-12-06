@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useData } from '../state';
-import { EmbeddedCtx, cx } from '../ui/ui';
+import { EmbeddedCtx, Skeleton, cx } from '../ui/ui';
 import { fmt } from '../engine/money';
 import { PlanGate } from '../ui/PlanGate';
 
@@ -38,7 +38,7 @@ export default function MyMoney() {
           ))}
         </div>
       </div>
-      <Suspense fallback={<div className="py-16 text-center text-sm text-slate-400">Chargement…</div>}>
+      <Suspense fallback={<Skeleton />}>
         <EmbeddedCtx.Provider value={true}><div key={seg.k} className="anim-fade">{seg.el}</div></EmbeddedCtx.Provider>
       </Suspense>
     </div>

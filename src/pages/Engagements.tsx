@@ -102,9 +102,9 @@ export default function Engagements() {
                         <td className={td + ' whitespace-nowrap text-xs'}>{r.active ? fmtDate(nextOf(r)) || 'terminée' : '-'}</td>
                         <td className={td + ' text-xs'}>{o.accName(r.accountId)}</td>
                         <td className={td + ' whitespace-nowrap text-right'}>
-                          <button className="rounded p-1.5 text-slate-400 hover:text-slate-700" title="Modifier" onClick={() => setForm(r)}><Pencil size={15} /></button>
-                          <button className="rounded p-1.5 text-slate-400 hover:text-slate-700" title={r.active ? 'Suspendre' : 'Réactiver'} onClick={() => save('rules', { ...r, active: !r.active }, r.active ? 'Règle suspendue' : 'Règle réactivée')}>{r.active ? <Pause size={15} /> : <Play size={15} />}</button>
-                          <button className="rounded p-1.5 text-slate-400 hover:text-rose-600" title="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer cette règle ?', text: 'Les transactions déjà exécutées sont conservées. Les échéances futures disparaissent des prévisions.', danger: true })) { await remove('rules', r.id, `Règle supprimée : ${r.label}`); ui.toast('Règle supprimée'); } }}><Trash2 size={15} /></button>
+                          <button className="rounded p-1.5 text-slate-500 hover:text-slate-700" title="Modifier" onClick={() => setForm(r)}><Pencil size={15} /></button>
+                          <button className="rounded p-1.5 text-slate-500 hover:text-slate-700" title={r.active ? 'Suspendre' : 'Réactiver'} onClick={() => save('rules', { ...r, active: !r.active }, r.active ? 'Règle suspendue' : 'Règle réactivée')}>{r.active ? <Pause size={15} /> : <Play size={15} />}</button>
+                          <button className="rounded p-1.5 text-slate-500 hover:text-rose-600" title="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer cette règle ?', text: 'Les transactions déjà exécutées sont conservées. Les échéances futures disparaissent des prévisions.', danger: true })) { await remove('rules', r.id, `Règle supprimée : ${r.label}`); ui.toast('Règle supprimée'); } }}><Trash2 size={15} /></button>
                         </td>
                       </tr>
                     ))}

@@ -53,7 +53,7 @@ export default function Documents() {
         actions={<label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-sm font-medium text-white hover:bg-brand-700 dark:bg-brand-500 dark:text-slate-950"><Upload size={16} />Importer (PDF, photo)<input type="file" multiple accept="image/*,application/pdf" className="hidden" onChange={(e) => upload(e.target.files)} /></label>} />
       <Card>
         <div className="grid gap-2 sm:grid-cols-3">
-          <div className="relative"><Search size={16} className="absolute left-3 top-3 text-slate-400" /><Input className="pl-9" placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <div className="relative"><Search size={16} className="absolute left-3 top-3 text-slate-500" /><Input className="pl-9" placeholder="Rechercher…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           <Select value={cat} onChange={(e) => setCat(e.target.value)} options={[{ value: '', label: 'Toutes les catégories' }, ...CATS.map((c) => ({ value: c, label: c }))]} />
           <div className="flex items-center"><Toggle checked={arch} onChange={setArch} label="Afficher les archives" /></div>
         </div>
@@ -69,11 +69,11 @@ export default function Documents() {
                 <Select className="mt-1 h-7 text-xs" value={d.category} onChange={(e) => save('docs', { ...d, category: e.target.value }, 'Document reclassé')} options={CATS.map((c) => ({ value: c, label: c }))} />
                 {d.linkId && <div className="mt-1 truncate text-[11px] text-slate-500"><Link2 size={11} className="mr-0.5 inline" />{linkLabel(d)}</div>}
                 <div className="mt-1.5 flex gap-1">
-                  <button className="rounded p-1 text-slate-400 hover:text-slate-700" title="Voir" onClick={() => setView(d)}><Eye size={15} /></button>
-                  <button className="rounded p-1 text-slate-400 hover:text-slate-700" title="Télécharger" onClick={async () => download(await docBlob(d), d.name)}><Download size={15} /></button>
-                  <button className="rounded p-1 text-slate-400 hover:text-slate-700" title="Associer à une opération" onClick={() => setLink(d)}><Link2 size={15} /></button>
-                  <button className="rounded p-1 text-slate-400 hover:text-slate-700" title={d.archived ? 'Désarchiver' : 'Archiver'} onClick={() => save('docs', { ...d, archived: !d.archived }, d.archived ? 'Document désarchivé' : 'Document archivé')}><Archive size={15} /></button>
-                  <button className="rounded p-1 text-slate-400 hover:text-rose-600" title="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer ce document ?', text: d.name, danger: true })) await remove('docs', d.id, 'Document supprimé'); }}><Trash2 size={15} /></button>
+                  <button className="rounded p-1 text-slate-500 hover:text-slate-700" title="Voir" onClick={() => setView(d)}><Eye size={15} /></button>
+                  <button className="rounded p-1 text-slate-500 hover:text-slate-700" title="Télécharger" onClick={async () => download(await docBlob(d), d.name)}><Download size={15} /></button>
+                  <button className="rounded p-1 text-slate-500 hover:text-slate-700" title="Associer à une opération" onClick={() => setLink(d)}><Link2 size={15} /></button>
+                  <button className="rounded p-1 text-slate-500 hover:text-slate-700" title={d.archived ? 'Désarchiver' : 'Archiver'} onClick={() => save('docs', { ...d, archived: !d.archived }, d.archived ? 'Document désarchivé' : 'Document archivé')}><Archive size={15} /></button>
+                  <button className="rounded p-1 text-slate-500 hover:text-rose-600" title="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer ce document ?', text: d.name, danger: true })) await remove('docs', d.id, 'Document supprimé'); }}><Trash2 size={15} /></button>
                 </div>
               </div>
             </div>
@@ -90,7 +90,7 @@ export default function Documents() {
 function Thumb({ d, onClick }: { d: DocFile; onClick: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => { if (!d.mime.startsWith('image/')) return; let u = ''; let off = false; docBlob(d).then((b) => { if (off) return; u = URL.createObjectURL(b); setUrl(u); }).catch(() => {}); return () => { off = true; if (u) URL.revokeObjectURL(u); }; }, [d]);
-  return <button onClick={onClick} className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">{url ? <img src={url} alt="" className="h-full w-full object-cover" /> : d.mime === 'application/pdf' ? <FileText className="text-rose-500" /> : <ImageIcon className="text-slate-400" />}</button>;
+  return <button onClick={onClick} className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">{url ? <img src={url} alt="" className="h-full w-full object-cover" /> : d.mime === 'application/pdf' ? <FileText className="text-rose-500" /> : <ImageIcon className="text-slate-500" />}</button>;
 }
 
 function Preview({ d, onClose }: { d: DocFile; onClose: () => void }) {

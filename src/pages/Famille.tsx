@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home as HomeIcon, Link2, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { useData } from '../state';
-import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Progress, Select, cx, useUI } from '../ui/ui';
+import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Progress, Select, Skeleton, cx, useUI } from '../ui/ui';
 import { Upsell } from '../ui/PlanGate';
 import { refreshPlan } from '../plan';
 import { getConfig } from '../sync/sync';
@@ -70,7 +70,7 @@ export default function Famille() {
     } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
 
-  if (online === null) return <div className="py-16 text-center text-sm text-slate-400">Chargement…</div>;
+  if (online === null) return <Skeleton rows={2} />;
   if (!online) return <div><PageHeader title="Famille" /><Upsell feature="family" text="Jusqu'à 5 comptes dans la famille, chacun avec toutes les fonctions Pro, et un budget commun de la maison. Crée d'abord ton compte FINPILOT en ligne." /></div>;
 
   // Invitation reçue (par lien ou en attente sur ce compte)
@@ -151,7 +151,7 @@ export default function Famille() {
           <ul className="space-y-1.5 text-sm">{fam.members.map((m) => (
             <li key={m.email} className="flex items-center justify-between gap-2">
               <span className="truncate">{m.email}{m.owner && <Badge tone="green" className="ml-2">créateur</Badge>}{m.status === 'pending' && <Badge tone="gold" className="ml-2">invité</Badge>}</span>
-              {fam.owner && !m.owner && <button aria-label={`Retirer ${m.email}`} className="p-1 text-slate-400 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: `Retirer ${m.email} ?`, danger: true }))) return; await uninvite(m.email); load(); }}><Trash2 size={15} /></button>}
+              {fam.owner && !m.owner && <button aria-label={`Retirer ${m.email}`} className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: `Retirer ${m.email} ?`, danger: true }))) return; await uninvite(m.email); load(); }}><Trash2 size={15} /></button>}
             </li>))}</ul>
           {fam.owner && fam.members.length < fam.max && (
             <form className="mt-3 flex gap-2" onSubmit={async (e) => { e.preventDefault(); try { await invite(email.trim()); setLastInvite(email.trim()); setEmail(''); load(); } catch (err) { ui.toast((err as Error).message, 'err'); } }}>
@@ -176,7 +176,7 @@ export default function Famille() {
               <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold', e.kind === 'depense' ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300')}>{e.kind === 'depense' ? '↑' : '↓'}</span>
               <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{e.label}</span><span className="text-xs text-slate-500">{who(e.author)} · {fmtDate(e.date)}</span></span>
               <span className={cx('num text-sm font-semibold', e.kind === 'depense' ? 'text-rose-600' : 'text-brand-700 dark:text-brand-300')}>{e.kind === 'depense' ? '−' : '+'}{fmt(e.amount, e.currency)}</span>
-              {(fam.owner || e.author === fam.me) && <button aria-label="Supprimer" className="p-1 text-slate-400 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: 'Supprimer cette ligne ?', danger: true }))) return; await deleteEntry(e.id); load(); }}><Trash2 size={15} /></button>}
+              {(fam.owner || e.author === fam.me) && <button aria-label="Supprimer" className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: 'Supprimer cette ligne ?', danger: true }))) return; await deleteEntry(e.id); load(); }}><Trash2 size={15} /></button>}
             </li>))}
           {!now.length && <li className="px-5 py-4 text-sm text-slate-500">Aucune ligne ce mois.</li>}
         </ul>

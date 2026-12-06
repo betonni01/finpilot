@@ -60,15 +60,32 @@ export default function Budgets() {
         <span className="min-w-36 text-center text-sm font-medium capitalize">{monthLabel(ref.slice(0, 7))}</span>
         <Button size="sm" variant="ghost" icon={<ChevronRight size={16} />} onClick={() => setOffset(Math.min(0, offset + 1))} disabled={offset >= 0} />
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        <Stat label="Budgets mensuels (catégories)" value={fmt(totalBudget, main)} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Stat label="Prévu ce mois" value={fmt(totalBudget, main)} />
         <Stat label="Dépensé" value={fmt(totalSpent, main)} tone={totalSpent > totalBudget ? 'bad' : 'default'} />
-        <Stat label="Reste" value={fmt(totalBudget - totalSpent, main)} tone={totalBudget - totalSpent < 0 ? 'bad' : 'good'} />
+        <div className="col-span-2 sm:col-span-1"><Stat label="Reste" value={fmt(totalBudget - totalSpent, main)} tone={totalBudget - totalSpent < 0 ? 'bad' : 'good'} /></div>
       </div>
       {adv ? <Split /> : <Upsell compact feature="budget_advanced" />}
       {!rows.length ? <Card><Empty title="Aucun budget" text="Fixe une enveloppe par catégorie (courses, loisirs…) ou un budget global. FINPILOT t'alerte à chaque palier." action={<Button variant="primary" onClick={() => setForm({})}>Créer un budget</Button>} /></Card> : (
         <Card pad={false}>
-          <div className="px-4 pb-3 sm:px-5">
+          <ul className="divide-y divide-slate-100 sm:hidden dark:divide-slate-800">
+            {rows.map(({ b, u }) => (
+              <li key={b.id}>
+                <button className="w-full px-4 py-3.5 text-left transition active:bg-slate-50 dark:active:bg-white/5" onClick={() => setForm(b)}>
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate font-semibold">{o.cat(b.categoryId ?? undefined)?.icon} {name(b)}</span>
+                    <Money v={u.left} cur={main} colored className="shrink-0 text-sm font-bold" />
+                  </div>
+                  <div className="mt-2"><Progress value={u.pct} /></div>
+                  <div className="mt-1.5 flex justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span className="num">{fmt(u.spent, main)} sur {fmt(u.limit, main)}</span>
+                    <span>{Math.round(u.pct * 100)} % · {b.period === 'monthly' ? 'mois' : b.period === 'weekly' ? 'semaine' : 'année'}</span>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden px-4 pb-3 sm:block sm:px-5">
             <Table head={['Budget', 'Période', 'Consommation', 'Dépensé', 'Limite', 'Reste', '']}>
               {rows.map(({ b, u }) => (
                 <tr key={b.id}>
@@ -79,8 +96,8 @@ export default function Budgets() {
                   <td className={td}><Money v={u.limit} cur={main} /></td>
                   <td className={td}><Money v={u.left} cur={main} colored className="font-semibold" /></td>
                   <td className={td + ' whitespace-nowrap text-right'}>
-                    <button className="rounded p-1.5 text-slate-400 hover:text-slate-700" onClick={() => setForm(b)}><Pencil size={15} /></button>
-                    <button className="rounded p-1.5 text-slate-400 hover:text-rose-600" onClick={async () => { if (await ui.confirm({ title: 'Supprimer ce budget ?', danger: true })) await remove('budgets', b.id, 'Budget supprimé'); }}><Trash2 size={15} /></button>
+                    <button className="rounded p-1.5 text-slate-500 hover:text-slate-700" onClick={() => setForm(b)}><Pencil size={15} /></button>
+                    <button className="rounded p-1.5 text-slate-500 hover:text-rose-600" onClick={async () => { if (await ui.confirm({ title: 'Supprimer ce budget ?', danger: true })) await remove('budgets', b.id, 'Budget supprimé'); }}><Trash2 size={15} /></button>
                   </td>
                 </tr>
               ))}
@@ -108,7 +125,7 @@ function BudgetForm({ initial, onClose }: { initial: Partial<Budget> | null; onC
     ui.toast(initial?.id ? 'Votre budget a été mis à jour.' : 'Budget enregistré.'); onClose();
   }
   return (
-    <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier le budget' : 'Nouveau budget'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
+    <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier le budget' : 'Nouveau budget'} footer={<>{initial?.id && <Button variant="ghost" className="mr-auto text-rose-600" icon={<Trash2 size={16} />} onClick={async () => { if (await ui.confirm({ title: 'Supprimer ce budget ?', danger: true })) { await remove('budgets', initial.id!, 'Budget supprimé'); onClose(); } }}>Supprimer</Button>}<Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
       <div className="space-y-3">
         <Field label="Catégorie"><Select value={b.categoryId ?? ''} onChange={(e) => set({ categoryId: e.target.value || null })} options={[{ value: '', label: 'Budget global (toutes dépenses)' }, ...o.catOpts('expense')]} /></Field>
         <div className="grid grid-cols-2 gap-3">
@@ -151,7 +168,7 @@ function Split() {
           return (
             <div key={p.k} className="rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
               <div className="flex items-center gap-2 text-sm font-bold"><span className={'h-2.5 w-2.5 rounded-full ' + p.tone} />{p.k}</div>
-              <div className="num mt-1 text-xl font-extrabold">{Math.round(pct * 100)} %<span className="ml-1 text-xs font-semibold text-slate-400">conseillé {Math.round(p.goal * 100)} %</span></div>
+              <div className="num mt-1 text-xl font-extrabold">{Math.round(pct * 100)} %<span className="ml-1 text-xs font-semibold text-slate-500">conseillé {Math.round(p.goal * 100)} %</span></div>
               <div className="text-xs text-slate-500 dark:text-slate-400">{fmt(Math.round(p.v), main)} par mois · {p.text}</div>
               <div className={'mt-1 text-xs font-semibold ' + (ok ? 'text-brand-700 dark:text-brand-300' : 'text-amber-600')}>{ok ? 'Bien' : p.k === 'Épargne' ? `Vise ${fmt(Math.round(income * p.goal), main)} par mois` : `À réduire de ${fmt(Math.round(p.v - income * p.goal), main)} par mois`}</div>
             </div>

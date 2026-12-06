@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Delete, Paperclip } from 'lucide-react';
+import { ChevronDown, Delete, Paperclip, Trash2 } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Button, Field, Input, Modal, MoneyInput, Select, Textarea, Toggle, useUI, Badge, cx } from './ui';
 import { addDoc, convertBetween, executeOccurrence, newTx, save } from '../db/repo';
@@ -17,7 +17,7 @@ export const FREQ_LABEL: Record<Freq, string> = { once: 'Une seule fois', daily:
 export const RULE_KIND_LABEL: Record<RuleKind, string> = { income: 'Revenu', expense: 'Charge / dépense', saving: 'Épargne programmée', debt_repay: 'Remboursement de dette', loan_back: 'Remboursement attendu', transfer: 'Transfert' };
 export const METHODS = ['Carte bancaire', 'Virement', 'Prélèvement', 'Espèces', 'Mobile money', 'Chèque', 'Autre'].map((m) => ({ value: m, label: m }));
 
-export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: Partial<Tx> }) {
+export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; onClose: () => void; initial?: Partial<Tx>; onDelete?: () => void }) {
   const { s, L, main } = useData();
   const o = useOptions();
   const ui = useUI();
@@ -94,7 +94,7 @@ export function TxForm({ open, onClose, initial }: { open: boolean; onClose: () 
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={editing ? "Modifier l'opération" : 'Nouvelle opération'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
+    <Modal open={open} onClose={onClose} title={editing ? "Modifier l'opération" : 'Nouvelle opération'} footer={<>{editing && onDelete && <Button variant="ghost" className="mr-auto text-rose-600" icon={<Trash2 size={16} />} onClick={onDelete}>Supprimer</Button>}<Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
       <div className="space-y-3">
         <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-white/5">
           {(['expense', 'income', 'transfer'] as TxKind[]).map((k) => (
@@ -287,7 +287,7 @@ function AmountPad({ value, currency, kind, onChange }: { value: number | null; 
   return (
     <div>
       <div className={cx('num py-3 text-center text-5xl font-extrabold tracking-tight', kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'text-brand-600 dark:text-brand-400' : kind === 'transfer' ? 'text-sky-600' : 'text-slate-900 dark:text-white')}>
-        {shown}<span className="ml-2 text-lg font-bold text-slate-400">{currency === 'XOF' || currency === 'XAF' ? 'F' : currency}</span>
+        {shown}<span className="ml-2 text-lg font-bold text-slate-500">{currency === 'XOF' || currency === 'XAF' ? 'F' : currency}</span>
       </div>
       <div className="grid grid-cols-3 gap-2">
         {keys.map((k) => (

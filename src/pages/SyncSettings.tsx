@@ -108,9 +108,9 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
         {info?.first_user && create && <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-500/10 dark:text-brand-300">Premier compte : il sera administrateur.</p>}
         {screen ? (
           <>
-            <div className="relative"><Smartphone size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><Input aria-label="Téléphone ou e-mail" autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Téléphone ou e-mail" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
-            <div className="relative"><LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-slate-400" /><SecretInput shown={false} aria-label="Mot de passe" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
-            {create && <p className="-mt-2 pl-1 text-xs text-slate-400">8 caractères minimum</p>}
+            <div className="relative"><Smartphone size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" /><Input aria-label="Téléphone ou e-mail" autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Téléphone ou e-mail" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
+            <div className="relative"><LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-slate-500" /><SecretInput shown={false} aria-label="Mot de passe" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
+            {create && <p className="-mt-2 pl-1 text-xs text-slate-500">8 caractères minimum</p>}
             {!create && <div className="-mt-1 flex justify-end"><button type="button" className="text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setForgot(true)}>Mot de passe oublié ?</button></div>}
           </>
         ) : (

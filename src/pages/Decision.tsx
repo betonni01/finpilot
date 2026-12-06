@@ -79,12 +79,12 @@ export default function Decision() {
               <tr key={op.id}>
                 <td className={td}><Input className="h-8 min-w-40" value={op.label} onChange={(e) => set(op.id, { label: e.target.value })} /></td>
                 <td className={td}><Select className="h-8 min-w-32" value={op.kindHint} onChange={(e) => set(op.id, { kindHint: e.target.value as Op['kindHint'], linkId: undefined })} options={KINDS} /></td>
-                <td className={td}>{linkOptions(op.kindHint).length ? <Select className="h-8 min-w-32" value={op.linkId ?? ''} onChange={(e) => set(op.id, { linkId: e.target.value || undefined })} options={[{ value: '', label: 'Aucun' }, ...linkOptions(op.kindHint)]} /> : <span className="text-xs text-slate-400">Aucun</span>}</td>
+                <td className={td}>{linkOptions(op.kindHint).length ? <Select className="h-8 min-w-32" value={op.linkId ?? ''} onChange={(e) => set(op.id, { linkId: e.target.value || undefined })} options={[{ value: '', label: 'Aucun' }, ...linkOptions(op.kindHint)]} /> : <span className="text-xs text-slate-500">Aucun</span>}</td>
                 <td className={td + ' min-w-32'}><MoneyInput value={op.amount} onChange={(v) => set(op.id, { amount: v ?? 0 })} currency={main} /></td>
                 <td className={td}><Input type="date" className="h-8" value={op.date} onChange={(e) => set(op.id, { date: e.target.value, earliest: e.target.value })} /></td>
                 <td className={td}><Input type="date" className="h-8" value={op.latest ?? ''} onChange={(e) => set(op.id, { latest: e.target.value || null })} /></td>
                 <td className={td}><Select className="h-8 w-28" value={String(op.priority ?? 2)} onChange={(e) => set(op.id, { priority: Number(e.target.value) as 1 })} options={[{ value: '1', label: 'Haute' }, { value: '2', label: 'Moyenne' }, { value: '3', label: 'Basse' }]} /></td>
-                <td className={td}><button className="rounded p-1.5 text-slate-400 hover:text-rose-600" onClick={() => setOps(ops.filter((x) => x.id !== op.id))}><Trash2 size={15} /></button></td>
+                <td className={td}><button className="rounded p-1.5 text-slate-500 hover:text-rose-600" onClick={() => setOps(ops.filter((x) => x.id !== op.id))}><Trash2 size={15} /></button></td>
               </tr>
             ))}
           </Table>

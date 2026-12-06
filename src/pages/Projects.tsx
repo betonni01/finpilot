@@ -164,7 +164,7 @@ function ProjectForm({ initial, onClose }: { initial: Partial<Project> | null; o
         <Field label="Phases et budgets">
           <div className="space-y-2">
             {(p.phases ?? []).map((ph, i) => (
-              <div key={ph.id} className="flex gap-2"><Input value={ph.name} onChange={(e) => set({ phases: p.phases!.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} /><div className="w-40"><MoneyInput value={ph.budget} onChange={(v) => set({ phases: p.phases!.map((x, j) => (j === i ? { ...x, budget: v ?? 0 } : x)) })} currency={p.currency ?? main} /></div><button className="text-slate-400 hover:text-rose-600" onClick={() => set({ phases: p.phases!.filter((_, j) => j !== i) })}><Trash2 size={15} /></button></div>
+              <div key={ph.id} className="flex gap-2"><Input value={ph.name} onChange={(e) => set({ phases: p.phases!.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })} /><div className="w-40"><MoneyInput value={ph.budget} onChange={(v) => set({ phases: p.phases!.map((x, j) => (j === i ? { ...x, budget: v ?? 0 } : x)) })} currency={p.currency ?? main} /></div><button className="text-slate-500 hover:text-rose-600" onClick={() => set({ phases: p.phases!.filter((_, j) => j !== i) })}><Trash2 size={15} /></button></div>
             ))}
             <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => set({ phases: [...(p.phases ?? []), { id: uid(), name: `Phase ${(p.phases?.length ?? 0) + 1}`, budget: 0 }] })}>Ajouter une phase</Button>
           </div>

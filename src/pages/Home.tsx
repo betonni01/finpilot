@@ -87,7 +87,7 @@ export default function Home() {
                 <span className="block truncate text-sm font-bold">{f.rule.label} · {f.status === 'en_retard' ? 'en retard' : f.date === ref ? "aujourd'hui" : fmtDate(f.date, 'day')}</span>
                 <span className="block text-sm text-slate-600 dark:text-slate-300"><b className="num">{fmt(f.remaining, L.accCur(f.rule.accountId))}</b>, déjà compté dans ce que tu peux dépenser.</span>
               </span>
-              <ChevronRight size={18} className="shrink-0 text-slate-400" />
+              <ChevronRight size={18} className="shrink-0 text-slate-500" />
             </button>
           ) : (
             <div className="flex items-center gap-3.5 rounded-3xl bg-brand-50 p-4 text-brand-800 dark:bg-brand-500/10 dark:text-brand-200"><CheckCircle2 size={22} /><span className="text-sm font-semibold">Rien à payer dans les 7 prochains jours.</span></div>

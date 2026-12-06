@@ -1,15 +1,13 @@
-import { useState } from 'react';
-import { Plus, Trash2, Sparkles, Upload } from 'lucide-react';
-import { Button, Card, Field, Input, MoneyInput, Select, currencyOptions, useUI } from '../ui/ui';
+import { useState, type ReactNode } from 'react';
+import { Plus, Upload, X, ChevronLeft, Smartphone, Banknote, Landmark, PiggyBank, Wallet, ArrowDownLeft, Home } from 'lucide-react';
+import { Input, MoneyInput, Select, currencyOptions, cx, useUI } from '../ui/ui';
 import { useData } from '../state';
 import { save, updateSettings, readBackup, restoreBackup, changeMainCurrency } from '../db/repo';
 import { nowIso, uid } from '../db/db';
-import { loadDemo } from '../db/demo';
 import { addMonths, startOfMonth, today } from '../engine/date';
 import type { AccountType } from '../engine/types';
 import { ConnectForm } from './SyncSettings';
-import { Cloud, UserPlus, LogIn, HardDrive, ChevronRight } from 'lucide-react';
-import logoFull from '../assets/logo-full.webp';
+import { ChevronRight } from 'lucide-react';
 import logoMark from '../assets/logo-mark.webp';
 import { activeProfile, updateProfile } from '../db/profiles';
 
@@ -19,7 +17,6 @@ export default function Onboarding() {
   const { s } = useData();
   const ui = useUI();
   const [step, setStep] = useState(-1);
-  const [joinMode, setJoinMode] = useState(false);
   const [name, setName] = useState(s.settings.userName || (activeProfile().name !== 'Mon profil' ? activeProfile().name : ''));
   const [cur, setCur] = useState('XOF');
   const [thr, setThr] = useState<number | null>(15000);
@@ -47,7 +44,6 @@ export default function Onboarding() {
       void startOfMonth;
     } finally { setBusy(false); }
   }
-  async function demo() { setBusy(true); await loadDemo(); setBusy(false); ui.toast("Données d'exemple chargées"); }
   async function restore(f: File) {
     try {
       const text = await f.text();
@@ -60,75 +56,92 @@ export default function Onboarding() {
 
   if (step === -1) return (
     <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
-      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-10 text-center text-white">
+      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-[max(2.5rem,env(safe-area-inset-top))] text-center text-white">
         <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
         <img src={logoMark} alt="" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
         <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">Ton argent, enfin clair.</h1>
         <p className="relative mt-1 min-h-6 text-[15px] text-white/85">Budget, tontines et épargne au même endroit.</p>
       </div>
-      <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-8 pt-7 dark:bg-panel">
+      <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-7 dark:bg-panel">
         <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
-        <label className="mt-auto flex cursor-pointer items-center justify-center pt-8 gap-1.5 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
+        <label className="mt-auto flex cursor-pointer items-center justify-center pt-8 gap-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
       </div>
     </div>
   );
 
+  const TYPES = [{ value: 'mobile', label: 'Mobile Money' }, { value: 'especes', label: 'Espèces' }, { value: 'banque', label: 'Banque' }, { value: 'epargne', label: 'Épargne' }, { value: 'portefeuille', label: 'Portefeuille' }];
+  const ICON: Record<string, ReactNode> = { mobile: <Smartphone size={18} />, especes: <Banknote size={18} />, banque: <Landmark size={18} />, epargne: <PiggyBank size={18} />, portefeuille: <Wallet size={18} /> };
+  const setAcc = (i: number, p: Partial<AccDraft>) => setAccs(accs.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const steps = [
+    { title: 'Faisons connaissance', text: 'Trois petites étapes et c\'est prêt.' },
+    { title: 'Où est ton argent ?', text: 'Indique ce que tu as aujourd\'hui.' },
+    { title: 'Ton revenu et ton loyer', text: 'Facultatif : tu peux passer.' },
+  ];
+  const label = 'mb-1.5 block text-[13px] font-semibold text-slate-700 dark:text-slate-300';
+  const big = 'h-14 rounded-2xl text-base';
+
   return (
-    <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-4 py-10">
-      <div className="mb-8 text-center">
-        <img src={logoFull} alt="FinPilot" className="mx-auto h-20 w-auto dark:rounded-3xl dark:bg-white dark:px-5 dark:py-3" />
-        <h1 className="sr-only">FinPilot</h1>
-        
+    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
+      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-[max(2.5rem,env(safe-area-inset-top))] text-center text-white">
+        <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
+        {step > 0 && <button onClick={() => setStep(step - 1)} className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition active:scale-95" aria-label="Retour"><ChevronLeft size={22} /></button>}
+        <img src={logoMark} alt="" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
+        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{steps[step].title}</h1>
+        <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{steps[step].text}</p>
+        <div className="relative mt-4 flex gap-1.5" aria-label={`Étape ${step + 1} sur 3`}>{[0, 1, 2].map((i) => <span key={i} className={cx('h-1.5 rounded-full transition-all duration-300', i === step ? 'w-6 bg-white' : 'w-1.5 bg-white/45')} />)}</div>
       </div>
-      {step === 0 && (
-        <Card>
-          <div className="space-y-4">
-            <Field label="Ton prénom"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Aïcha" autoFocus /></Field>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Devise principale" hint="Les totaux s'affichent dans cette devise."><Select value={cur} onChange={(e) => { const next = e.target.value; setAccs((list) => list.map((a) => a.currency === cur ? { ...a, currency: next } : a)); setCur(next); }} options={currencyOptions} /></Field>
-              <Field label="Seuil de sécurité" hint="Montant minimal à toujours garder disponible."><MoneyInput value={thr} onChange={setThr} currency={cur} /></Field>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2 pt-2">
-              <Button variant="ghost" onClick={() => setStep(-1)}>Retour</Button>
-              <Button variant="primary" onClick={() => setStep(1)}>Continuer</Button>
-            </div>
+      <div key={step} className="anim-fade relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8 dark:bg-panel">
+        {step === 0 && (
+          <div className="space-y-5">
+            <label className="block"><span className={label}>Ton prénom</span><Input className={big} value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Aïcha" autoFocus /></label>
+            <label className="block"><span className={label}>Ta monnaie</span><Select className={big} value={cur} onChange={(e) => { const next = e.target.value; setAccs((list) => list.map((a) => a.currency === cur ? { ...a, currency: next } : a)); setCur(next); }} options={currencyOptions} /></label>
+            <div><span className={label}>Toujours garder au moins</span><MoneyInput value={thr} onChange={setThr} currency={cur} /><p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">FinPilot te prévient avant que tu descendes en dessous.</p></div>
           </div>
-        </Card>
-      )}
-      {step === 1 && (
-        <Card title="Tes comptes" subtitle="Mobile Money, espèces, banque ou épargne. Indique le solde d'aujourd'hui.">
-          <div className="space-y-2">
+        )}
+        {step === 1 && (
+          <div className="space-y-3">
             {accs.map((a, i) => (
-              <div key={i} className="grid grid-cols-12 gap-2">
-                <Input className="col-span-12 sm:col-span-4" value={a.name} onChange={(e) => setAccs(accs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} placeholder="Nom" />
-                <Select className="col-span-5 sm:col-span-3" value={a.type} onChange={(e) => setAccs(accs.map((x, j) => (j === i ? { ...x, type: e.target.value as AccountType } : x)))} options={[{ value: 'banque', label: 'Banque' }, { value: 'epargne', label: 'Épargne' }, { value: 'especes', label: 'Espèces' }, { value: 'mobile', label: 'Mobile money' }, { value: 'portefeuille', label: 'Portefeuille' }]} />
-                <Select className="col-span-3 sm:col-span-2" value={a.currency} onChange={(e) => setAccs(accs.map((x, j) => (j === i ? { ...x, currency: e.target.value } : x)))} options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))} />
-                <div className="col-span-3 sm:col-span-2"><MoneyInput value={a.balance} onChange={(v) => setAccs(accs.map((x, j) => (j === i ? { ...x, balance: v } : x)))} currency={a.currency} /></div>
-                <button className="col-span-1 flex items-center justify-center text-slate-400 hover:text-rose-500" onClick={() => setAccs(accs.filter((_, j) => j !== i))} aria-label="Retirer"><Trash2 size={16} /></button>
+              <div key={i} className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-900/5 dark:bg-white/5 dark:ring-white/10">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{ICON[a.type] ?? <Wallet size={18} />}</span>
+                  <input value={a.name} onChange={(e) => setAcc(i, { name: e.target.value })} placeholder="Nom du compte" className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold outline-none placeholder:text-slate-400" />
+                  {accs.length > 1 && <button className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95" onClick={() => setAccs(accs.filter((_, j) => j !== i))} aria-label="Retirer ce compte"><X size={18} /></button>}
+                </div>
+                <div className="mt-3 grid grid-cols-[1fr_6rem] gap-2">
+                  <Select value={a.type} onChange={(e) => setAcc(i, { type: e.target.value as AccountType })} options={TYPES} aria-label="Type de compte" />
+                  <Select value={a.currency} onChange={(e) => setAcc(i, { currency: e.target.value })} options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))} aria-label="Monnaie" />
+                </div>
+                <div className="mt-2"><MoneyInput value={a.balance} onChange={(v) => setAcc(i, { balance: v })} currency={a.currency} placeholder="Solde aujourd'hui" /></div>
               </div>
             ))}
-            <Button size="sm" variant="ghost" icon={<Plus size={14} />} onClick={() => setAccs([...accs, { name: '', type: 'mobile', currency: 'XOF', balance: null }])}>Ajouter un compte</Button>
+            <button className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 text-sm font-semibold text-brand-700 transition active:scale-[.99] dark:border-white/10 dark:text-brand-300" onClick={() => setAccs([...accs, { name: '', type: 'mobile', currency: cur, balance: null }])}><Plus size={16} />Ajouter un compte</button>
           </div>
-          <div className="mt-5 flex justify-between"><Button variant="ghost" onClick={() => setStep(0)}>Retour</Button><Button variant="primary" onClick={() => setStep(2)}>Continuer</Button></div>
-        </Card>
-      )}
-      {step === 2 && (
-        <Card title="Un revenu et un loyer, si tu en as" subtitle="Tu peux laisser vide. Le reste s'ajoute ensuite dans Engagements.">
-          <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2">
-              <Field label="Revenu" className="col-span-3 sm:col-span-1"><Input value={income.label} onChange={(e) => setIncome({ ...income, label: e.target.value })} /></Field>
-              <Field label="Montant mensuel" className="col-span-2 sm:col-span-1"><MoneyInput value={income.amount} onChange={(v) => setIncome({ ...income, amount: v })} currency={accs[0]?.currency ?? cur} /></Field>
-              <Field label="Jour de versement"><Input type="number" min={1} max={31} value={income.day} onChange={(e) => setIncome({ ...income, day: Number(e.target.value) })} /></Field>
+        )}
+        {step === 2 && (
+          <div className="space-y-3">
+            <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-900/5 dark:bg-white/5 dark:ring-white/10">
+              <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"><ArrowDownLeft size={18} /></span><input value={income.label} onChange={(e) => setIncome({ ...income, label: e.target.value })} className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold outline-none" aria-label="Nom du revenu" /></div>
+              <div className="mt-3 grid grid-cols-[1fr_6.5rem] gap-2">
+                <MoneyInput value={income.amount} onChange={(v) => setIncome({ ...income, amount: v })} currency={accs[0]?.currency ?? cur} placeholder="Par mois" />
+                <label className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">le</span><Input type="number" min={1} max={31} className="pl-8" value={income.day} onChange={(e) => setIncome({ ...income, day: Number(e.target.value) })} aria-label="Jour de versement" /></label>
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <div className="col-span-3 flex items-end pb-2 text-sm font-medium sm:col-span-1">Loyer</div>
-              <Field label="Montant mensuel" className="col-span-2 sm:col-span-1"><MoneyInput value={rent.amount} onChange={(v) => setRent({ ...rent, amount: v })} currency={accs[0]?.currency ?? cur} /></Field>
-              <Field label="Jour de paiement"><Input type="number" min={1} max={31} value={rent.day} onChange={(e) => setRent({ ...rent, day: Number(e.target.value) })} /></Field>
+            <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-900/5 dark:bg-white/5 dark:ring-white/10">
+              <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Home size={18} /></span><span className="text-[15px] font-semibold">Loyer</span></div>
+              <div className="mt-3 grid grid-cols-[1fr_6.5rem] gap-2">
+                <MoneyInput value={rent.amount} onChange={(v) => setRent({ ...rent, amount: v })} currency={accs[0]?.currency ?? cur} placeholder="Par mois" />
+                <label className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">le</span><Input type="number" min={1} max={31} className="pl-8" value={rent.day} onChange={(e) => setRent({ ...rent, day: Number(e.target.value) })} aria-label="Jour de paiement" /></label>
+              </div>
             </div>
+            <p className="px-1 text-xs text-slate-500 dark:text-slate-400">Les autres factures s'ajoutent plus tard dans Engagements.</p>
           </div>
-          <div className="mt-5 flex justify-between"><Button variant="ghost" onClick={() => setStep(1)}>Retour</Button><Button variant="primary" onClick={finish} disabled={busy}>Commencer</Button></div>
-        </Card>
-      )}
+        )}
+        <div className="mt-auto pt-8">
+          <button onClick={() => (step < 2 ? setStep(step + 1) : finish())} disabled={busy} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-linear-to-r from-brand-600 to-emerald-500 text-base font-bold text-white shadow-lg shadow-brand-700/25 transition active:scale-[.98] disabled:opacity-60">
+            {step < 2 ? 'Continuer' : 'Commencer'}<ChevronRight size={18} />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

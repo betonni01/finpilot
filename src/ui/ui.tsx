@@ -24,7 +24,7 @@ export function Button({ variant = 'secondary', size = 'md', className, icon, ch
 // ---------------------------------------------------------------- Cartes
 export function Card({ className, children, title, action, subtitle, pad = true }: { className?: string; children?: ReactNode; title?: ReactNode; action?: ReactNode; subtitle?: ReactNode; pad?: boolean }) {
   return (
-    <section className={cx('print-area soft rounded-3xl bg-white dark:bg-panel', className)}>
+    <section className={cx('print-area soft min-w-0 rounded-3xl bg-white dark:bg-panel', className)}>
       {(title || action) && (
         <header className="flex flex-wrap items-start justify-between gap-3 px-4 pt-4 sm:px-5">
           <div className="min-w-0">
@@ -42,9 +42,9 @@ export function Card({ className, children, title, action, subtitle, pad = true 
 export function Stat({ label, value, hint, tone = 'default', icon, onClick }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'default' | 'good' | 'bad' | 'warn' | 'brand' | 'gold'; icon?: ReactNode; onClick?: () => void }) {
   const t = { default: '', good: 'text-emerald-600 dark:text-emerald-400', bad: 'text-rose-600 dark:text-rose-400', warn: 'text-amber-600 dark:text-amber-400', brand: 'text-brand-700 dark:text-brand-400', gold: 'text-gold-600 dark:text-gold-400' }[tone];
   return (
-    <div onClick={onClick} className={cx('soft rounded-3xl bg-white p-4 dark:bg-panel', onClick && 'cursor-pointer transition active:scale-[.99]')}>
+    <div onClick={onClick} className={cx('soft min-w-0 rounded-3xl bg-white p-4 dark:bg-panel', onClick && 'cursor-pointer transition active:scale-[.99]')}>
       <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><span className="truncate">{label}</span>{icon && <span className={cx('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg', tone === 'gold' ? 'bg-gold-50 text-gold-600 dark:bg-gold-500/10 dark:text-gold-400' : tone === 'bad' ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10 dark:text-rose-400' : tone === 'warn' ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400')}>{icon}</span>}</div>
-      <div className={cx('num mt-1.5 text-xl font-extrabold sm:text-2xl', t)}>{value}</div>
+      <div className={cx('num mt-1.5 break-words text-lg font-extrabold leading-tight sm:text-2xl', t)}>{value}</div>
       {hint && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</div>}
     </div>
   );
@@ -126,7 +126,7 @@ export function SecretInput({ className, shown = true, ...p }: InputHTMLAttribut
   return (
     <div className="relative">
       <input {...p} type={show ? 'text' : 'password'} autoCapitalize="off" autoCorrect="off" spellCheck={false} className={cx(inputCls, 'pr-12', className)} />
-      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white" aria-pressed={show} aria-label={show ? 'Masquer' : 'Afficher'}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-white" aria-pressed={show} aria-label={show ? 'Masquer' : 'Afficher'}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
     </div>
   );
 }
@@ -171,7 +171,7 @@ export function MoneyInput({ value, onChange, currency, placeholder, autoFocus, 
           const v = e.target.value.trim() === '' || !Number.isFinite(n) ? null : toMinor(allowNegative ? n : Math.abs(n), currency);
           last.current = v; onChange(v);
         }} />
-      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400">{currency}</span>
+      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">{currency}</span>
     </div>
   );
 }
@@ -195,7 +195,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
           <button onClick={onClose} className="rounded-full bg-slate-100 p-2 text-slate-500 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15" aria-label="Fermer"><X size={18} /></button>
         </div>
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="safe-bottom flex justify-end gap-2 px-5 pb-4 pt-3">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>}
       </div>
     </div>
   );
@@ -212,6 +212,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
   const [c, setC] = useState<ConfirmT | null>(null);
   const [typed, setTyped] = useState('');
   const toast = useCallback((text: string, tone: ToastT['tone'] = 'ok') => {
+    haptic(tone === 'err' ? 'err' : tone === 'ok' ? 'ok' : 'tap');
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
@@ -266,4 +267,21 @@ export function download(blob: Blob, name: string) {
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Blocs gris qui « respirent » pendant un chargement, à la place d'un écran vide. */
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-4 py-2" aria-busy="true" aria-label="Chargement">
+      <div className="skel h-8 w-1/2 rounded-xl" />
+      <div className="skel h-4 w-3/4 rounded-lg" />
+      <div className="grid grid-cols-2 gap-3"><div className="skel h-24 rounded-3xl" /><div className="skel h-24 rounded-3xl" /></div>
+      {Array.from({ length: rows }, (_, i) => <div key={i} className="skel h-16 rounded-3xl" />)}
+    </div>
+  );
+}
+
+/** Petite vibration de confirmation (Android ; ignoré ailleurs). */
+export function haptic(kind: 'tap' | 'ok' | 'err' = 'tap') {
+  try { navigator.vibrate?.(kind === 'err' ? [30, 50, 30] : kind === 'ok' ? 18 : 8); } catch { /* non pris en charge */ }
 }

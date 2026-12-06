@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, Download, Pencil, Trash2, Paperclip, Plus, ArrowRight, FileSpreadsheet, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { Search, Download, Trash2, Paperclip, Plus, ArrowRight, FileSpreadsheet, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Money, PageHeader, Select, useUI, download, cx } from '../ui/ui';
 import { TxForm, KIND_LABEL } from '../ui/forms';
@@ -124,7 +124,7 @@ export default function Transactions() {
       <div className="grid grid-cols-3 gap-2 rounded-3xl bg-white p-4 soft dark:bg-panel">
         <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Entrées</div><div className="num text-[15px] font-extrabold text-brand-700 dark:text-brand-300">{fmt(totals.inc, main)}</div></div>
         <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Sorties</div><div className="num text-[15px] font-extrabold text-rose-600">{fmt(totals.exp, main)}</div></div>
-        <div className="text-right"><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Solde</div><div className="num text-[15px] font-extrabold">{fmt(totals.inc - totals.exp, main, { sign: true })}</div><div className="text-[11px] text-slate-400">{list.length} opération(s)</div></div>
+        <div className="text-right"><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Solde</div><div className="num text-[15px] font-extrabold">{fmt(totals.inc - totals.exp, main, { sign: true })}</div><div className="text-[11px] text-slate-500">{list.length} opération(s)</div></div>
       </div>
 
       {hidden > 0 && range[0] < floor && (
@@ -134,13 +134,13 @@ export default function Transactions() {
       )}
 
       <div className="flex gap-2">
-        <div className="relative min-w-0 flex-1"><Search size={16} className="absolute left-3.5 top-3.5 text-slate-400" /><Input className="pl-10" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="relative min-w-0 flex-1"><Search size={16} className="absolute left-3.5 top-3.5 text-slate-500" /><Input className="pl-10" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <button onClick={() => setSheet(true)} className={cx('relative flex h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm font-bold', extra ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-white text-slate-700 soft dark:bg-panel dark:text-slate-200')}>
           <SlidersHorizontal size={16} />Filtres{extra ? ` (${extra})` : ''}
         </button>
       </div>
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
-        {CHIPS.map((c) => <button key={c.value} onClick={() => setKind(c.value)} className={cx('shrink-0 rounded-full px-4 py-2 text-sm font-bold transition', kind === c.value ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white text-slate-600 soft dark:bg-panel dark:text-slate-300')}>{c.label}</button>)}
+        {CHIPS.map((c) => <button key={c.value} onClick={() => setKind(c.value)} className={cx('shrink-0 rounded-full px-4 py-2 text-sm font-bold transition', kind === c.value ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-white text-slate-600 soft dark:bg-panel dark:text-slate-300')}>{c.label}</button>)}
       </div>
 
       <Modal open={sheet} onClose={() => setSheet(false)} title="Filtres" footer={<><Button variant="ghost" onClick={() => { reset(); setSheet(false); }}>Tout effacer</Button><Button variant="primary" onClick={() => setSheet(false)}>Voir {list.length} opération(s)</Button></>}>
@@ -167,27 +167,24 @@ export default function Transactions() {
                   const cls = L.classify(t);
                   const sign = t.kind === 'transfer' ? 0 : ['revenu', 'dette', 'recouvrement', 'retour_projet'].includes(cls) || (cls === 'hors_perimetre' && (t.kind === 'income')) ? 1 : -1;
                   return (
-                    <div key={t.id} className="group flex items-center gap-3 px-4 py-2.5 hover:bg-slate-50 sm:px-5 dark:hover:bg-slate-800/40">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base" style={{ background: (c?.color ?? '#94a3b8') + '22' }}>{t.kind === 'transfer' ? '⇄' : c?.icon ?? (sign > 0 ? '↓' : '↑')}</span>
+                    <div key={t.id} role="button" tabIndex={0} onClick={() => setEdit(t)} onKeyDown={(e) => { if (e.key === 'Enter') setEdit(t); }} className="group flex cursor-pointer items-center gap-3 px-4 py-3 transition hover:bg-slate-50 active:bg-slate-100 sm:px-5 dark:hover:bg-slate-800/40 dark:active:bg-slate-800/60">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-base" style={{ background: (c?.color ?? '#94a3b8') + '22' }}>{t.kind === 'transfer' ? '⇄' : c?.icon ?? (sign > 0 ? '↓' : '↑')}</span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 truncate text-sm font-medium">{t.label}{t.docIds?.length ? <Paperclip size={12} className="text-slate-400" /> : null}</div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                          <span>{o.accName(t.accountId)}{t.toAccountId && <> <ArrowRight size={10} className="inline" /> {o.accName(t.toAccountId)}</>}</span>
-                          {c && <span>· {c.name}</span>}{t.payee && <span>· {t.payee}</span>}
-                          {t.kind !== 'income' && t.kind !== 'expense' && <Badge tone="blue">{KIND_LABEL[t.kind]}</Badge>}
-                          {cls === 'apport_projet' && <Badge tone="violet">Apport projet</Badge>}
-                          {cls === 'hors_perimetre' && <Badge tone="violet">Projet</Badge>}
-                          {t.projectId && cls !== 'apport_projet' && cls !== 'hors_perimetre' && <Badge tone="violet">{s.projects.find((p) => p.id === t.projectId)?.name}</Badge>}
-                          {t.ruleId && <Badge>planifiée</Badge>}
+                        <div className="flex items-center gap-1.5 text-[15px] font-semibold"><span className="truncate">{t.label}</span>{t.docIds?.length ? <Paperclip size={12} className="shrink-0 text-slate-500" /> : null}</div>
+                        <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="truncate">{o.accName(t.accountId)}{t.toAccountId && <> <ArrowRight size={10} className="inline" /> {o.accName(t.toAccountId)}</>}{c && <> · {c.name}</>}</span>
+                          {t.kind !== 'income' && t.kind !== 'expense' ? <Badge tone="blue">{KIND_LABEL[t.kind]}</Badge>
+                            : cls === 'apport_projet' ? <Badge tone="violet">Apport projet</Badge>
+                            : cls === 'hors_perimetre' ? <Badge tone="violet">Projet</Badge>
+                            : t.ruleId ? <Badge>prévue</Badge> : null}
                         </div>
                       </div>
-                      <div className="text-right">
-                        <Money v={sign === 0 ? t.amount : sign * t.amount} cur={L.accCur(t.accountId)} colored={sign !== 0} className="text-sm font-semibold" />
+                      <div className="shrink-0 text-right">
+                        <Money v={sign === 0 ? t.amount : sign * t.amount} cur={L.accCur(t.accountId)} colored={sign !== 0} className="text-[15px] font-bold" />
                         {t.toAmount && t.toAccountId && L.accCur(t.toAccountId) !== L.accCur(t.accountId) && <div className="text-[11px] text-slate-500">→ {fmt(t.toAmount, L.accCur(t.toAccountId))}</div>}
                       </div>
-                      <div className="flex gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
-                        <button className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" onClick={() => setEdit(t)} aria-label="Modifier"><Pencil size={15} /></button>
-                        <button className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10" onClick={() => del(t)} aria-label="Supprimer"><Trash2 size={15} /></button>
+                      <div className="hidden gap-0.5 opacity-0 group-hover:opacity-100 lg:flex">
+                        <button className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10" onClick={(e) => { e.stopPropagation(); del(t); }} aria-label="Supprimer"><Trash2 size={15} /></button>
                       </div>
                     </div>
                   );
@@ -198,7 +195,7 @@ export default function Transactions() {
           {list.length > limit && <div className="p-4 text-center"><Button onClick={() => setLimit(limit + 300)}>Afficher plus ({list.length - limit} restantes)</Button></div>}
         </Card>
       )}
-      <TxForm open={!!edit} onClose={() => setEdit(null)} initial={edit ?? undefined} />
+      <TxForm open={!!edit} onClose={() => setEdit(null)} initial={edit ?? undefined} onDelete={edit?.id ? () => { const t = edit as Tx; setEdit(null); del(t); } : undefined} />
     </div>
   );
 }

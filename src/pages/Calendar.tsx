@@ -71,7 +71,7 @@ export default function CalendarPage() {
                       <span className={cx('text-xs font-medium', d === L.ref && 'text-brand-700 dark:text-brand-400')}>{Number(d.slice(8))}</span>
                       <div className="mt-0.5 space-y-0.5 overflow-hidden">
                         {ev.slice(0, view === 'mois' ? 3 : 10).map((e, i) => <div key={i} className={cx('flex items-center gap-1 truncate text-[10px] leading-tight', e.status === 'cancelled' && 'line-through opacity-50')}><span className={cx('h-1.5 w-1.5 shrink-0 rounded-full', TYPE_META[e.type].color)} /><span className="hidden truncate sm:inline">{e.label}</span></div>)}
-                        {ev.length > (view === 'mois' ? 3 : 10) && <div className="text-[10px] text-slate-400">+{ev.length - 3}</div>}
+                        {ev.length > (view === 'mois' ? 3 : 10) && <div className="text-[10px] text-slate-500">+{ev.length - 3}</div>}
                       </div>
                     </button>
                   );

@@ -1,10 +1,12 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ComposedChart } from 'recharts';
-import { fmt } from '../engine/money';
+import { fmt, toMajor } from '../engine/money';
 import { fmtDate } from '../engine/date';
 
-const axis = { fontSize: 11, fill: '#94a3b8' };
+const axis = { fontSize: 11, fill: '#64748b' };
 // Les couleurs du tooltip passent en sombre via index.css (.dark .recharts-default-tooltip).
-const short = (cur: string) => (v: number) => fmt(v, cur, { compact: true }).replace(/\s?(€|F\s?CFA|\$)/, (m) => m.trim());
+// Axe : chiffres courts (15 k, 1,2 M) sans la devise, pour que rien ne soit coupé sur un téléphone.
+const nf = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+const short = (cur: string) => (v: number) => nf.format(toMajor(v, cur));
 const tipStyle = { contentStyle: { borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12, background: 'rgba(255,255,255,.97)', color: '#0f172a' } };
 
 export function BalanceChart({ data, cur, threshold, height = 260, splitDate }: { data: { date: string; past?: number | null; free?: number | null; balance?: number | null; low?: number | null; high?: number | null }[]; cur: string; threshold?: number; height?: number; splitDate?: string }) {
@@ -17,7 +19,7 @@ export function BalanceChart({ data, cur, threshold, height = 260, splitDate }: 
         </defs>
         <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
         <XAxis dataKey="date" tick={axis} tickLine={false} axisLine={false} minTickGap={40} tickFormatter={(d) => fmtDate(d, 'day').replace(/^\S+\s/, '')} />
-        <YAxis tick={axis} tickLine={false} axisLine={false} width={64} tickFormatter={short(cur)} />
+        <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={short(cur)} />
         <Tooltip {...tipStyle} labelFormatter={(d) => fmtDate(String(d), 'long')} formatter={(v: any, n: any) => [fmt(v, cur), n]} />
         {data.some((d) => d.high != null) && <Area type="monotone" dataKey="high" name="Optimiste" stroke="#10b981" strokeOpacity={0.35} strokeDasharray="3 3" fill="none" dot={false} isAnimationActive={false} />}
         {data.some((d) => d.low != null) && <Area type="monotone" dataKey="low" name="Pessimiste" stroke="#f43f5e" strokeOpacity={0.45} strokeDasharray="3 3" fill="none" dot={false} isAnimationActive={false} />}
@@ -51,7 +53,7 @@ export function DonutChart({ data, cur, height = 220 }: { data: { name: string; 
         {data.slice(0, 7).map((d) => (
           <li key={d.name} className="flex items-center justify-between gap-2"><span className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: d.color }} /><span className="truncate">{d.name}</span></span><span className="num text-slate-600 dark:text-slate-300">{fmt(d.value, cur)}</span></li>
         ))}
-        {data.length > 7 && <li className="text-xs text-slate-400">+ {data.length - 7} autres catégories</li>}
+        {data.length > 7 && <li className="text-xs text-slate-500">+ {data.length - 7} autres catégories</li>}
       </ul>
     </div>
   );
@@ -63,7 +65,7 @@ export function BarsChart({ data, cur, bars, height = 240, stacked }: { data: Re
       <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
         <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} />
-        <YAxis tick={axis} tickLine={false} axisLine={false} width={64} tickFormatter={short(cur)} />
+        <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={short(cur)} />
         <Tooltip {...tipStyle} formatter={(v: any, n: any) => [fmt(v, cur), n]} cursor={{ fill: '#94a3b8', fillOpacity: 0.08 }} />
         <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={8} />
         {bars.map((b) => <Bar key={b.key} dataKey={b.key} name={b.name} fill={b.color} radius={stacked ? 0 : [4, 4, 0, 0]} stackId={stacked ? 's' : undefined} maxBarSize={36} isAnimationActive={false} />)}
@@ -78,7 +80,7 @@ export function LinesChart({ data, cur, lines, height = 240, xKey = 'label', thr
       <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
         <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={30} tickFormatter={(d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? fmtDate(String(d), 'day').replace(/^\S+\s/, '') : String(d))} />
-        <YAxis tick={axis} tickLine={false} axisLine={false} width={64} tickFormatter={short(cur)} />
+        <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={short(cur)} />
         <Tooltip {...tipStyle} labelFormatter={(d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? fmtDate(String(d), 'long') : String(d))} formatter={(v: any, n: any) => [fmt(v, cur), n]} />
         <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={8} />
         {threshold != null && <ReferenceLine y={threshold} stroke="#f59e0b" strokeDasharray="4 4" />}

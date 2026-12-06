@@ -25,8 +25,9 @@ export function Upsell({ feature, title, text, compact }: { feature: Feature; ti
       <div className={compact ? 'text-sm font-bold' : 'mt-4 text-lg font-extrabold'}>{title ?? why?.title ?? 'Fonction réservée'}</div>
       <p className={compact ? 'mt-1 text-sm text-slate-600 dark:text-slate-300' : 'mt-2 text-sm text-slate-500 dark:text-slate-400'}>{text ?? why?.text}</p>
       <Link to="/abonnement" className={'inline-flex items-center justify-center gap-1.5 rounded-2xl bg-brand-600 font-bold text-white dark:bg-brand-500 dark:text-slate-950 ' + (compact ? 'mt-3 h-10 px-4 text-sm' : 'mt-5 h-12 w-full text-sm')}>
-        <Sparkles size={16} />Disponible avec {plan.name}, dès {plan.month} F par mois
+        <Sparkles size={16} className="shrink-0" />Passer à {plan.name}
       </Link>
+      <div className={'text-xs text-slate-500 dark:text-slate-400 ' + (compact ? 'mt-1.5' : 'mt-2')}>Dès {plan.month} F par mois</div>
     </div>
   );
 }

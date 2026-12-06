@@ -78,3 +78,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
   .print-area { box-shadow: none !important; border: none !important; }
   main { padding: 0 !important; }
 }
+/* Chargement : blocs gris qui respirent. */
+@keyframes skel { 50% { opacity: .55; } }
+.skel { background: rgb(148 163 184 / .18); animation: skel 1.4s ease-in-out infinite; }
+/* Arrivée douce de chaque écran. */
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
+.anim-page { animation: page-in .28s cubic-bezier(.2,.8,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .skel, .anim-page { animation: none; } }

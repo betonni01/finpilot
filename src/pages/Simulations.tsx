@@ -301,8 +301,8 @@ function Situation() {
         <Card title="Scénario" action={<Select className="h-8 w-28 text-xs" value={months} onChange={(e) => setMonths(e.target.value)} options={[['3', '3 mois'], ['6', '6 mois'], ['12', '1 an'], ['36', '3 ans'], ['60', '5 ans']].map(([v, l]) => ({ value: v, label: l }))} />}>
           {changes.length + ops.length === 0 ? <p className="text-sm text-slate-500">Ajoute une ou plusieurs hypothèses à gauche pour recalculer l'ensemble de ton budget.</p> : (
             <ul className="space-y-1.5 text-sm">
-              {changes.map((c) => <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 dark:bg-slate-800/60"><span>{label(c)}</span><button className="text-slate-400 hover:text-rose-600" onClick={() => setChanges(changes.filter((x) => x.id !== c.id))}><Trash2 size={14} /></button></li>)}
-              {ops.map((c) => <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 dark:bg-slate-800/60"><span>{c.label} : {fmt(c.amount, main)} le {fmtDate(c.date)}</span><button className="text-slate-400 hover:text-rose-600" onClick={() => setOps(ops.filter((x) => x.id !== c.id))}><Trash2 size={14} /></button></li>)}
+              {changes.map((c) => <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 dark:bg-slate-800/60"><span>{label(c)}</span><button className="text-slate-500 hover:text-rose-600" onClick={() => setChanges(changes.filter((x) => x.id !== c.id))}><Trash2 size={14} /></button></li>)}
+              {ops.map((c) => <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5 dark:bg-slate-800/60"><span>{c.label} : {fmt(c.amount, main)} le {fmtDate(c.date)}</span><button className="text-slate-500 hover:text-rose-600" onClick={() => setOps(ops.filter((x) => x.id !== c.id))}><Trash2 size={14} /></button></li>)}
             </ul>
           )}
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -360,13 +360,13 @@ function Wishes({ onSimulate }: { onSimulate: (w: Wish) => void }) {
               const when = dateForAmount(cap, p, true);
               return (
                 <tr key={w.id}>
-                  <td className={td + ' font-medium'}><ShoppingBag size={14} className="mr-1.5 inline text-slate-400" />{w.name}</td>
+                  <td className={td + ' font-medium'}><ShoppingBag size={14} className="mr-1.5 inline text-slate-500" />{w.name}</td>
                   <td className={td}><Money v={w.price} cur={w.currency} /></td>
                   <td className={td}><Badge tone={w.priority === 1 ? 'red' : w.priority === 2 ? 'amber' : 'slate'}>{['', 'Haute', 'Moyenne', 'Envie'][w.priority]}</Badge></td>
                   <td className={td}><LevelBadge level={lvl as 'ok'} /></td>
                   <td className={td + ' text-xs'}>{when ? fmtDate(when, 'long') : '> 12 mois'}</td>
                   <td className={td}><Select className="h-8 text-xs" value={w.status} onChange={(e) => save('wishes', { ...w, status: e.target.value as Wish['status'] }, 'Statut modifié')} options={[{ value: 'envie', label: 'Envie' }, { value: 'planifie', label: 'Planifié' }, { value: 'achete', label: 'Acheté' }, { value: 'abandonne', label: 'Abandonné' }]} /></td>
-                  <td className={td + ' whitespace-nowrap text-right'}><Button size="sm" variant="soft" icon={<Calculator size={13} />} onClick={() => onSimulate(w)}>Simuler</Button><button className="ml-1 rounded p-1.5 text-slate-400 hover:text-rose-600" onClick={() => remove('wishes', w.id, 'Achat souhaité supprimé')}><Trash2 size={14} /></button></td>
+                  <td className={td + ' whitespace-nowrap text-right'}><Button size="sm" variant="soft" icon={<Calculator size={13} />} onClick={() => onSimulate(w)}>Simuler</Button><button className="ml-1 rounded p-1.5 text-slate-500 hover:text-rose-600" onClick={() => remove('wishes', w.id, 'Achat souhaité supprimé')}><Trash2 size={14} /></button></td>
                 </tr>
               );
             })}

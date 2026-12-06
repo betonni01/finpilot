@@ -71,11 +71,11 @@ export function PinScreen({ onUnlock, onGiveUp }: { onUnlock: () => void; onGive
   });
   return (
     <div className="flex min-h-full flex-col items-center justify-center gap-6 bg-slate-950 px-6 text-white">
-      <div className="flex flex-col items-center gap-2"><div className="rounded-2xl bg-slate-800 p-3"><Lock className="text-emerald-400" /></div><h1 className="text-lg font-semibold">Code PIN</h1><p className="text-sm text-slate-400">{wait > 0 ? `Trop d'essais : patiente ${wait} s` : err || 'Saisis ton code PIN'}</p></div>
+      <div className="flex flex-col items-center gap-2"><div className="rounded-2xl bg-slate-800 p-3"><Lock className="text-emerald-400" /></div><h1 className="text-lg font-semibold">Code PIN</h1><p className="text-sm text-slate-500">{wait > 0 ? `Trop d'essais : patiente ${wait} s` : err || 'Saisis ton code PIN'}</p></div>
       <div className="flex gap-3">{Array.from({ length: Math.max(4, pin.length) }).map((_, i) => <span key={i} className={`h-3 w-3 rounded-full ${i < pin.length ? 'bg-emerald-400' : 'bg-slate-700'}`} />)}</div>
       <div className="grid grid-cols-3 gap-3">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button key={d} type="button" onClick={() => press(d)} className="h-16 w-16 rounded-full bg-slate-800 text-xl font-medium hover:bg-slate-700">{d}</button>)}
-        <button type="button" onClick={() => setPin((p) => p.slice(0, -1))} className="flex h-16 w-16 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800" aria-label="Effacer"><Delete /></button>
+        <button type="button" onClick={() => setPin((p) => p.slice(0, -1))} className="flex h-16 w-16 items-center justify-center rounded-full text-slate-500 hover:bg-slate-800" aria-label="Effacer"><Delete /></button>
         <button type="button" onClick={() => press('0')} className="h-16 w-16 rounded-full bg-slate-800 text-xl font-medium hover:bg-slate-700">0</button>
         <button type="button" disabled={pin.length < 4} onClick={() => check(pin)} className="h-16 w-16 rounded-full bg-emerald-500 text-sm font-semibold text-slate-950 disabled:opacity-30">OK</button>
       </div>

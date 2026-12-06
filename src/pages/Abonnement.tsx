@@ -262,7 +262,7 @@ export default function Abonnement() {
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">{methods.map((m) => (
                 <button key={m.code} onClick={() => setMethod(m.code)} className={cx('flex items-center gap-2.5 rounded-2xl p-3 text-left text-sm font-semibold ring-2', method === m.code ? 'bg-brand-50/50 ring-brand-500 dark:bg-brand-500/10' : 'ring-slate-900/5 dark:ring-white/10')}>
-                  {m.code === 'card' ? <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-white"><CreditCard size={16} /></span> : <span className="h-7 w-7 shrink-0 rounded-lg" style={{ background: OP_COLOR[m.code] ?? '#64748b' }} />}{m.label}{m.mode === 'test' ? <span className="text-[10px] font-normal text-slate-400">test</span> : null}
+                  {m.code === 'card' ? <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-white"><CreditCard size={16} /></span> : <span className="h-7 w-7 shrink-0 rounded-lg" style={{ background: OP_COLOR[m.code] ?? '#64748b' }} />}{m.label}{m.mode === 'test' ? <span className="text-[10px] font-normal text-slate-500">test</span> : null}
                 </button>))}
                 {!methods.length && <p className="col-span-2 text-sm text-slate-500">Aucun moyen de paiement ouvert pour ce pays pour l'instant.</p>}
               </div>

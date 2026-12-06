@@ -5,7 +5,7 @@ import {
   BarChart3, FileText, Settings as Cog, Compass, MessageCircle, Menu, Plus, CalendarDays, Target, History, Lock, X, Home as HomeIcon, LayoutGrid, Gauge,
 } from 'lucide-react';
 import { useData } from './state';
-import { cx } from './ui/ui';
+import { Skeleton, cx } from './ui/ui';
 import { ThemeToggle } from './ui/ThemeToggle';
 import logoMark from './assets/logo-mark.webp';
 import { TxForm } from './ui/forms';
@@ -104,7 +104,7 @@ function ProfileChip() {
     <button onClick={showPicker} className="soft flex items-center gap-2.5 rounded-2xl bg-white px-2.5 py-2.5 text-left dark:bg-panel" title="Changer de profil">
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: p.color }}>{name.trim()[0]?.toUpperCase() ?? '?'}</span>
       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{name}</span><span className="block truncate text-[11px] text-slate-500">{p.email ?? 'Profil local'} · changer</span></span>
-      <UsersIcon size={15} className="text-slate-400" />
+      <UsersIcon size={15} className="text-slate-500" />
     </button>
   );
 }
@@ -117,7 +117,7 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
       <ProfileChip />
       {NAV.map((g) => (
         <div key={g.group}>
-          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g.group}</div>
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g.group}</div>
           {g.items.map((i) => (
             <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate}
               className={({ isActive }) => cx('flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition', isActive ? 'soft bg-white font-semibold text-brand-700 dark:bg-panel dark:text-brand-300' : 'font-medium text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-white/5')}>
@@ -180,7 +180,7 @@ function Shell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-canvas/85 px-4 pb-2 pt-3 backdrop-blur-xl lg:hidden dark:bg-night/85">
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-canvas/85 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-xl lg:hidden dark:bg-night/85">
           <button onClick={() => setMenu(true)} className="flex min-w-0 items-center gap-3 text-left" aria-label="Ouvrir le menu">
             <span className="relative shrink-0">
               <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: profile.color }}>{userName.trim()[0]?.toUpperCase() ?? '?'}</span>
@@ -196,9 +196,10 @@ function Shell() {
             <NoticeBell />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-32 pt-3 sm:px-6 lg:pb-10 lg:pt-8">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:pb-10 lg:pt-8">
           <ExpiryBanner />
-          <Suspense fallback={<div className="py-20 text-center text-sm text-slate-400">Chargement…</div>}>
+          <Suspense fallback={<Skeleton />}>
+            <div key={loc.pathname} className="anim-page">
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/tableau" element={<Dashboard />} />
@@ -226,11 +227,12 @@ function Shell() {
               <Route path="/assistant" element={<Assistant />} />
               <Route path="*" element={<Home />} />
             </Routes>
+            </div>
           </Suspense>
         </main>
         <MicButton className="no-print fixed bottom-24 right-7 z-30 hidden h-12 w-12 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg ring-1 ring-slate-200 hover:bg-slate-50 lg:flex dark:bg-slate-800 dark:text-white dark:ring-slate-700" />
         <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/20 hover:bg-brand-700 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
-        <div className="no-print safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-3 lg:hidden">
+        <div className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
           <nav className="pointer-events-auto mx-auto flex max-w-md items-center rounded-full bg-white/85 p-1.5 shadow-xl ring-1 ring-slate-900/5 backdrop-blur-xl dark:bg-slate-900/85 dark:ring-white/10">
             {tab('/', 'Accueil', <HomeIcon size={20} />)}
             {tab('/transactions', 'Opérations', <ArrowLeftRight size={20} />)}

@@ -6,7 +6,7 @@ import { fmtDate, today } from '../engine/date';
 import { periodsOf, type TontineView } from '../engine/tontineShare';
 import { fetchShare, forgetFollow } from '../sync/tontine';
 import { ApiError } from '../sync/sync';
-import { Badge, Button, Card, Money, PageHeader, Stat } from '../ui/ui';
+import { Badge, Button, Card, Money, PageHeader, Skeleton, Stat } from '../ui/ui';
 import { DebtSigns, TontineSigns } from './Validation';
 
 type Loaded = Awaited<ReturnType<typeof fetchShare>>;
@@ -37,7 +37,7 @@ export default function Suivi() {
         : 'Lecture seule. Tu vois qui a versé, et tu signes ton propre versement.'}
         actions={<Button icon={<RefreshCw size={15} />} onClick={load} disabled={loading}>Actualiser</Button>} />
       {err && <Card><p className="text-sm text-rose-600">{err}</p><Link to="/parametres" className="mt-2 inline-block text-sm font-medium text-brand-600 hover:underline">Ouvrir les paramètres</Link></Card>}
-      {loading && !board && !err && <p className="text-sm text-slate-500">Chargement…</p>}
+      {loading && !board && !err && <Skeleton rows={4} />}
       {board?.kind === 'tontine' && (
         <>
           <Board view={board.view} updated={board.updatedAt} onForget={async () => { await forgetFollow(id); setBoard(null); setErr('Retiré de tes suivis. Le lien reste valable si tu le rouvres.'); }} />
@@ -48,7 +48,7 @@ export default function Suivi() {
         <>
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
             <Badge tone="slate"><Eye size={12} className="mr-1 inline" />Lecture seule</Badge>
-            <button onClick={async () => { await forgetFollow(id, 'debt-follows'); setBoard(null); setErr('Retiré de tes suivis. Le lien reste valable si tu le rouvres.'); }} className="text-xs text-slate-400 hover:text-rose-600">Ne plus suivre</button>
+            <button onClick={async () => { await forgetFollow(id, 'debt-follows'); setBoard(null); setErr('Retiré de tes suivis. Le lien reste valable si tu le rouvres.'); }} className="text-xs text-slate-500 hover:text-rose-600">Ne plus suivre</button>
           </div>
           <DebtSigns boardId={id} view={board.view} owner={board.owner} ownerSeat={board.ownerSeat} mySeat={board.mySeat} />
         </>
@@ -72,7 +72,7 @@ export function Board({ view, updated, onForget }: { view: TontineView; updated?
         <Badge tone="slate"><Eye size={12} className="mr-1 inline" />Lecture seule</Badge>
         {view.organizer && <span>Organisée par {view.organizer}</span>}
         {updated && <span>Publiée le {fmtDate(updated.slice(0, 10), 'long')}</span>}
-        {onForget && <button onClick={onForget} className="text-xs text-slate-400 hover:text-rose-600">Ne plus suivre</button>}
+        {onForget && <button onClick={onForget} className="text-xs text-slate-500 hover:text-rose-600">Ne plus suivre</button>}
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Collecté" value={fmt(collected, view.currency)} />

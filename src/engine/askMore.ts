@@ -113,7 +113,7 @@ export function askMore(L: Ledger, question: string): Answer | null {
   if (/\b(?:tontines?|cotisations?)\b/.test(q) && L.s.cotisations.some((c) => !c.archived) && !/depuis|cette annee|mois dernier|en moyenne/.test(q)) return null;
 
   // Quand arrive l'argent
-  if (/quand (?:est ce que )?(?:tombe|arrive|vient|rentre|aurai je|j'aurai|je touche|je recois)|prochain (?:salaire|revenu|virement)|c'est quand (?:la paie|le salaire|mon salaire)/.test(q)) {
+  if (/quand (?:est ce que )?(?:tombe|arrive|vient|rentre|aurai je|j'aurai|je touche|je recois)|prochain (?:salaire|revenu|virement)|(?:salaire|paie|paye) (?:arrive|tombe|vient|rentre)|c'est quand (?:la paie|le salaire|mon salaire)/.test(q)) {
     const nx = L.nextCertainIncome();
     if (!nx) return { text: ['Aucun revenu prévu. Ajoute ton salaire comme opération qui revient chaque mois, et je saurai te le dire.'], level: 'info', actions: [{ label: 'Ajouter un revenu prévu', to: '/engagements' }] };
     const days = diffDays(nx.date, L.ref);
@@ -133,7 +133,7 @@ export function askMore(L: Ledger, question: string): Answer | null {
   }
 
   // Vais-je tenir / m'en sortir
-  if (/finir le mois|terminer le mois|boucler|tenir jusqu|m'en sortir|je m'en sors|ca va (?:mes|pour mes) finances|je suis dans le rouge|je vais manquer/.test(q)) {
+  if (/finir le mois|terminer le mois|boucler|tenir jusqu|m'en sortir|je m'en sors|ca va (?:mes|pour mes) finances|je suis dans le rouge|je vais manquer|fauche|galere|a sec|plus d'argent|sans argent|je suis serre/.test(q)) {
     const a = L.available();
     const avg = monthlyAverage(L);
     const now = spent(L, startOfMonth(L.ref), L.ref).total;
@@ -171,42 +171,83 @@ export function askMore(L: Ledger, question: string): Answer | null {
 
   // Revenus
   if (/combien (?:j'ai|ai je) (?:gagne|recu|touche|encaisse)|mes revenus|combien (?:je gagne|il est rentre|est rentre)|ce que j'ai gagne/.test(q)) {
-    const tot = earned(L, per.from, per.to);
-    const text = [`Revenus ${per.label} : **${M(tot)}**.`];
-    if (per.prev) { const c = compare(M, tot, earned(L, per.prev.from, per.prev.to), per.prev.label); if (c) text.push(c); }
-    return { text, level: 'info', actions: [{ label: 'Voir les opérations', to: '/transactions' }] };
+    return figures(L, { mode: 'income', period: per, cats: null, compare: false });
   }
 
   // Dépenses : par catégorie, par période, moyenne, comparaison
   const aboutSpending = /depens|claque|consomm|paye|coute|parti dans|mis dans|sorti|grill/.test(q) || (/combien|plus que|moins que|par rapport/.test(q) && !!categoriesIn(L, q));
   if (!aboutSpending || /\b(?:puis je|peux je|je peux|acheter|m'offrir)\b/.test(q) && !/combien je peux/.test(q)) return null;
   const cats = categoriesIn(L, q);
-
-  if (/en moyenne|moyenne|d'habitude|habituellement|normalement|par mois en general/.test(q)) {
-    const avg = monthlyAverage(L, cats?.ids);
-    if (!avg.months) return { text: ['Je n\'ai pas encore un mois complet d\'opérations pour calculer une moyenne.'], level: 'info' };
-    return { text: [`En moyenne, tu dépenses **${M(avg.avg)} par mois**${cats ? ` pour ${cats.label}` : ''} (sur ${avg.months} mois complet${avg.months > 1 ? 's' : ''}).`, `Ce mois-ci, pour l'instant : ${M(spent(L, startOfMonth(L.ref), L.ref, cats?.ids).total)}.`], level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
-  }
-
-  const compareAsked = /plus que|moins que|compar|augment|baiss|par rapport/.test(q);
-  if (cats) {
-    const s = spent(L, per.from, per.to, cats.ids);
-    const text = [`${cap(cats.label)} ${per.label} : **${M(s.total)}**${s.count ? ` (${s.count} opération${s.count > 1 ? 's' : ''})` : ''}.`];
-    if (per.prev) { const c = compare(M, s.total, spent(L, per.prev.from, per.prev.to, cats.ids).total, per.prev.label); if (c) text.push(c); }
-    const b = L.s.budgets.find((x) => x.active && x.categoryId && cats.ids.includes(x.categoryId));
-    if (b) { const u = L.budgetUsage(b); text.push(`Budget : ${M(u.spent)} sur ${M(u.limit)}, il reste ${M(u.left)}.`); }
-    return { text, level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
-  }
-  if (per.explicit && !(per.label === 'ce mois-ci' && !compareAsked) || compareAsked) {
-    const s = spent(L, per.from, per.to);
-    const text = [`Tes dépenses ${per.label} : **${M(s.total)}**.`];
-    if (per.prev) { const c = compare(M, s.total, spent(L, per.prev.from, per.prev.to).total, per.prev.label); if (c) text.push(c); }
-    const by = [...L.expenseByCategory(per.from, per.to)].sort((a, b) => b[1] - a[1]).slice(0, 3);
-    if (by.length && s.total) text.push(`Surtout : ${by.map(([id, v]) => `${L.s.categories.find((c) => c.id === id)?.name ?? 'Sans catégorie'} ${M(v)}`).join(', ')}.`);
-    return { text, level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
-  }
+  const compareAsked = COMPARE.test(q);
+  if (AVERAGE.test(q)) return figures(L, { mode: 'avg', period: per, cats, compare: false });
+  if (cats || (per.explicit && !(per.label === 'ce mois-ci' && !compareAsked)) || compareAsked) return figures(L, { mode: 'spend', period: per, cats, compare: compareAsked });
   return null;
 }
+
+const COMPARE = /plus que|moins que|compar|augment|baiss|par rapport/;
+const AVERAGE = /en moyenne|moyenne|d'habitude|habituellement|normalement|par mois en general/;
+
+/** Ce dont parlait la dernière question, pour comprendre « et le mois dernier ? » ou « et au maquis ? ». */
+export interface AskCtx { mode: 'spend' | 'income' | 'avg'; period: Period; cats: { ids: string[]; label: string } | null; compare: boolean }
+
+/** Contexte d'une question générale sur les dépenses (« combien j'ai dépensé ce mois ? »). */
+export function spendCtx(L: Ledger, question: string): AskCtx {
+  return { mode: 'spend', period: periodOf(norm(question), L.ref), cats: null, compare: false };
+}
+
+/** « Et le mois dernier ? », « et au maquis ? », « pareil pour le transport », « et en tout ? » */
+export function followUp(L: Ledger, fragment: string, prev: AskCtx): Answer | null {
+  const f = norm(fragment).replace(/[?!.]/g, ' ').replace(/^(?:et|pareil|meme chose|aussi|sinon)\b(?: (?:pour|avec))?/, '').replace(/\s+/g, ' ').trim();
+  if (!f) return null;
+  const per = periodOf(f, L.ref);
+  const all = /\b(?:en tout|au total|tout confondu|toutes? (?:les )?(?:depenses|categories))\b/.test(f);
+  const cats = all ? null : categoriesIn(L, f);
+  const moved = per.explicit || /\bce mois\b/.test(f);
+  if (!moved && !cats && !all && !/moyenne/.test(f)) return null;
+  const mode = /moyenne|d'habitude/.test(f) ? 'avg' : prev.mode;
+  return figures(L, { mode, period: moved ? per : prev.period, cats: all ? null : cats ?? prev.cats, compare: prev.compare || COMPARE.test(f) });
+}
+
+/** Les chiffres demandés, pour un contexte donné. La réponse garde ce contexte pour la question suivante. */
+function figures(L: Ledger, c: AskCtx): Answer {
+  const M = (v: number) => fmt(v, L.main);
+  const { period: per, cats } = c;
+  const actions = [{ label: 'Voir les analyses', to: '/analyses' }];
+  if (c.mode === 'income') {
+    const tot = earned(L, per.from, per.to);
+    const text = [`Revenus ${per.label} : **${M(tot)}**.`];
+    if (per.prev) { const x = compare(M, tot, earned(L, per.prev.from, per.prev.to), per.prev.label); if (x) text.push(x); }
+    return { text, level: 'info', actions: [{ label: 'Voir les opérations', to: '/transactions' }], ctx: c };
+  }
+  if (c.mode === 'avg') {
+    const avg = monthlyAverage(L, cats?.ids);
+    if (!avg.months) return { text: ['Je n\'ai pas encore un mois complet d\'opérations pour calculer une moyenne.'], level: 'info', ctx: c };
+    return { text: [`En moyenne, tu dépenses **${M(avg.avg)} par mois**${cats ? ` pour ${cats.label}` : ''} (sur ${avg.months} mois complet${avg.months > 1 ? 's' : ''}).`, `Ce mois-ci, pour l'instant : ${M(spent(L, startOfMonth(L.ref), L.ref, cats?.ids).total)}.`], level: 'info', actions, ctx: c };
+  }
+  const s = spent(L, per.from, per.to, cats?.ids);
+  const text = cats
+    ? [`${cap(cats.label)} ${per.label} : **${M(s.total)}**${s.count ? ` (${s.count} opération${s.count > 1 ? 's' : ''})` : ''}.`]
+    : [`Tes dépenses ${per.label} : **${M(s.total)}**.`];
+  if (per.prev) { const x = compare(M, s.total, spent(L, per.prev.from, per.prev.to, cats?.ids).total, per.prev.label); if (x) text.push(x); }
+  // À ce rythme : seulement pour une dépense qui revient souvent (zém, maquis…), pas pour une facture payée une fois.
+  const thisMonth = per.from === startOfMonth(L.ref) && per.to === L.ref;
+  const day = parts(L.ref).d, len = parts(endOfMonth(L.ref)).d;
+  if (cats && thisMonth && day >= 5 && day < len && s.count >= 3) {
+    const pace = nice((s.total / day) * len);
+    const avg = monthlyAverage(L, cats.ids);
+    const vs = avg.months && avg.avg ? (pace > avg.avg * 1.15 ? `, plus que d'habitude (${M(nice(avg.avg))}) ⚠️` : pace < avg.avg * 0.85 ? `, moins que d'habitude (${M(nice(avg.avg))}) 👍` : `, comme d'habitude`) : '';
+    text.push(`À ce rythme : environ **${M(pace)}** sur tout le mois${vs}.`);
+  }
+  if (cats) {
+    const b = L.s.budgets.find((x) => x.active && x.categoryId && cats.ids.includes(x.categoryId));
+    if (b && per.to >= L.ref && per.from >= startOfMonth(L.ref)) { const u = L.budgetUsage(b); text.push(`Budget du mois : ${M(u.spent)} sur ${M(u.limit)}, il reste ${M(u.left)}.`); }
+  } else {
+    const by = [...L.expenseByCategory(per.from, per.to)].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (by.length && s.total) text.push(`Surtout : ${by.map(([id, v]) => `${L.s.categories.find((x) => x.id === id)?.name ?? 'Sans catégorie'} ${M(v)}`).join(', ')}.`);
+  }
+  return { text, level: 'info', actions, ctx: c };
+}
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Arrondi lisible à deux chiffres significatifs : 5 813 → 5 800, 23 250 → 23 000. */
 function nice(v: number): number {

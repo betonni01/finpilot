@@ -1,12 +1,63 @@
 import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_FR, monthLabel, monthsBetween, parts, startOfMonth, type DStr } from './date';
 import { convert, fmt, parseAmount, toMinor } from './money';
 import { answerApp } from './appguide';
-import { askMore } from './askMore';
+import { askMore, followUp, spendCtx, type AskCtx } from './askMore';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
 import type { Ledger } from './ledger';
 
-export interface Answer { text: string[]; level?: Level | 'info'; actions?: { label: string; to: string }[] }
+export interface Answer {
+  text: string[]; level?: Level | 'info'; actions?: { label: string; to: string }[];
+  /** ce dont parlait la question : à redonner à ask() pour comprendre « et le mois dernier ? » */
+  ctx?: AskCtx;
+  /** questions proches, quand la question n'a pas été comprise */
+  suggestions?: string[];
+}
+
+/** Idées de questions : montrées au départ, et proposées quand une question n'est pas comprise. */
+export const QUESTION_IDEAS = [
+  "Je peux dépenser combien par jour jusqu'au salaire ?",
+  "Combien j'ai dépensé en zém ce mois ?",
+  'Est-ce que je dépense plus que le mois dernier ?',
+  'Où je peux couper pour économiser ?',
+  'Est-ce que je peux acheter un téléphone à 90 000 F ?',
+  'Combien dois-je mettre de côté chaque mois pour avoir 300 000 F en juin ?',
+  "J'ai payé ma tontine ce mois ?",
+  'Quand tombe mon salaire ?',
+  "Combien j'ai sur MoMo ?",
+  'Est-ce que je vais finir le mois ?',
+  'Combien je dépense en moyenne par mois ?',
+  'Combien je dois en tout ?',
+  'Quelles sont mes prochaines factures ?',
+  "Combien j'ai gagné ce mois ?",
+  'Où part mon argent ?',
+  'Où en est mon épargne ?',
+];
+
+/** Langage SMS et fautes courantes : « cb g dépensé pr le zem », « kombien jai », « jpeux ». */
+export function smsToFrench(text: string): string {
+  const map: [RegExp, string][] = [
+    [/\b(?:cb|cbn|cbien|cmb|cmbien|cmbn|combie|combin|kombien|konbien|conbien)\b/gi, 'combien'],
+    [/\bg\b(?= (?:d[eé]pens|pay|achet|re[cç]u|touch|gagn|claqu|cotis|mis|pris|combien|encore|d[eé]j[aà]|fait|bien|pas))/gi, "j'ai"],
+    [/\bjai\b/gi, "j'ai"], [/\bjsuis\b|\bchui\b/gi, 'je suis'], [/\bj'?peux\b|\bjpe\b/gi, 'je peux'], [/\bjdois\b/gi, 'je dois'],
+    [/\bpr\b/gi, 'pour'], [/\bds\b/gi, 'dans'], [/\b(?:koi|kwa)\b/gi, 'quoi'], [/\b(?:kan|qd|kand)\b/gi, 'quand'], [/\bke\b/gi, 'que'],
+    [/\bc koi\b/gi, "c'est quoi"], [/\btt\b/gi, 'tout'], [/\bbcp\b/gi, 'beaucoup'], [/\b(?:ajd|auj|aujd|ojd)\b/gi, "aujourd'hui"],
+    [/\b(?:mtnt|mnt|mntn)\b/gi, 'maintenant'], [/\bslr\b/gi, 'salaire'], [/\b(?:stp|svp|steup)\b/gi, ''], [/\bdepans/gi, 'depens'], [/\bdépans/gi, 'dépens'],
+    [/\bm(?:oi|ois) dernié\b/gi, 'mois dernier'], [/\bkel(le)?s?\b/gi, 'quel$1'], [/\best ce ke\b/gi, 'est-ce que'],
+  ];
+  let t = text;
+  for (const [re, to] of map) t = t.replace(re, to);
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+const STOP_Q = new Set("est ce que qu'est quoi combien quel quelle quels quelles comment pourquoi quand mon ma mes ton ta tes le la les un une des du de d' j'ai je tu il me te se pour dans sur avec par en au aux et ou ce cette ces mois".split(' '));
+function suggestionsFor(q: string): string[] {
+  const words = (s: string) => norm(s).replace(/[?!.,]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP_Q.has(w));
+  const mine = new Set(words(q).map((w) => w.slice(0, 5)));
+  const scored = QUESTION_IDEAS.map((idea, i) => ({ idea, i, score: words(idea).filter((w) => mine.has(w.slice(0, 5))).length }));
+  const best = scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.i - b.i).map((x) => x.idea);
+  return [...best, ...QUESTION_IDEAS.filter((x) => !best.includes(x))].slice(0, 3);
+}
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, "'");
 const MONTHS_N = MONTHS_FR.map((m) => norm(m));
@@ -75,7 +126,13 @@ export function parseDate(q: string, ref: DStr): { date: DStr; month?: boolean; 
 
 const LVL_TXT: Record<Level, string> = { ok: '🟢 Achat raisonnable', tendu: '🟠 Achat possible mais tendu', risque: '🔴 Achat risqué' };
 
-export function ask(L: Ledger, question: string): Answer {
+export function ask(L: Ledger, asked: string, prev?: AskCtx): Answer {
+  let question = smsToFrench(asked);
+  // Question de suite : « et le mois dernier ? », « et au maquis ? », « pareil pour le transport ».
+  if (/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b/i.test(question)) {
+    if (prev && L.s.accounts.length) { const f = followUp(L, question, prev); if (f) return f; }
+    question = question.replace(/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b(?:\s+(?:pour|avec))?\s*/i, '') || question;
+  }
   const q = norm(question);
   const money = parseMoney(question, L.main);
   const date = parseDate(question, L.ref);
@@ -175,6 +232,7 @@ export function ask(L: Ledger, question: string): Answer {
         ...byCat.slice(0, 5).map(([k, v], i) => `${i + 1}. ${cat(k)} : ${M(v)} (${Math.round((v / total) * 100)} %)`),
         `Plus grosses opérations : ${big.map((t) => `${t.label} ${M(L.txMain(t))}`).join(', ')}.`,
       ], level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }],
+      ctx: last ? { ...spendCtx(L, 'le mois dernier'), compare: false } : spendCtx(L, 'ce mois'),
     };
   }
 
@@ -252,9 +310,10 @@ export function ask(L: Ledger, question: string): Answer {
   return {
     text: [
       `Je n'ai pas compris « ${heard} ».`,
-      'Demande par exemple : « combien par jour jusqu\'au salaire ? », « combien en zém ce mois ? », « est-ce que je dépense plus que le mois dernier ? », « où je peux couper ? ».',
+      'Tu voulais peut-être demander :',
     ],
     level: 'info',
+    suggestions: suggestionsFor(question),
   };
 }
 

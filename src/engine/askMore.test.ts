@@ -74,3 +74,28 @@ describe('assistant : questions sur ses propres chiffres', () => {
     expect(ask(L, q).text.join('\n').replace(/\u202f|\u00a0/g, ' ')).toContain(expected);
   });
 });
+
+describe('assistant : questions de suite, langage SMS, propositions', () => {
+  const L = new Ledger(s, REF);
+  const chain = (...qs: string[]) => { let ctx; let out = ''; for (const q of qs) { const a = ask(L, q, ctx); ctx = a.ctx; out = a.text.join('\n').replace(/ | /g, ' '); } return out; };
+  it('« et le mois dernier ? » garde la catégorie', () => expect(chain("Combien j'ai dépensé en zém ce mois ?", 'Et le mois dernier ?')).toContain('Déplacements le mois dernier : **16 800'));
+  it('« et au maquis ? » garde la période', () => expect(chain("Combien j'ai dépensé en zém le mois dernier ?", 'et au maquis ?')).toContain('Restaurants le mois dernier : **21 000'));
+  it('« et en tout ? » enlève la catégorie', () => expect(chain("Combien j'ai dépensé en zém le mois dernier ?", 'et en tout ?')).toContain('Tes dépenses le mois dernier : **141 800'));
+  it('suite après le détail du mois', () => expect(chain("Combien j'ai dépensé ce mois ?", 'et en novembre ?')).toContain('Tes dépenses en novembre : **141 800'));
+  it('« et sur Moov ? » après un solde', () => expect(chain("Combien j'ai sur MoMo ?", 'et sur Moov ?')).toContain('Moov Money (mobile money) : **20 000'));
+  it('sans question avant, « et » est ignoré', () => expect(chain('et quand tombe mon salaire ?')).toContain('Salaire : **180 000'));
+  it('langage SMS', () => {
+    expect(chain('cb g dépensé pr le zem ce mois')).toContain('Déplacements ce mois-ci : **3 600');
+    expect(chain('kan tombe mon slr')).toContain('Salaire : **180 000');
+    expect(chain("jpeux dépenser cb par jour")).toContain('par jour**');
+  });
+  it('à ce rythme, pour une dépense fréquente', () => expect(chain("Combien j'ai dépensé en zém ce mois ?")).toContain('À ce rythme : environ **19 000'));
+  it('propose des questions proches quand il ne comprend pas', () => {
+    expect(chain('mon salaire arrive bientôt ou pas')).toContain('Salaire : **180 000');
+    expect(chain('je suis fauché, aide moi')).toContain('tu devrais tenir');
+    const a = ask(L, 'raconte moi une blague');
+    expect(a.text[0]).toContain("Je n'ai pas compris");
+    expect(a.suggestions).toHaveLength(3);
+    expect(ask(L, 'blabla moyenne blabla').suggestions?.[0]).toBe('Combien je dépense en moyenne par mois ?');
+  });
+});

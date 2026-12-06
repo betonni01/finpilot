@@ -64,6 +64,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
   const [hint, setHint] = useState('');
   const [loadPct, setLoadPct] = useState<number | null>(null);
   const spokenRef = useRef('');
+  const askCtx = useRef<Answer['ctx']>(undefined);
   const followUp = useRef(false);
   const echoes = useRef(0);
   const epoch = useRef(0);
@@ -178,7 +179,8 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
     }
     if (intent.type === 'incomplete') { setErr(`Il me manque ${intent.missing}. Peux-tu répéter avec ${intent.missing} ?`); setPhase('error'); await say(`Il me manque ${intent.missing}.`); return; }
     if (intent.type === 'question') {
-      const a = ask(L, t);
+      const a = ask(L, t, askCtx.current);
+      askCtx.current = a.ctx;
       setAnswer(a); setPhase('answer');
       const said = toSpoken(linesToSpeak(a));
       if (said && said === spokenRef.current) {
@@ -263,7 +265,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
               {listening ? <Square size={26} /> : <Mic size={30} />}
             </button>
             <div className="min-h-5 text-center text-sm text-slate-500">
-              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêts.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : 'Touche le micro pour parler'}
+              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : 'Touche le micro pour parler'}
               {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-500">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}
@@ -288,6 +290,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
           {answer && (
             <div className="space-y-1.5 rounded-xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800/60">
               {answer.text.map((l, j) => <p key={j}>{l.split(/(\*\*[^*]+\*\*)/g).map((x, k) => (x.startsWith('**') ? <b key={k}>{x.slice(2, -2)}</b> : <span key={k}>{x}</span>))}</p>)}
+              {answer.suggestions?.length ? <div className="flex flex-wrap gap-2 pt-1">{answer.suggestions.map((x) => <button key={x} type="button" onClick={() => { setText(x); handle(x); }} className="rounded-full bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">{x}</button>)}</div> : null}
               {answer.actions?.length ? <div className="flex flex-wrap gap-3 pt-1">{answer.actions.map((a) => <Link key={a.to} to={a.to} onClick={onClose} className="text-xs font-medium text-brand-600 hover:underline">{a.label} →</Link>)}</div> : null}
             </div>
           )}
@@ -307,7 +310,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
 }
 
 function Examples({ onPick }: { onPick: (t: string) => void }) {
-  const ex = ["J'ai payé 2 000 francs de transport", "J'ai reçu 15 000 francs CFA sur MoMo", "Quel est le solde de Mobile Money", "Où en sont mes budgets", "C'est quoi le coffre", 'Combien me reste-t-il à la fin du mois ?', 'Ouvre mes dettes'];
+  const ex = ['Zém 500', "Maman m'a envoyé 20 mille sur Moov", "Je peux dépenser combien par jour ?", "Combien j'ai dépensé au maquis ce mois ?", 'Et le mois dernier ?', "Combien j'ai sur MoMo ?", 'Ouvre mes dettes'];
   return (
     <div>
       <div className="mb-1.5 text-xs text-slate-500">Exemples (touche pour essayer) :</div>

@@ -3,20 +3,10 @@ import { Link } from 'react-router-dom';
 import { Send, Bot } from 'lucide-react';
 import { useData } from '../state';
 import { Button, Card, PageHeader, cx } from '../ui/ui';
-import { ask, type Answer } from '../engine/assistant';
+import { ask, QUESTION_IDEAS, type Answer } from '../engine/assistant';
 import { MicButton } from '../voice/VoiceAssistant';
 
-const EXAMPLES = [
-  "Je peux dépenser combien par jour jusqu'au salaire ?",
-  "Combien j'ai dépensé en zém ce mois ?",
-  'Est-ce que je dépense plus que le mois dernier ?',
-  'Où je peux couper pour économiser ?',
-  'Est-ce que je peux acheter un téléphone à 90 000 F ?',
-  'Combien dois-je mettre de côté chaque mois pour avoir 300 000 F en juin ?',
-  "J'ai payé ma tontine ce mois ?",
-  'Quand tombe mon salaire ?',
-  "Combien j'ai sur MoMo ?",
-];
+const EXAMPLES = QUESTION_IDEAS.slice(0, 9);
 
 function Rich({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
@@ -31,7 +21,9 @@ export default function Assistant() {
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs]);
   const send = (text: string) => {
     if (!text.trim()) return;
-    const a = ask(L, text);
+    // La dernière réponse dit de quoi on parlait : « et le mois dernier ? » s'y rattache.
+    const prev = [...msgs].reverse().find((m) => m.role === 'bot')?.a?.ctx;
+    const a = ask(L, text, prev);
     setMsgs((m) => [...m, { role: 'user', text }, { role: 'bot', a }]);
     setQ('');
   };
@@ -53,6 +45,7 @@ export default function Assistant() {
               <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300"><Bot size={15} /></div>
               <div className={cx('max-w-[90%] space-y-1.5 rounded-2xl rounded-tl-md px-4 py-3 text-sm ring-1', m.a?.level === 'risque' ? 'bg-rose-50 ring-rose-100 dark:bg-rose-500/10 dark:ring-rose-500/20' : m.a?.level === 'tendu' ? 'bg-amber-50 ring-amber-100 dark:bg-amber-500/10 dark:ring-amber-500/20' : 'bg-slate-50 ring-slate-100 dark:bg-slate-800/60 dark:ring-slate-700')}>
                 {m.a?.text.map((t, j) => <p key={j}><Rich text={t} /></p>)}
+                {m.a?.suggestions?.length ? <div className="flex flex-wrap gap-2 pt-1">{m.a.suggestions.map((x) => <button key={x} type="button" onClick={() => send(x)} className="rounded-full bg-white px-3 py-1.5 text-left text-xs font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">{x}</button>)}</div> : null}
                 {m.a?.actions?.length ? <div className="flex flex-wrap gap-2 pt-1">{m.a.actions.map((x) => <Link key={x.to} to={x.to} className="text-xs font-medium text-brand-600 hover:underline">{x.label} →</Link>)}</div> : null}
               </div>
             </div>

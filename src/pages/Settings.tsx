@@ -6,6 +6,7 @@ import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Secre
 import { changeMainCurrency, exportBackup, hashPin, readBackup, remove, restoreBackup, save, updateSettings, wipeAll } from '../db/repo';
 import { nowIso, uid } from '../db/db';
 import { loadDemo } from '../db/demo';
+import { vaultKind } from '../db/vault';
 import { ThemeChoice } from '../ui/ThemeToggle';
 import { fmtDate } from '../engine/date';
 import { CURRENCIES, fmt } from '../engine/money';
@@ -24,7 +25,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-5">
       <PageHeader title="Paramètres" />
-      <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'Général' }, { value: 'synchro', label: 'Synchronisation' }, { value: 'compte', label: 'Compte en ligne' }, { value: 'voix', label: 'Assistant vocal' }, { value: 'devises', label: 'Devises et taux' }, { value: 'categories', label: 'Catégories' }, { value: 'alertes', label: 'Alertes et prévisions' }, { value: 'securite', label: 'Sécurité' }, { value: 'sauvegarde', label: 'Sauvegarde et données' }]} />
+      <Tabs value={tab} onChange={setTab} items={[{ value: 'general', label: 'Général' }, { value: 'synchro', label: 'Mon compte' }, { value: 'compte', label: 'Récupération du compte' }, { value: 'voix', label: 'Assistant vocal' }, { value: 'devises', label: 'Devises et taux' }, { value: 'categories', label: 'Catégories' }, { value: 'alertes', label: 'Alertes et prévisions' }, { value: 'securite', label: 'Sécurité' }, { value: 'sauvegarde', label: 'Sauvegarde et données' }]} />
       {tab === 'general' && <General />}
       {tab === 'synchro' && <SyncSettings />}
       {tab === 'voix' && <VoiceSettings />}
@@ -171,26 +172,30 @@ function Security() {
   const st = s.settings;
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
+  const [kind, setKind] = useState<'code' | 'phrase'>('code');
+  useEffect(() => { vaultKind().then((k) => setKind(k ?? 'phrase')); }, []);
+  const extraPin = kind === 'phrase' || !!st.pinHash;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <VaultCard />
-      <Card title={<span className="flex items-center gap-2"><Lock size={16} />Code PIN</span>} subtitle="Demandé après la phrase secrète. Il ne remplace pas le chiffrement.">
+      <Card title={<span className="flex items-center gap-2"><Lock size={16} />{extraPin ? 'Code PIN' : 'Verrouillage'}</span>} subtitle={extraPin ? 'Demandé après la phrase secrète. Il ne remplace pas le chiffrement.' : 'FinPilot se referme tout seul quand tu ne t\'en sers plus.'}>
         <div className="space-y-3">
+          {extraPin && <>
           <div className="text-sm">{st.pinHash ? <Badge tone="green">Code PIN actif</Badge> : <Badge tone="amber">Aucun code PIN</Badge>}</div>
           <div className="grid grid-cols-2 gap-3"><Field label={st.pinHash ? 'Nouveau code (4 à 8 chiffres)' : 'Code (4 à 8 chiffres)'}><SecretInput inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field><Field label="Confirmation"><SecretInput inputMode="numeric" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field></div>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={async () => { if (pin.length < 4 || pin !== pin2) return ui.toast('Les codes doivent correspondre (4 chiffres minimum)', 'err'); const h = await hashPin(pin); await updateSettings({ pinHash: h.hash, pinSalt: h.salt }, 'Code PIN défini'); setPin(''); setPin2(''); ui.toast('Code PIN enregistré'); }}>{st.pinHash ? 'Changer le code' : 'Activer le code PIN'}</Button>
             {st.pinHash && <Button variant="ghost" onClick={async () => { if (await ui.confirm({ title: 'Désactiver le code PIN ?', text: "N'importe qui ayant accès à cet appareil pourra ouvrir FINPILOT.", danger: true })) await updateSettings({ pinHash: null, pinSalt: null }, 'Code PIN désactivé'); }}>Désactiver</Button>}
           </div>
+          </>}
           <Field label="Verrouillage automatique après inactivité"><Select value={String(st.autoLockMin)} onChange={(e) => updateSettings({ autoLockMin: Number(e.target.value) })} options={[1, 2, 5, 10, 15, 30].map((m) => ({ value: String(m), label: `${m} minute${m > 1 ? 's' : ''}` }))} /></Field>
         </div>
       </Card>
       <Card title={<span className="flex items-center gap-2"><ShieldCheck size={16} />Protection des données</span>}>
         <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-300">
-          <li>• Le coffre est obligatoire. Chaque enregistrement est chiffré (AES-256-GCM) avant d'être écrit. Seul l'identifiant technique reste lisible.</li>
-          <li>• La clé n'est pas enregistrée en clair. Elle n'existe en mémoire qu'après la phrase secrète, et le verrouillage l'efface.</li>
-          <li>• Le code PIN est une empreinte (PBKDF2). Les mauvais essais restent comptés même si la page est rechargée. Il s'ajoute à la phrase, il ne la remplace pas.</li>
-          <li>• Les jetons de synchronisation sont chiffrés avec la même clé. Verrouillé, l'appareil ne peut plus parler au serveur.</li>
+          <li>• Tes données sont toujours chiffrées sur ce téléphone (AES-256-GCM), documents compris.</li>
+          <li>• La clé n'est jamais enregistrée en clair. Elle n'existe en mémoire qu'après ton code secret, et le verrouillage l'efface. Après 5 erreurs, il faut attendre avant de réessayer.</li>
+          <li>• Ta connexion au compte est chiffrée avec la même clé. Verrouillé, le téléphone ne peut plus rien envoyer.</li>
           <li>• Les sauvegardes peuvent être chiffrées (AES-256-GCM). Les rappels ne transmettent ni montant ni libellé.</li>
           <li>• Chaque modification financière est historisée dans le journal.</li>
         </ul>

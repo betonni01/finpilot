@@ -46,10 +46,15 @@ def registration_mode():
 
 def register_user(email, password, invite_code=""):
     """Crée le compte ou lève ValueError avec un message lisible."""
-    import re
-    email = email.strip().lower()
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
-        raise ValueError("Adresse e-mail invalide.")
+    from .identity import is_email, is_phone, normalize_login
+    email = normalize_login(email)
+    phone = ""
+    if is_phone(email):
+        phone, email_addr = email, ""
+    elif is_email(email):
+        email_addr = email
+    else:
+        raise ValueError("Numéro de téléphone ou adresse e-mail invalide.")
     with transaction.atomic():
         mode = registration_mode()
         if mode == "closed":
@@ -60,8 +65,8 @@ def register_user(email, password, invite_code=""):
             if not invite or not invite.is_valid():
                 raise ValueError("Code d'invitation invalide ou expiré. Demande un code à l'administrateur.")
         if User.objects.filter(username=email).exists():
-            raise ValueError("Un compte existe déjà avec cette adresse.")
-        user = User(username=email, email=email)
+            raise ValueError("Un compte existe déjà avec ce numéro." if phone else "Un compte existe déjà avec cette adresse.")
+        user = User(username=email, email=email_addr)
         try:
             password_validation.validate_password(password, user)
         except ValidationError as e:
@@ -75,8 +80,12 @@ def register_user(email, password, invite_code=""):
             invite.uses += 1
             invite.save(update_fields=["uses"])
     try:
-        from .platform_ops import bootstrap_user
+        from .platform_ops import bootstrap_user, profile_of
         bootstrap_user(user)
+        if phone:
+            prof = profile_of(user)
+            prof.phone = phone
+            prof.save(update_fields=["phone"])
     except Exception:
         pass
     return user
@@ -108,7 +117,8 @@ def _create_reset(user, hours=1):
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def password_reset_request(request):
-    email = str(request.data.get("email", "")).strip().lower()
+    from .identity import normalize_login
+    email = normalize_login(str(request.data.get("email", "")))
     channel = "sms" if str(request.data.get("channel", "email")) == "sms" else "email"
     user = User.objects.filter(username=email, is_active=True).first()
     if channel == "sms":
@@ -134,7 +144,8 @@ def password_reset_request(request):
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def password_reset_confirm(request):
-    email = str(request.data.get("email", "")).strip().lower()
+    from .identity import normalize_login
+    email = normalize_login(str(request.data.get("email", "")))
     code = str(request.data.get("code", "")).strip().upper()
     new = str(request.data.get("new_password", ""))
     user = User.objects.filter(username=email, is_active=True).first()

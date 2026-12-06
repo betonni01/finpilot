@@ -67,13 +67,15 @@ def guard(request, perm):
 @throttle_classes([AuthThrottle])
 def pilot_login(request):
     """Connexion réservée au portail. Le jeton de l'application utilisateur est refusé partout ensuite."""
-    username = str(request.data.get("username") or request.data.get("email") or "").strip().lower()
+    from .identity import auth_secret, normalize_login
+    username = normalize_login(str(request.data.get("username") or request.data.get("email") or ""))
     password = str(request.data.get("password") or "")
     blocked = gate_login(username) if username else ""
     if blocked:
         return _err(blocked, 429)
     user = User.objects.filter(username=username, is_active=True).first()
-    if not user or not user.check_password(password):
+    # Le compte a pu être créé depuis l'application, qui n'envoie qu'un dérivé du mot de passe.
+    if not user or not (user.check_password(password) or user.check_password(auth_secret(password, username))):
         note_login_failure(request, username)
         return _err("Identifiants refusés.", 401)
     ensure_catalog()
@@ -483,7 +485,7 @@ def _user_brief(u):
     prof = getattr(u, "profile", None)
     sub = Subscription.objects.filter(user=u).exclude(status="cancelled").select_related("plan").order_by("-id").first()
     return {
-        "id": u.id, "email": u.email, "date_joined": u.date_joined, "last_login": u.last_login,
+        "id": u.id, "email": u.email or u.username, "date_joined": u.date_joined, "last_login": u.last_login,
         "is_active": u.is_active, "is_staff": u.is_staff,
         "status": prof.status if prof else "active", "country": prof.country_id if prof else "",
         "email_verified": bool(prof and prof.email_verified_at), "phone_verified": bool(prof and prof.phone_verified_at),

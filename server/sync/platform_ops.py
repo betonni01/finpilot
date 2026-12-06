@@ -298,6 +298,8 @@ def _render(kind, channel, ctx) -> tuple[str, str]:
 def _notify(user, kind, ctx, channels=None, force=False):
     prof = profile_of(user) if user else None
     wanted = channels or ("app", "email")
+    if user and not user.email:
+        wanted = tuple(c for c in wanted if c != "email")  # compte créé avec un numéro de téléphone
     if not force:
         if prof and "email" in wanted and not prof.notify_email and kind not in ("security", "signup"):
             wanted = tuple(c for c in wanted if c != "email")

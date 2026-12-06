@@ -66,3 +66,30 @@ def test_admin_sees_families_and_grants_by_email():
     fams = admin.get("/api/pilotage/families/?q=fils").data["families"]
     assert fams[0]["name"] == "Les Adjovi" and len(fams[0]["members"]) == 2 and fams[0]["active"] is True
     assert "payload" not in str(fams)
+
+
+@pytest.mark.django_db
+def test_family_invite_by_phone():
+    from sync.identity import auth_secret
+    from sync.platform_ops import ensure_catalog, grant_subscription
+    from sync.platform_models import Plan
+    from django.contrib.auth import get_user_model
+    ensure_catalog()
+    APIClient().post("/api/auth/register/", {"email": "admin@x.fr", "password": "Un mot de passe solide 42"}, format="json")
+    def reg(login, pwd="Cotonou2026"):
+        c = APIClient()
+        r = c.post("/api/auth/register/", {"email": login, "password": auth_secret(pwd, login)}, format="json")
+        assert r.status_code == 201, r.data
+        c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+        return c
+    owner = reg("+2290197000001")
+    grant_subscription(get_user_model().objects.get(username="+2290197000001"), Plan.objects.get(code="famille"), "monthly", 30, None, "test")
+    fam_id = "famphone_0123456789"
+    assert owner.post("/api/family/", {"id": fam_id, "name": "Maison"}, format="json").status_code == 201
+    r = owner.post("/api/family/members/", {"email": "01 97 00 00 02"}, format="json")
+    assert r.status_code == 201, r.data
+    member = reg("+2290197000002")
+    assert member.get("/api/family/").data["invites"][0]["owner_email"] == "+2290197000001"
+    r = member.post("/api/family/join/", {"id": fam_id}, format="json")
+    assert r.status_code == 200, r.data
+    assert member.get("/api/billing/me/").data["access"]["plan"] == "famille"

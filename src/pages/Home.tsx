@@ -30,7 +30,9 @@ export default function Home() {
     return { a, days, elapsed, week: week.filter((p) => p !== focus).slice(0, 3), focus };
   }, [L, s, ref]);
   const { a } = d;
-  const tone = a.value < 0 ? 'bad' : a.value < s.settings.safetyThreshold ? 'warn' : 'ok';
+  // Tout neuf : aucun solde ni opération. On n'affiche pas « dans le rouge » à cause de la seule réserve de sécurité.
+  const empty = s.txs.length === 0 && s.accounts.every((x) => !x.initialBalance);
+  const tone = empty ? 'new' : a.value < 0 ? 'bad' : a.value < s.settings.safetyThreshold ? 'warn' : 'ok';
   const name = s.settings.userName || activeProfile().name;
   const hello = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir';
   const add = (kind?: 'income') => window.dispatchEvent(new CustomEvent('finpilot:add', { detail: kind ? { kind } : undefined }));
@@ -51,11 +53,16 @@ export default function Home() {
         <div>
           <section className="glow -mx-2 rounded-[2rem] px-2 pb-2 pt-7 text-center lg:pt-10">
             <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">Tu peux dépenser</div>
-            <div className={cx('num mt-2 text-[clamp(2.6rem,12vw,4.5rem)] font-extrabold leading-none tracking-tighter', tone === 'bad' && 'text-rose-600 dark:text-rose-400')}>{M(a.value)}</div>
+            <div className={cx('num mt-2 text-[clamp(2.6rem,12vw,4.5rem)] font-extrabold leading-none tracking-tighter', tone === 'bad' && 'text-rose-600 dark:text-rose-400')}>{M(empty ? 0 : a.value)}</div>
+            {empty ? (
+              <button onClick={() => nav('/argent?v=comptes')} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold-50 px-3 py-1 text-sm font-semibold text-gold-700 dark:bg-gold-500/15 dark:text-gold-300">Commence par indiquer ce que tu as sur tes comptes</button>
+            ) : (
+
             <div className={cx('mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold', tone === 'ok' ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : tone === 'warn' ? 'bg-gold-50 text-gold-700 dark:bg-gold-500/15 dark:text-gold-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300')}>
               <i className={cx('h-1.5 w-1.5 rounded-full', tone === 'ok' ? 'bg-brand-500' : tone === 'warn' ? 'bg-gold-400' : 'bg-rose-500')} />
               {tone === 'ok' ? 'Tout va bien' : tone === 'warn' ? 'Sous ta réserve de sécurité' : 'Attention, tu es dans le rouge'}
             </div>
+            )}
             <div className="mx-auto mt-7 max-w-xs text-left">
               <div className="flex items-baseline justify-between gap-2 text-sm">
                 <span className="font-semibold">{a.value > 0 ? <>Environ <span className="num">{M(a.value / d.days)}</span> / jour</> : 'Rien à dépenser pour l\'instant'}</span>

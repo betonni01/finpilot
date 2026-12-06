@@ -166,3 +166,19 @@ def test_quota(settings):
     # remplacer un document par une version plus petite reste possible
     assert c.post("/api/sync/push/", {"records": [{"table": "docs", "key": "1", "updated_at": 2, "deleted": True}]}, format="json").status_code == 200
     assert c.get("/api/auth/me/").data["usage_bytes"] == 0
+
+
+@pytest.mark.django_db
+def test_phone_login_and_derived_password():
+    from sync.identity import auth_secret
+    c = APIClient()
+    secret = auth_secret("Cotonou2026", "+2290197123456")
+    r = c.post("/api/auth/register/", {"email": "01 97 12 34 56", "password": secret}, format="json")
+    assert r.status_code == 201, r.data
+    from django.contrib.auth import get_user_model
+    u = get_user_model().objects.get(username="+2290197123456")
+    assert u.email == "" and u.profile.phone == "+2290197123456"
+    r = c.post("/api/auth/token/", {"username": "0197123456", "password": secret}, format="json")
+    assert r.status_code == 200, r.data
+    assert c.post("/api/auth/register/", {"email": "+229 01 97 12 34 56", "password": secret}, format="json").status_code == 400
+    assert c.post("/api/auth/register/", {"email": "pas un numéro", "password": secret}, format="json").status_code == 400

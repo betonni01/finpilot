@@ -8,6 +8,7 @@ import { db, DATA_TABLES, nowIso, uid, type MetaRow } from '../db/db';
 import { b64, getKey, markRemote, openText, sealText, unb64 } from '../db/secure';
 import { adoptKey, readDocBytes, storeBlob, unwrapKey, wrapKey } from '../db/vault';
 import { activeProfile, updateProfile } from '../db/profiles';
+import { authSecret, normalizeLogin } from './identity';
 
 export const SYNC_TABLES = [...DATA_TABLES, 'docs'] as const;
 export interface SyncConfig extends MetaRow {
@@ -61,7 +62,7 @@ async function raw(server: string, path: string, init: RequestInit = {}, token?:
   let res: Response;
   try {
     res = await fetch(`${server.replace(/\/$/, '')}/api${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) } });
-  } catch { throw new ApiError('Serveur injoignable. Vérifie la connexion ou l\'adresse du serveur.', 0); }
+  } catch { throw new ApiError('Pas de connexion au serveur. Vérifie ta connexion internet, puis réessaie.', 0); }
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
   if (!res.ok) throw new ApiError(data.detail || (res.status === 401 ? 'Session expirée, reconnecte-toi.' : `Erreur serveur (${res.status})`), res.status);
@@ -80,33 +81,66 @@ export async function api(path: string, init: RequestInit = {}) {
 }
 
 // ------------------------------------------------------------------ connexion
-export interface ConnectOpts { server: string; email: string; password: string; create: boolean; passphrase: string; mode: 'replace' | 'merge'; vaultPass?: string; invite?: string }
+/** La clé du compte n'a pas été ouverte par ce mot de passe (ancien compte avec phrase, ou mot de passe réinitialisé). */
+export class KeyMismatch extends Error { constructor() { super('Ce mot de passe n\'ouvre pas les données de ce compte.'); } }
+
+export interface ConnectOpts {
+  server: string; login: string; password: string; create: boolean; mode?: 'replace' | 'merge'; invite?: string;
+  /** Ancien mot de passe ou ancienne phrase de chiffrement, si le mot de passe actuel n'ouvre pas la clé. */
+  oldSecret?: string;
+  /** Mot de passe oublié : on repart des données de cet appareil (les données du serveur sont effacées). */
+  restart?: boolean;
+}
+
+async function login(server: string, id: string, password: string) {
+  const secret = await authSecret(password, id);
+  try {
+    return await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret }) });
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 401) throw e;
+    // Compte créé avant la connexion simplifiée : le serveur connaît encore le mot de passe lui-même. On le remplace par le dérivé.
+    const old = await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password }) }).catch(() => { throw e; });
+    await raw(server, '/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: password, new_password: secret }) }, old.access);
+    return raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret }) });
+  }
+}
+
 export async function connect(o: ConnectOpts): Promise<'new' | 'joined'> {
   const server = o.server.replace(/\/$/, '');
-  const email = o.email.trim().toLowerCase();
+  const id = normalizeLogin(o.login);
   const tokens = o.create
-    ? await raw(server, '/auth/register/', { method: 'POST', body: JSON.stringify({ email, password: o.password, invite: o.invite ?? '' }) })
-    : await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: email, password: o.password }) });
+    ? await raw(server, '/auth/register/', { method: 'POST', body: JSON.stringify({ email: id, password: await authSecret(o.password, id), invite: o.invite ?? '' }) })
+    : await login(server, id, o.password);
   const prev = await getConfig();
   // la synchro automatique reste coupée tant que la clé n'est pas en place
-  await setConfig({ server, email, access: tokens.access, refresh: tokens.refresh, lastSeq: 0, enabled: false, lastError: null, device: prev?.device ?? uid() });
-  try { updateProfile(activeProfile().id, { email }); } catch { /* registre indisponible */ }
+  await setConfig({ server, email: id, access: tokens.access, refresh: tokens.refresh, lastSeq: 0, enabled: false, lastError: null, device: prev?.device ?? uid() });
+  try { updateProfile(activeProfile().id, { email: id }); } catch { /* registre indisponible */ }
   const me = await api('/auth/me/').catch(() => null);
   if (me) await setConfig({ isStaff: !!me.is_staff });
   const info = await api('/sync/keyinfo/');
-  if (!info.has_key) {
-    if (o.passphrase.length < 10) throw new Error('La phrase secrète de synchronisation doit contenir au moins 10 caractères.');
-    const key = getKey();
+  const key = getKey();
+  if (!info.has_key || o.restart) {
     if (!key) throw new Error('Clé locale indisponible.');
-    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify(await wrapKey(o.passphrase, key)) });
+    if (o.restart) await api('/sync/reset/', { method: 'POST', body: JSON.stringify({ forget_key: true }) });
+    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(o.password, key)), replace: true }) });
     await markAllDirty();
     await setConfig({ enabled: true });
     await syncNow();
     return 'new';
   }
-  const serverKey = await unwrapKey(o.passphrase, info);
-  await adoptKey(serverKey, o.vaultPass);
-  if (o.mode === 'replace') {
+  let serverKey: Uint8Array;
+  try { serverKey = await unwrapKey(o.password, info); }
+  catch {
+    if (!o.oldSecret) throw new KeyMismatch();
+    serverKey = await unwrapKey(o.oldSecret, info).catch(() => { throw new Error('Ancien mot de passe ou ancienne phrase incorrect.'); });
+    // désormais, le mot de passe seul ouvre la clé
+    await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(o.password, serverKey)), replace: true }) });
+  }
+  const mode = o.mode ?? ((await hasLocalData()) ? 'merge' : 'replace');
+  await adoptKey(serverKey);
+  // Les jetons étaient chiffrés avec l'ancienne clé de ce téléphone : on les réenregistre avec la clé du compte.
+  await setConfig({ access: tokens.access, refresh: tokens.refresh });
+  if (mode === 'replace') {
     const tables = SYNC_TABLES.map((t) => db.table(t));
     await db.transaction('rw', tables, async () => { markRemote(Dexie.currentTransaction?.idbtrans); for (const t of tables) await t.clear(); });
     await db.outbox.clear();
@@ -114,6 +148,35 @@ export async function connect(o: ConnectOpts): Promise<'new' | 'joined'> {
   await setConfig({ enabled: true });
   await syncNow();
   return 'joined';
+}
+
+/** Des opérations, comptes ou objectifs saisis sur cet appareil (les réglages ne comptent pas). */
+async function hasLocalData() {
+  for (const t of ['txs', 'accounts', 'goals']) {
+    try { if (await db.table(t).count()) return true; } catch { /* table absente */ }
+  }
+  return false;
+}
+
+/** Change le mot de passe du compte et réenveloppe la clé des données avec le nouveau. */
+export async function changePassword(oldPassword: string, newPassword: string) {
+  const c = await getConfig();
+  if (!c?.access) throw new ApiError('Non connecté', 401);
+  const id = c.email;
+  const key = getKey();
+  if (!key) throw new Error('Clé locale indisponible.');
+  const info = await api('/sync/keyinfo/');
+  if (info.has_key) await unwrapKey(oldPassword, info).catch(() => { throw new Error('Mot de passe actuel incorrect.'); });
+  await api('/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: await authSecret(oldPassword, id), new_password: await authSecret(newPassword, id) }) });
+  const t = await raw(c.server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: await authSecret(newPassword, id) }) });
+  await setConfig({ access: t.access, refresh: t.refresh });
+  await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(newPassword, key)), replace: true }) });
+}
+
+/** Dérivé à envoyer quand le serveur demande le mot de passe (suppression du compte…). */
+export async function passwordProof(password: string) {
+  const c = await getConfig();
+  return authSecret(password, c?.email ?? '');
 }
 
 export async function disconnect(everywhere = false) {
@@ -234,10 +297,11 @@ export async function pendingCount() { return db.outbox.count(); }
 export interface ServerInfo { status: string; push: boolean; registration: 'open' | 'invite' | 'closed'; first_user: boolean; password_reset_email: boolean }
 export async function serverInfo(server: string): Promise<ServerInfo> { return raw(server, '/health/'); }
 export async function requestPasswordReset(server: string, email: string): Promise<{ email_enabled: boolean }> {
-  return raw(server, '/auth/password-reset/', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase() }) });
+  return raw(server, '/auth/password-reset/', { method: 'POST', body: JSON.stringify({ email: normalizeLogin(email) }) });
 }
 export async function confirmPasswordReset(server: string, email: string, code: string, newPassword: string) {
-  return raw(server, '/auth/password-reset/confirm/', { method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase(), code, new_password: newPassword }) });
+  const id = normalizeLogin(email);
+  return raw(server, '/auth/password-reset/confirm/', { method: 'POST', body: JSON.stringify({ email: id, code, new_password: await authSecret(newPassword, id) }) });
 }
 export async function refreshMe() {
   const me = await api('/auth/me/');

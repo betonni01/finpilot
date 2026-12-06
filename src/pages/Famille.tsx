@@ -87,7 +87,7 @@ export default function Famille() {
               <Button variant="primary" className="w-full" disabled={!parseFamilyLink(paste)} onClick={() => { const r = parseFamilyLink(paste); if (r) doJoin(r); }}>Rejoindre</Button>
             </div>
           )}
-          {fromLink && !inv && <p className="mt-3 text-sm text-amber-600">Ce lien n'est pas pour ce compte. Demande au créateur de la famille d'inviter l'adresse e-mail avec laquelle tu es connecté.</p>}
+          {fromLink && !inv && <p className="mt-3 text-sm text-amber-600">Ce lien n'est pas pour ce compte. Demande au créateur de la famille d'inviter le numéro ou l'adresse avec lequel tu es connecté.</p>}
         </Card>
       </div>
     );
@@ -98,7 +98,7 @@ export default function Famille() {
     return (
       <div className="mx-auto max-w-lg">
         <PageHeader title="Famille" subtitle="Jusqu'à 5 personnes, chacune avec toutes les fonctions Pro." />
-        <Card title="Crée ta famille" subtitle="Ensuite, invite jusqu'à 4 personnes avec leur adresse e-mail.">
+        <Card title="Crée ta famille" subtitle="Ensuite, invite jusqu'à 4 personnes avec leur numéro ou leur e-mail.">
           <div className="space-y-3">
             <Field label="Nom de la famille"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Budget commun de la maison, par mois" hint="Courses, loyer, électricité, eau, école… Tu pourras le changer."><MoneyInput value={budget} onChange={setBudget} currency={main} /></Field>
@@ -155,12 +155,12 @@ export default function Famille() {
             </li>))}</ul>
           {fam.owner && fam.members.length < fam.max && (
             <form className="mt-3 flex gap-2" onSubmit={async (e) => { e.preventDefault(); try { await invite(email.trim()); setLastInvite(email.trim()); setEmail(''); load(); } catch (err) { ui.toast((err as Error).message, 'err'); } }}>
-              <Input className="min-w-0 flex-1" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Adresse e-mail" />
+              <Input className="min-w-0 flex-1" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Téléphone ou e-mail" />
               <Button type="submit" icon={<UserPlus size={16} />}>Inviter</Button>
             </form>
           )}
           <div className={cx('mt-3 rounded-2xl p-3 text-xs', lastInvite ? 'bg-brand-50 dark:bg-brand-500/10' : 'bg-slate-50 dark:bg-white/5')}>
-            <p className="text-slate-600 dark:text-slate-300">{lastInvite ? `${lastInvite} est invité. Envoie-lui ce lien : il ouvre FINPILOT, se connecte avec cette adresse et rejoint la famille.` : 'Lien d\'invitation de la famille, à envoyer aux personnes invitées.'}</p>
+            <p className="text-slate-600 dark:text-slate-300">{lastInvite ? `${lastInvite} est invité. Envoie-lui ce lien : la personne ouvre FinPilot, se connecte avec ce numéro ou cette adresse, et rejoint la famille.` : 'Lien d\'invitation de la famille, à envoyer aux personnes invitées.'}</p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button size="sm" icon={<Link2 size={14} />} onClick={() => navigator.clipboard.writeText(link).then(() => ui.toast('Lien copié'))}>Copier le lien</Button>
               <a className="inline-flex h-9 items-center rounded-xl bg-[#25d366] px-3 text-xs font-bold text-white" href={`https://wa.me/?text=${encodeURIComponent(`Rejoins notre famille sur FINPILOT : ${link}`)}`} target="_blank" rel="noreferrer">Envoyer sur WhatsApp</a>

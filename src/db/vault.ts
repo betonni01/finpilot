@@ -5,15 +5,23 @@ import { b64, deriveKey, getKey, isVaultOn, markRemote, openBytes, randomBytes, 
 import type { DocFile } from '../engine/types';
 
 export const KDF_ITER = 600_000;
-export interface VaultMeta { id: 'vault'; salt: string; iter: number; wrapped: string; createdAt: string }
+/** kind : 'code' = code à 6 chiffres, sinon phrase secrète (comptes créés avant la connexion simplifiée). */
+export interface VaultMeta { id: 'vault'; salt: string; iter: number; wrapped: string; createdAt: string; kind?: 'code' | 'phrase' }
 export interface KeysMeta { id: 'keys'; dek: string }
 
 export type VaultBoot = 'locked' | 'ready' | 'setup' | 'migrate';
 const lockListeners = new Set<() => void>();
+/** Code ou phrase saisi à l'ouverture, gardé en mémoire seulement (comme la clé elle-même) pour réenvelopper la clé sans le redemander. */
+let openedWith: string | null = null;
+export async function vaultKind(): Promise<'code' | 'phrase' | null> {
+  const v = (await db.meta.get('vault')) as VaultMeta | undefined;
+  return v ? (v.kind ?? 'phrase') : null;
+}
 export function onVaultLock(fn: () => void) { lockListeners.add(fn); return () => { lockListeners.delete(fn); }; }
 /** Efface la clé de la mémoire. Les données sur disque restent illisibles tant que la phrase n'est pas ressaisie. */
 export function lockVault() {
   setKey(null);
+  openedWith = null;
   lockListeners.forEach((fn) => fn());
 }
 
@@ -69,7 +77,14 @@ export async function unlockVault(pass: string) {
     throw e;
   }
   setVaultMode(true);
+  openedWith = pass;
   await noteVaultSuccess();
+}
+
+export function checkCode(p: string): string | null {
+  if (!/^\d{6}$/.test(p)) return 'Le code doit contenir 6 chiffres.';
+  if (/^(\d)\1{5}$/.test(p) || '0123456789012'.includes(p) || '9876543210987'.includes(p)) return 'Code trop facile à deviner. Évite 111111 ou 123456.';
+  return null;
 }
 
 export function checkPassphrase(p: string): string | null {
@@ -100,13 +115,14 @@ async function rewriteAll(mode: { vault: boolean; key: Uint8Array }) {
   });
 }
 
-export async function enableVault(pass: string) {
-  const err = checkPassphrase(pass);
+export async function enableVault(pass: string, kind: 'code' | 'phrase' = 'phrase') {
+  const err = kind === 'code' ? checkCode(pass) : checkPassphrase(pass);
   if (err) throw new Error(err);
   const key = getKey() ?? randomBytes(32);
   const w = await wrapKey(pass, key);
   await rewriteAll({ vault: true, key });
-  await db.meta.put({ id: 'vault', ...w, createdAt: nowIso() } as VaultMeta);
+  await db.meta.put({ id: 'vault', ...w, createdAt: nowIso(), kind } as VaultMeta);
+  openedWith = pass;
   await db.meta.delete('keys');
   await db.audit.add({ at: nowIso(), entity: 'system', entityId: 'vault', action: 'create', summary: 'Coffre chiffré activé' });
 }
@@ -115,12 +131,14 @@ export async function disableVault(_pass: string): Promise<never> {
   throw new Error('Le coffre ne peut pas être désactivé : les données restent chiffrées sur cet appareil.');
 }
 
-export async function changeVaultPass(oldPass: string, newPass: string) {
-  const err = checkPassphrase(newPass);
-  if (err) throw new Error(err);
+export async function changeVaultPass(oldPass: string, newPass: string, kind?: 'code' | 'phrase') {
   const v = (await db.meta.get('vault')) as VaultMeta;
+  const k = kind ?? v.kind ?? 'phrase';
+  const err = k === 'code' ? checkCode(newPass) : checkPassphrase(newPass);
+  if (err) throw new Error(err);
   const key = await unwrapKey(oldPass, v);
-  await db.meta.put({ ...v, ...(await wrapKey(newPass, key)) });
+  await db.meta.put({ ...v, ...(await wrapKey(newPass, key)), kind: k });
+  openedWith = newPass;
 }
 
 /** Remplace la clé de données (rejoindre un compte de synchro existant). Avec le coffre, sa phrase secrète est requise pour réenvelopper la clé. */
@@ -129,7 +147,8 @@ export async function adoptKey(key: Uint8Array, vaultPass?: string) {
   if (cur && b64(cur) === b64(key)) return;
   if (isVaultOn()) {
     const v = (await db.meta.get('vault')) as VaultMeta;
-    if (!vaultPass) throw new Error('Phrase secrète du coffre requise.');
+    vaultPass = vaultPass ?? openedWith ?? undefined;
+    if (!vaultPass) throw new Error('Rouvre FinPilot avec ton code, puis réessaie.');
     await unwrapKey(vaultPass, v); // vérifie la phrase avant toute réécriture
     const w = await wrapKey(vaultPass, key);
     await rewriteAll({ vault: true, key });

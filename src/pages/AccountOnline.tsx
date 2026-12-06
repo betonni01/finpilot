@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, Field, Input, Select, Table, td, Toggle, useUI } from '../ui/ui';
-import { api } from '../sync/sync';
+import { api, passwordProof } from '../sync/sync';
 import { hashPin, updateSettings } from '../db/repo';
 
 type Profile = { phone: string; phone_verified: boolean; email_verified: boolean; country: string; notify_email: boolean; notify_sms: boolean; notify_app: boolean; pin_reset_until: string | null; status: string };
@@ -59,7 +59,7 @@ export default function AccountOnline() {
       </Card>
       <Card title="Fermeture du compte">
         <p className="mb-2 text-xs text-slate-500">La demande est traitée par l'administration. L'anonymisation efface le coffre synchronisé et conserve les pièces comptables sans ton identité.</p>
-        <Button variant="danger" onClick={async () => { const password = window.prompt('Mot de passe du compte pour confirmer') || ''; if (!password) return; try { await api('/account/requests/', { method: 'POST', body: JSON.stringify({ kind: 'deletion', password, note: 'Demande depuis l\'application' }) }); ui.toast('Demande transmise'); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Demander la suppression</Button>
+        <Button variant="danger" onClick={async () => { const password = window.prompt('Mot de passe du compte pour confirmer') || ''; if (!password) return; try { await api('/account/requests/', { method: 'POST', body: JSON.stringify({ kind: 'deletion', password: await passwordProof(password), note: 'Demande depuis l\'application' }) }); ui.toast('Demande transmise'); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Demander la suppression</Button>
       </Card>
     </div>
   );

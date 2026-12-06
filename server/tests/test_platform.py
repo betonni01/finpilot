@@ -242,3 +242,13 @@ def test_welcome_month_for_existing_users():
     assert access_for(old)["plan"] == "essentiel"
     assert access_for(boss)["plan"] == "decouverte"
     assert old.subscriptions.count() == 1 and old.notices.count() == 1
+
+
+@pytest.mark.django_db
+def test_portal_accepts_password_from_app():
+    from sync.identity import auth_secret
+    c = APIClient()
+    c.post("/api/auth/register/", {"email": "chef@x.fr", "password": auth_secret("Cotonou2026", "chef@x.fr")}, format="json")
+    r = c.post("/api/pilotage/login/", {"username": "chef@x.fr", "password": "Cotonou2026"}, format="json")
+    assert r.status_code == 200 and r.data.get("enrollment"), r.data
+    assert c.post("/api/pilotage/login/", {"username": "chef@x.fr", "password": "mauvais"}, format="json").status_code == 401

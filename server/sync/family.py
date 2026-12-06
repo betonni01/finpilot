@@ -6,12 +6,18 @@ from django.utils import timezone
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from .identity import display, is_email, is_phone, normalize_login
 from .platform_models import Family, FamilyEntry, FamilyMember, Plan, Subscription
 
 MAX_PEOPLE = 5
 MAX_ENTRIES = 5000
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 PAYLOAD_RE = re.compile(r"^[A-Za-z0-9+/=\s]{1,20000}$")
+
+
+def _logins(user) -> list[str]:
+    """Identifiants sous lesquels la personne a pu être invitée."""
+    return [x for x in {(user.email or "").lower(), user.username.lower()} if x]
 
 
 def _err(msg, status=400):
@@ -42,9 +48,9 @@ def sponsor_plan(user):
 
 
 def _public(fam: Family, user, owner: bool):
-    members = [{"email": fam.owner.email, "status": "active", "owner": True}]
+    members = [{"email": display(fam.owner), "status": "active", "owner": True}]
     members += [{"email": m.email, "status": m.status, "owner": False} for m in fam.members.order_by("invited_at")]
-    return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": fam.owner.email, "me": user.email,
+    return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
             "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner)}
 
 
@@ -53,11 +59,11 @@ def family(request):
     user = request.user
     fam, owner = family_of(user)
     if request.method == "GET":
-        pending = FamilyMember.objects.select_related("family__owner").filter(email__iexact=user.email, status="pending")
+        pending = FamilyMember.objects.select_related("family__owner").filter(email__in=_logins(user), status="pending")
         return Response({
             "family": _public(fam, user, owner) if fam else None,
             "can_create": own_plan_has_family(user) and not fam,
-            "invites": [{"id": m.family_id, "name": m.family.name, "owner_email": m.family.owner.email} for m in pending],
+            "invites": [{"id": m.family_id, "name": m.family.name, "owner_email": display(m.family.owner)} for m in pending],
         })
     if request.method == "POST":
         if fam:
@@ -100,13 +106,13 @@ def members(request):
     fam, owner = family_of(user)
     if not fam or not owner:
         return _err("Seul le créateur de la famille gère les membres.", 403)
-    email = str(request.data.get("email", "")).strip().lower()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return _err("Adresse e-mail invalide.")
+    email = normalize_login(str(request.data.get("email", "")))
+    if not (is_email(email) or is_phone(email)):
+        return _err("Numéro de téléphone ou adresse e-mail invalide.")
     if request.method == "DELETE":
         FamilyMember.objects.filter(family=fam, email__iexact=email).delete()
         return Response(status=204)
-    if email == user.email.lower():
+    if email in _logins(user):
         return _err("Tu fais déjà partie de ta famille.")
     if not own_plan_has_family(user):
         return _err("Ta formule Famille n'est plus active.", 403)
@@ -114,7 +120,8 @@ def members(request):
         return _err("Cette personne est déjà invitée.", 409)
     if fam.members.count() + 1 >= MAX_PEOPLE:
         return _err(f"La formule Famille compte {MAX_PEOPLE} personnes au plus.", 409)
-    other = get_user_model().objects.filter(email__iexact=email).first()
+    U = get_user_model()
+    other = U.objects.filter(username=email).first() or U.objects.filter(email__iexact=email).first()
     if other and (Family.objects.filter(owner=other).exists() or FamilyMember.objects.filter(user=other, status="active").exists()):
         return _err("Cette personne fait déjà partie d'une autre famille.", 409)
     FamilyMember.objects.create(family=fam, email=email)
@@ -125,7 +132,7 @@ def members(request):
 def join(request):
     user = request.user
     pk = str(request.data.get("id", ""))
-    m = FamilyMember.objects.select_related("family").filter(family_id=pk, email__iexact=user.email).first()
+    m = FamilyMember.objects.select_related("family").filter(family_id=pk, email__in=_logins(user)).first()
     if not m:
         return _err("Aucune invitation pour ce compte. Demande au créateur de la famille d'ajouter ton adresse e-mail.", 404)
     cur, _ = family_of(user)
@@ -151,9 +158,9 @@ def entries(request):
         if FamilyEntry.objects.filter(family=fam).count() >= MAX_ENTRIES:
             return _err("Le budget commun est plein. Supprime les anciennes lignes pour en ajouter.", 409)
         e = FamilyEntry.objects.create(family=fam, author=user, payload=payload)
-        return Response({"id": e.id, "author": user.email, "payload": e.payload, "created_at": e.created_at}, status=201)
+        return Response({"id": e.id, "author": display(user), "payload": e.payload, "created_at": e.created_at}, status=201)
     rows = FamilyEntry.objects.select_related("author").filter(family=fam).order_by("-id")[:1000]
-    return Response({"entries": [{"id": e.id, "author": e.author.email, "payload": e.payload, "created_at": e.created_at} for e in rows]})
+    return Response({"entries": [{"id": e.id, "author": display(e.author), "payload": e.payload, "created_at": e.created_at} for e in rows]})
 
 
 @api_view(["DELETE"])

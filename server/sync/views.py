@@ -31,7 +31,14 @@ class LoginView(TokenObtainPairView):
 
     def post(self, request, *args, **kwargs):
         from .platform_ops import gate_login, note_login_failure, note_login_success
-        username = str(request.data.get("username") or request.data.get("email") or "")
+        from .identity import normalize_login
+        username = normalize_login(str(request.data.get("username") or request.data.get("email") or ""))
+        if hasattr(request.data, "_mutable"):
+            request.data._mutable = True
+        try:
+            request.data["username"] = username
+        except (TypeError, AttributeError):
+            pass
         blocked = gate_login(username) if username else ""
         if blocked:
             return Response({"detail": blocked}, status=429)
@@ -92,7 +99,7 @@ def keyinfo(request):
             return Response({"detail": "Paramètres de clé invalides."}, status=400)
         v.kdf_salt, v.kdf_iter, v.wrapped_key = salt, it, wrapped
         v.save()
-    return Response({"salt": v.kdf_salt, "iter": v.kdf_iter, "wrapped": v.wrapped_key, "has_key": bool(v.wrapped_key), "seq": v.seq, "email": request.user.email})
+    return Response({"salt": v.kdf_salt, "iter": v.kdf_iter, "wrapped": v.wrapped_key, "has_key": bool(v.wrapped_key), "seq": v.seq, "email": request.user.email or request.user.username})
 
 
 @api_view(["GET"])

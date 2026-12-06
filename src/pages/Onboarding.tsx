@@ -60,17 +60,17 @@ export default function Onboarding() {
   return (
     <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-4 py-10">
       <div className="mb-8 text-center">
-        <img src={logoFull} alt="FinPilot" className="mx-auto h-28 w-auto dark:rounded-3xl dark:bg-white dark:px-5 dark:py-3" />
+        <img src={logoFull} alt="FinPilot" className="mx-auto h-20 w-auto dark:rounded-3xl dark:bg-white dark:px-5 dark:py-3" />
         <h1 className="sr-only">FinPilot</h1>
-        <p className="mt-1 text-sm text-slate-500">Suis ton argent, tes tontines et tes objectifs. Tes données restent sur cet appareil.</p>
+        {step === -1 && <p className="mt-1 text-sm text-slate-500">Ton argent, tes tontines, tes objectifs.</p>}
       </div>
       {step === -1 && (
         <div className="space-y-3">
           {[
-            { icon: <UserPlus size={20} />, t: 'Créer mon compte', d: 'Retrouve tes données sur tes autres appareils. Elles partent chiffrées.', go: () => { setJoinMode(false); setStep(9); } },
-            { icon: <LogIn size={20} />, t: "J'ai déjà un compte", d: 'Retrouve tes données sur cet appareil.', go: () => { setJoinMode(true); setStep(9); } },
-            { icon: <HardDrive size={20} />, t: 'Utiliser sans compte', d: 'Tout reste sur cet appareil. Tu pourras créer un compte plus tard.', go: () => setStep(0) },
-            { icon: <Sparkles size={20} />, t: "Découvrir avec des données d'exemple", d: 'Un profil fictif pour explorer toutes les fonctions.', go: demo },
+            { icon: <UserPlus size={20} />, t: 'Créer mon compte', d: 'Tes données sur tous tes téléphones', go: () => { setJoinMode(false); setStep(9); } },
+            { icon: <LogIn size={20} />, t: "J'ai déjà un compte", d: 'Je retrouve mes données', go: () => { setJoinMode(true); setStep(9); } },
+            { icon: <HardDrive size={20} />, t: 'Sans compte', d: 'Tout reste sur ce téléphone', go: () => setStep(0) },
+            { icon: <Sparkles size={20} />, t: 'Essayer avec un exemple', d: 'Un faux profil pour visiter', go: demo },
           ].map((x) => (
             <button key={x.t} onClick={x.go} disabled={busy} className="flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 dark:bg-slate-900 dark:ring-slate-800">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">{x.icon}</span>

@@ -101,13 +101,13 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
   }
   if (forgot) return <ForgotPassword server={server} email={login} onBack={() => setForgot(false)} />;
   return (
-    <Card title={<span className="flex items-center gap-2"><CloudOff size={16} />{title ?? 'Mon compte FinPilot'}</span>} subtitle="Pour retrouver tes données sur un autre téléphone. Elles sont chiffrées avant de partir : personne d'autre ne peut les lire.">
+    <Card title={title ?? 'Mon compte FinPilot'}>
       <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="space-y-3">
         <Tabs value={create ? 'new' : 'join'} onChange={(v) => { setCreate(v === 'new'); setMismatch(false); }} items={[{ value: 'new', label: 'Créer mon compte' }, { value: 'join', label: "J'ai déjà un compte" }]} />
         {closed && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Les inscriptions sont fermées pour le moment.</p>}
         {info?.first_user && create && <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-500/10 dark:text-brand-300">Premier compte : il sera administrateur.</p>}
-        <Field label="Numéro de téléphone ou e-mail"><Input autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="01 97 12 34 56 ou nom@mail.com" required /></Field>
-        <Field label="Mot de passe" hint={create ? '8 caractères minimum. Il protège aussi tes données : ne le donne à personne.' : <button type="button" className="text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button>}><SecretInput autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+        <Field label="Téléphone ou e-mail"><Input autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="01 97 12 34 56" required /></Field>
+        <Field label="Mot de passe" hint={create ? '8 caractères minimum' : <button type="button" className="text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button>}><SecretInput autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
         {needInvite && <Field label="Code d'invitation" hint="Demande-le à la personne qui t'a fait découvrir FinPilot."><Input value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} placeholder="ex. K7Q2M9XH4P" required className="font-mono tracking-wider" /></Field>}
         {mismatch && (
           <div className="space-y-2 rounded-2xl bg-amber-50 p-3 text-sm dark:bg-amber-500/10">
@@ -123,7 +123,7 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
             </div>
           </div>
         )}
-        <button type="button" className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => setAdvanced((v) => !v)}>{advanced ? 'Masquer les réglages avancés' : 'Réglages avancés'}</button>
+        <button type="button" className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => setAdvanced((v) => !v)}>{advanced ? 'Masquer' : 'Avancé'}</button>
         {advanced && (
           <div className="space-y-3 rounded-2xl bg-slate-50 p-3 text-sm dark:bg-white/5">
             <Field label="Adresse du serveur" hint={infoErr ? <span className="text-rose-600">{infoErr}</span> : info ? <span className="text-emerald-600">Serveur joignable</span> : undefined}><Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://…" required /></Field>

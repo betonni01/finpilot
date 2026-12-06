@@ -55,7 +55,7 @@ export default function Home() {
             <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">Tu peux dépenser</div>
             <div className={cx('num mt-2 text-[clamp(2.6rem,12vw,4.5rem)] font-extrabold leading-none tracking-tighter', tone === 'bad' && 'text-rose-600 dark:text-rose-400')}>{M(empty ? 0 : a.value)}</div>
             {empty ? (
-              <button onClick={() => nav('/argent?v=comptes')} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold-50 px-3 py-1 text-sm font-semibold text-gold-700 dark:bg-gold-500/15 dark:text-gold-300">Commence par indiquer ce que tu as sur tes comptes</button>
+              <button onClick={() => nav('/argent?v=comptes')} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold-50 px-3 py-1 text-sm font-semibold text-gold-700 dark:bg-gold-500/15 dark:text-gold-300">Indique tes soldes pour commencer</button>
             ) : (
 
             <div className={cx('mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold', tone === 'ok' ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : tone === 'warn' ? 'bg-gold-50 text-gold-700 dark:bg-gold-500/15 dark:text-gold-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300')}>
@@ -63,13 +63,13 @@ export default function Home() {
               {tone === 'ok' ? 'Tout va bien' : tone === 'warn' ? 'Sous ta réserve de sécurité' : 'Attention, tu es dans le rouge'}
             </div>
             )}
-            <div className="mx-auto mt-7 max-w-xs text-left">
+            {!empty && <div className="mx-auto mt-7 max-w-xs text-left">
               <div className="flex items-baseline justify-between gap-2 text-sm">
                 <span className="font-semibold">{a.value > 0 ? <>Environ <span className="num">{M(a.value / d.days)}</span> / jour</> : 'Rien à dépenser pour l\'instant'}</span>
                 <span className="shrink-0 text-slate-500 dark:text-slate-400">{a.next ? `${a.next.label.length > 14 ? 'revenu' : a.next.label} dans ${d.days} j` : `jusqu'au ${fmtDate(a.until, 'day')}`}</span>
               </div>
               <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-200/70 dark:bg-white/10"><div className="h-full rounded-full bg-linear-to-r from-brand-500 to-brand-400 transition-all" style={{ width: `${Math.round(d.elapsed * 100)}%` }} /></div>
-            </div>
+            </div>}
           </section>
 
           <div className="mt-6 grid grid-cols-3 gap-3">

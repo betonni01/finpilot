@@ -112,16 +112,15 @@ function Setup({ migrate, onDone }: { migrate: boolean; onDone: () => Promise<vo
   if (phrase) return <PhraseSetup migrate={migrate} onBack={() => setPhrase(false)} onSubmit={(p) => finish(p, 'phrase')} />;
   return (
     <Screen
-      title={first === null ? (migrate ? 'Protège tes données' : 'Choisis ton code secret') : 'Confirme ton code'}
-      text={first === null ? '6 chiffres pour ouvrir FinPilot sur ce téléphone. Tes données sont chiffrées avec.' : 'Tape le même code une deuxième fois.'}>
+      title={first === null ? 'Choisis ton code' : 'Confirme ton code'}
+      text={first === null ? '6 chiffres pour ouvrir FinPilot' : undefined}>
       <CodePad busy={busy} error={err} shakeKey={shake} onComplete={(c) => {
         if (first === null) { const why = checkCode(c); if (why) return fail(why); setErr(''); setFirst(c); setShake((n) => n + 1); return; }
         if (c !== first) { setFirst(null); return fail('Les deux codes sont différents. Recommence.'); }
         void finish(c, 'code');
       }} />
-      {bio && <label className="mt-6 flex items-center justify-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={useBio} onChange={(e) => setUseBio(e.target.checked)} className="h-4 w-4 accent-brand-600" />Ouvrir ensuite avec mon empreinte ou mon visage</label>}
-      <p className="mt-6 text-center text-xs text-slate-400">Retiens bien ce code : sans lui, les données de ce téléphone ne peuvent pas être ouvertes. Avec un compte en ligne, tu les retrouves quand même.</p>
-      <button type="button" className={`${linkBtn} mt-2 text-slate-500`} onClick={() => setPhrase(true)}>Je préfère une phrase secrète</button>
+      {bio && <label className="mt-6 flex items-center justify-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={useBio} onChange={(e) => setUseBio(e.target.checked)} className="h-4 w-4 accent-brand-600" />Utiliser aussi mon empreinte</label>}
+      <button type="button" className={`${linkBtn} mt-4 text-xs text-slate-400`} onClick={() => setPhrase(true)}>Plutôt une phrase secrète</button>
     </Screen>
   );
 }
@@ -132,7 +131,7 @@ function PhraseSetup({ migrate, onBack, onSubmit }: { migrate: boolean; onBack: 
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   return (
-    <Screen title={migrate ? 'Protège tes données' : 'Choisis ta phrase secrète'} text="Plus longue qu'un code, donc encore plus sûre. Au moins 10 caractères, avec un espace, un chiffre ou un symbole.">
+    <Screen title="Choisis ta phrase" text="10 caractères minimum, avec un chiffre ou un espace">
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault();
         if (a !== b) return setErr('Les deux saisies diffèrent.');
@@ -144,7 +143,7 @@ function PhraseSetup({ migrate, onBack, onSubmit }: { migrate: boolean; onBack: 
         <SecretField autoComplete="new-password" value={b} onChange={(e) => setB(e.target.value)} placeholder="Confirmation" />
         {err && <p className="text-sm text-rose-600">{err}</p>}
         <button disabled={busy || !a || !b} className={primary}>{busy ? 'Chiffrement…' : 'Continuer'}</button>
-        <button type="button" className={linkBtn} onClick={onBack}>Utiliser plutôt un code à 6 chiffres</button>
+        <button type="button" className={linkBtn} onClick={onBack}>Plutôt un code à 6 chiffres</button>
       </form>
     </Screen>
   );
@@ -189,7 +188,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
       <button type="button" className={`${linkBtn} mt-3`} onClick={() => setForgot(false)}>Retour</button>
     </Screen>
   );
-  const subtitle = wait > 0 ? `Trop d'essais. Réessaie dans ${wait} s.` : kind === 'code' ? 'Entre ton code secret' : 'Entre ta phrase secrète';
+  const subtitle = wait > 0 ? `Réessaie dans ${wait} s` : kind === 'code' ? 'Ton code' : 'Ta phrase secrète';
   return (
     <Screen title={name ? `Bonjour ${name}` : 'Bon retour'} text={subtitle}>
       {kind === 'code'
@@ -201,9 +200,9 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
             <button disabled={busy || !pass || wait > 0} className={primary}>{busy ? 'Vérification…' : 'Ouvrir'}</button>
           </form>
         )}
-      {bio && <button type="button" disabled={busy || wait > 0} onClick={withBio} className="mx-auto mt-5 flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-brand-700 shadow-sm ring-1 ring-slate-200/70 disabled:opacity-50"><Fingerprint size={20} />Empreinte ou visage</button>}
+      {bio && <button type="button" disabled={busy || wait > 0} onClick={withBio} className="mx-auto mt-5 flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-brand-700 shadow-sm ring-1 ring-slate-200/70 disabled:opacity-50"><Fingerprint size={20} />Empreinte</button>}
       <button type="button" className={`${linkBtn} mt-4`} onClick={() => setForgot(true)}>{kind === 'code' ? 'Code oublié ?' : 'Phrase oubliée ?'}</button>
-      <button type="button" className={`${linkBtn} text-slate-500`} onClick={freshStart}>Une autre personne utilise ce téléphone</button>
+      <button type="button" className={`${linkBtn} text-xs text-slate-400`} onClick={freshStart}>Changer de personne</button>
     </Screen>
   );
 }

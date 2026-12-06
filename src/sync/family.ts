@@ -1,3 +1,4 @@
+import type { Collect } from '../engine/types';
 /** Formule Famille : budget commun chiffré de bout en bout. La clé circule dans le lien d'invitation, jamais vers le serveur. */
 import { db } from '../db/db';
 import { getKey, openText, sealText } from '../db/secure';
@@ -7,8 +8,16 @@ import { api } from './sync';
 export interface FamilyMember { email: string; status: 'pending' | 'active'; owner: boolean }
 export interface FamilyInfo { id: string; name: string; owner: boolean; owner_email: string; me: string; members: FamilyMember[]; max: number; payload: string; active: boolean }
 export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
-export interface FamilySettings { budget: number; currency: string }
-export interface FamilyLine { kind: 'depense' | 'apport'; label: string; amount: number; currency: string; date: string }
+/** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
+export interface FamilySettings { budget: number; currency: string; share?: number; shareStart?: string; collect?: Collect & { holder: string } }
+/**
+ * Ligne du budget commun. Un apport « declared » est un envoi Mobile Money direct que celui qui tient la caisse doit confirmer,
+ * avec une ligne « confirm » (ref = id de l'apport).
+ */
+export interface FamilyLine {
+  kind: 'depense' | 'apport' | 'confirm'; label: string; amount: number; currency: string; date: string;
+  period?: string; status?: 'declared'; momoRef?: string; ref?: number; ok?: boolean;
+}
 export interface FamilyEntry extends FamilyLine { id: number; author: string; createdAt: string }
 
 const META = 'family-key';

@@ -10,8 +10,12 @@ import { fmt, sum } from '../engine/money';
 import { fmtDate, today } from '../engine/date';
 import {
   addEntry, createFamily, deleteEntry, familyLink, getFamily, joinFamily, leaveFamily, listEntries, loadFamilyKey,
-  parseFamilyLink, readSettings, saveFamilyKey, saveSettings, invite, uninvite, type FamilyEntry, type FamilyState,
+  parseFamilyLink, readSettings, saveFamilyKey, saveSettings, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState,
 } from '../sync/family';
+import { potOf } from '../engine/familyPot';
+import { OPERATORS, normPhone, prettyPhone } from '../engine/standing';
+import { PayShareSheet, StandingPill } from '../ui/PayShare';
+import type { MomoOperator } from '../engine/types';
 
 const who = (email: string) => email.split('@')[0];
 
@@ -33,6 +37,12 @@ export default function Famille() {
   const [paste, setPaste] = useState(fromLink ? `rejoindre=${fromLink.id}&cle=${fromLink.key}` : '');
   const [add, setAdd] = useState<null | 'depense' | 'apport'>(null);
   const [editBudget, setEditBudget] = useState(false);
+  const [payShare, setPayShare] = useState(false);
+  const [shareAmt, setShareAmt] = useState<number | null>(null);
+  const [holder, setHolder] = useState('');
+  const [op, setOp] = useState<MomoOperator>('mtn');
+  const [phone, setPhone] = useState('');
+  const [holderName, setHolderName] = useState('');
 
   const load = useCallback(async () => {
     const c = await getConfig();
@@ -50,14 +60,15 @@ export default function Famille() {
   const settings = fam && key ? readSettings(key.key, fam.payload) : null;
   const cur = settings?.currency ?? main;
   const month = today().slice(0, 7);
-  const now = useMemo(() => entries.filter((e) => e.date.startsWith(month)), [entries, month]);
+  const pot = useMemo(() => potOf(entries, settings, (fam?.members ?? []).filter((m) => m.status === 'active').map((m) => m.email), fam?.owner_email ?? '', today()), [entries, settings, fam]);
+  const now = useMemo(() => entries.filter((e) => e.kind !== 'confirm' && e.date.startsWith(month)), [entries, month]);
   const spent = sum(now.filter((e) => e.kind === 'depense').map((e) => e.amount));
-  const brought = sum(now.filter((e) => e.kind === 'apport').map((e) => e.amount));
+  const brought = sum(now.filter((e) => pot.counts(e)).map((e) => e.amount));
   const perMember = useMemo(() => {
     const m = new Map<string, { spent: number; brought: number }>();
-    for (const e of now) { const x = m.get(e.author) ?? { spent: 0, brought: 0 }; if (e.kind === 'depense') x.spent += e.amount; else x.brought += e.amount; m.set(e.author, x); }
+    for (const e of now) { const x = m.get(e.author) ?? { spent: 0, brought: 0 }; if (e.kind === 'depense') x.spent += e.amount; else if (pot.counts(e)) x.brought += e.amount; m.set(e.author, x); }
     return [...m];
-  }, [now]);
+  }, [now, pot]);
 
   const doJoin = async (ref: { id: string; key: string }) => {
     try {
@@ -135,19 +146,60 @@ export default function Famille() {
         <div className="num mt-1 text-4xl font-extrabold">{fmt(settings?.budget ? left : spent, cur)}</div>
         {settings?.budget ? <><div className="mt-3"><Progress value={spent / settings.budget} /></div>
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-white/85"><span>Dépensé {fmt(spent, cur)} sur {fmt(settings.budget, cur)}</span><span>Apports {fmt(brought, cur)}</span></div></>
-          : <div className="mt-2 text-xs text-white/85">Apports {fmt(brought, cur)}{fam.owner ? ' · fixe un budget commun avec le bouton « Budget »' : ''}</div>}
+          : <div className="mt-2 text-xs text-white/85">Apports {fmt(brought, cur)}{fam.owner ? ' · fixe un budget commun avec le bouton « Réglages »' : ''}</div>}
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button disabled={!fam.active} onClick={() => setAdd('depense')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold text-brand-700 disabled:opacity-50"><Plus size={16} />Dépense</button>
           <button disabled={!fam.active} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Apport</button>
         </div>
       </div>
 
+      {(() => {
+        const me = fam.me;
+        const mine = pot.standings.get(me);
+        const iHold = !!settings?.collect && (settings.collect.holder === me || (fam.owner && !fam.members.some((m) => m.email === settings.collect!.holder)));
+        const toConfirm = iHold ? pot.pending : [];
+        return (
+          <div className="soft space-y-3 rounded-3xl bg-white p-5 dark:bg-panel">
+            <div className="flex items-start justify-between gap-3">
+              <div><div className="text-xs font-semibold text-slate-500">Caisse commune</div><div className="num text-3xl font-extrabold">{fmt(pot.balance, cur)}</div><div className="text-xs text-slate-500">versements confirmés moins dépenses</div></div>
+              {mine && <StandingPill s={mine} currency={cur} />}
+            </div>
+            {settings?.collect
+              ? <p className="flex items-start gap-2 text-xs text-slate-500"><span className="mt-0.5 h-3 w-3 shrink-0 rounded-full" style={{ background: OPERATORS[settings.collect.operator].color }} /><span>Caisse tenue par <b className="text-slate-700 dark:text-slate-200">{settings.collect.name}</b> · {OPERATORS[settings.collect.operator].label} · <span className="num whitespace-nowrap">{prettyPhone(settings.collect.phone)}</span>{settings.share ? ` · part de chacun : ${fmt(settings.share, cur)} par mois` : ''}</span></p>
+              : <p className="text-xs text-slate-500">{fam.owner ? 'Choisis qui tient la caisse et la part de chacun avec le bouton « Réglages ».' : 'Le créateur de la famille n\'a pas encore choisi qui tient la caisse.'}</p>}
+            {settings?.collect && mine?.next && settings.collect.holder !== me && !pot.pending.some((e) => e.author === me && e.period === mine.next!.period) && (
+              <Button variant="primary" className="h-12 w-full" disabled={!fam.active} onClick={() => setPayShare(true)}>Payer ma part · {fmt(mine.next.amount, cur)}</Button>
+            )}
+            {pot.pending.some((e) => e.author === me) && <p className="text-sm text-slate-500">Ton envoi attend la confirmation de {settings?.collect?.name ?? 'celui qui tient la caisse'}.</p>}
+            {pot.standings.size > 0 && (
+              <ul className="space-y-1.5 border-t border-slate-100 pt-3 text-sm dark:border-white/5">
+                {[...pot.standings].map(([m, s]) => <li key={m} className="flex items-center justify-between gap-2"><span className="truncate font-medium">{who(m)}</span><StandingPill s={s} currency={cur} className="px-2 py-0.5 text-[10px]" /></li>)}
+              </ul>
+            )}
+            {toConfirm.length > 0 && (
+              <div className="rounded-2xl bg-amber-50 p-3 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:ring-amber-500/30">
+                <div className="mb-1 text-sm font-bold text-amber-900 dark:text-amber-200">Versements à confirmer ({toConfirm.length})</div>
+                <p className="mb-2 text-xs text-amber-900/80 dark:text-amber-200/80">Vérifie ton Mobile Money avant de confirmer.</p>
+                <ul className="space-y-2">{toConfirm.map((e) => (
+                  <li key={e.id} className="rounded-xl bg-white p-3 text-sm dark:bg-panel">
+                    <div className="flex justify-between gap-2"><span><b>{who(e.author)}</b><span className="block text-xs text-slate-500">{fmtDate(e.date)}{e.momoRef ? ` · réf. ${e.momoRef}` : ''}</span></span><b className="num">{fmt(e.amount, e.currency)}</b></div>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <Button size="sm" variant="ghost" onClick={async () => { await addEntry(key.key, { kind: 'confirm', ref: e.id, ok: false, label: '', amount: 0, currency: cur, date: today() }); ui.toast('Noté : pas reçu.', 'info'); load(); }}>Pas reçu</Button>
+                      <Button size="sm" variant="primary" onClick={async () => { await addEntry(key.key, { kind: 'confirm', ref: e.id, ok: true, label: '', amount: 0, currency: cur, date: today() }); ui.toast('Versement confirmé.'); load(); }}>Bien reçu</Button>
+                    </div>
+                  </li>))}</ul>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Ce mois, par personne">
           {perMember.length ? <ul className="space-y-2 text-sm">{perMember.map(([email, v]) => <li key={email} className="flex items-center justify-between gap-2"><span className="font-medium">{who(email)}</span><span className="text-xs text-slate-500">a dépensé <b className="num text-slate-800 dark:text-slate-100">{fmt(v.spent, cur)}</b> · a apporté <b className="num text-slate-800 dark:text-slate-100">{fmt(v.brought, cur)}</b></span></li>)}</ul>
             : <p className="text-sm text-slate-500">Rien pour l'instant. Chacun note ici les dépenses de la maison.</p>}
         </Card>
-        <Card title={<span className="flex items-center gap-2"><Users size={16} />Membres ({fam.members.length}/{fam.max})</span>} action={fam.owner ? <Button size="sm" variant="ghost" onClick={() => { setBudget(settings?.budget ?? null); setEditBudget(true); }}>Budget</Button> : undefined}>
+        <Card title={<span className="flex items-center gap-2"><Users size={16} />Membres ({fam.members.length}/{fam.max})</span>} action={fam.owner ? <Button size="sm" variant="ghost" onClick={() => { setBudget(settings?.budget ?? null); setShareAmt(settings?.share ?? null); setHolder(settings?.collect?.holder ?? fam.owner_email); setOp(settings?.collect?.operator ?? 'mtn'); setPhone(settings?.collect?.phone ? prettyPhone(settings.collect.phone).replace('+229 ', '') : ''); setHolderName(settings?.collect?.name ?? ''); setEditBudget(true); }}>Réglages</Button> : undefined}>
           <ul className="space-y-1.5 text-sm">{fam.members.map((m) => (
             <li key={m.email} className="flex items-center justify-between gap-2">
               <span className="truncate">{m.email}{m.owner && <Badge tone="green" className="ml-2">créateur</Badge>}{m.status === 'pending' && <Badge tone="gold" className="ml-2">invité</Badge>}</span>
@@ -174,7 +226,7 @@ export default function Famille() {
           {now.map((e) => (
             <li key={e.id} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
               <span className={cx('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-bold', e.kind === 'depense' ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/10' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300')}>{e.kind === 'depense' ? '↑' : '↓'}</span>
-              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{e.label}</span><span className="text-xs text-slate-500">{who(e.author)} · {fmtDate(e.date)}</span></span>
+              <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{e.label}</span><span className="text-xs text-slate-500">{who(e.author)} · {fmtDate(e.date)}{e.status === 'declared' ? (pot.answers.get(e.id) === true ? ' · reçu' : pot.answers.get(e.id) === false ? ' · pas reçu' : ' · à confirmer') : ''}</span></span>
               <span className={cx('num text-sm font-semibold', e.kind === 'depense' ? 'text-rose-600' : 'text-brand-700 dark:text-brand-300')}>{e.kind === 'depense' ? '−' : '+'}{fmt(e.amount, e.currency)}</span>
               {(fam.owner || e.author === fam.me) && <button aria-label="Supprimer" className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: 'Supprimer cette ligne ?', danger: true }))) return; await deleteEntry(e.id); load(); }}><Trash2 size={15} /></button>}
             </li>))}
@@ -184,10 +236,37 @@ export default function Famille() {
 
       <div className="text-center"><Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: fam.owner ? 'Supprimer la famille ?' : 'Quitter la famille ?', text: fam.owner ? 'Les membres perdent l\'accès Pro et le budget commun est effacé.' : 'Tu perds l\'accès Pro de la famille. Tes données personnelles restent à toi.', danger: true }))) return; await leaveFamily(); await refreshPlan(); load(); }}>{fam.owner ? 'Supprimer la famille' : 'Quitter la famille'}</Button></div>
 
-      <EntryForm kind={add} currency={cur} onClose={() => setAdd(null)} onSave={async (line) => { await addEntry(key.key, line); setAdd(null); ui.toast('Noté dans le budget commun'); load(); }} />
-      <Modal open={editBudget} onClose={() => setEditBudget(false)} title="Budget commun par mois" footer={<><Button variant="ghost" onClick={() => setEditBudget(false)}>Annuler</Button><Button variant="primary" onClick={async () => { await saveSettings(key.key, { budget: budget ?? 0, currency: cur }); setEditBudget(false); load(); }}>Enregistrer</Button></>}>
-        <MoneyInput value={budget} onChange={setBudget} currency={cur} />
+      <EntryForm kind={add} currency={cur} onClose={() => setAdd(null)} onSave={async (line) => { await addEntry(key.key, line.kind === 'apport' && settings?.collect && settings.collect.holder !== fam.me ? { ...line, status: 'declared' } : line); setAdd(null); ui.toast('Noté dans le budget commun'); load(); }} />
+      <Modal open={editBudget} onClose={() => setEditBudget(false)} title="Budget et caisse de la maison" footer={<><Button variant="ghost" onClick={() => setEditBudget(false)}>Annuler</Button><Button variant="primary" onClick={async () => {
+        let collect: FamilySettings['collect'];
+        if (phone.trim()) {
+          const p = normPhone(phone);
+          if (!p) { ui.toast('Numéro Mobile Money invalide : 10 chiffres, par exemple 01 97 00 00 00.', 'err'); return; }
+          collect = { holder, name: holderName.trim() || who(holder), operator: op, phone: p };
+        }
+        await saveSettings(key.key, { ...(settings ?? { currency: cur }), budget: budget ?? 0, currency: cur, share: shareAmt ?? 0, shareStart: settings?.shareStart ?? today().slice(0, 8) + '01', collect });
+        setEditBudget(false); load();
+      }}>Enregistrer</Button></>}>
+        <div className="space-y-3">
+          <Field label="Budget commun de la maison, par mois"><MoneyInput value={budget} onChange={setBudget} currency={cur} /></Field>
+          <Field label="Part de chacun dans la caisse, par mois" hint="Laisse vide si chacun verse ce qu'il veut."><MoneyInput value={shareAmt} onChange={setShareAmt} currency={cur} /></Field>
+          <div className="space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
+            <div className="text-sm font-semibold">Qui tient la caisse</div>
+            <p className="text-xs text-slate-500">Les membres envoient leur part directement sur son numéro Mobile Money, puis cette personne confirme. FinPilot ne touche pas l'argent.</p>
+            <Field label="Membre"><Select value={holder} onChange={(e) => setHolder(e.target.value)} options={fam.members.filter((m) => m.status === 'active').map((m) => ({ value: m.email, label: m.owner ? `${m.email} (toi)` : m.email }))} /></Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Nom affiché"><Input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="ex. Maman" /></Field>
+              <Field label="Réseau"><Select value={op} onChange={(e) => setOp(e.target.value as MomoOperator)} options={Object.entries(OPERATORS).map(([value, o]) => ({ value, label: o.label }))} /></Field>
+            </div>
+            <Field label="Numéro"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" /></Field>
+          </div>
+        </div>
       </Modal>
+      {settings?.collect && pot.standings.get(fam.me)?.next && (
+        <PayShareSheet open={payShare} onClose={() => setPayShare(false)} collect={settings.collect} currency={cur}
+          amount={pot.standings.get(fam.me)!.next!.amount} period={pot.standings.get(fam.me)!.next!.period}
+          onDeclare={async ({ amount, momoRef }) => { await addEntry(key.key, { kind: 'apport', label: 'Ma part de la caisse', amount, currency: cur, date: today(), period: pot.standings.get(fam.me)!.next!.period, status: 'declared', momoRef }); load(); }} />
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { convert, fmt, parseAmount, toMinor } from './money';
 import { answerApp } from './appguide';
 import { askMore, followUp, spendCtx, type AskCtx } from './askMore';
 import { capabilities, outOfScope, staleNote } from './limits';
+import { askRich, smallTalk } from './askRich';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
 import type { Ledger } from './ledger';
@@ -35,6 +36,14 @@ export const QUESTION_IDEAS = [
   "Combien j'ai gagné ce mois ?",
   'Où part mon argent ?',
   'Où en est mon épargne ?',
+  "Combien j'ai économisé le mois dernier ?",
+  'Quelle est ma plus grosse dépense ce mois ?',
+  "Qu'est-ce que je dois payer cette semaine ?",
+  "Qui me doit de l'argent ?",
+  'Si je réduis le maquis de moitié ?',
+  'En combien de temps je peux avoir 200 000 F ?',
+  'Est-ce que je dépense plus que je gagne ?',
+  'Quand j\'atteindrai mon objectif ?',
 ];
 
 /** Langage SMS et fautes courantes : « cb g dépensé pr le zem », « kombien jai », « jpeux ». */
@@ -143,7 +152,7 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
     if (prev && L.s.accounts.length) { const f = followUp(L, question, prev); if (f) return f; }
     question = question.replace(/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b(?:\s+(?:pour|avec))?\s*/i, '') || question;
   }
-  const known = capabilities(question) ?? outOfScope(question);
+  const known = smallTalk(question, L.ref) ?? capabilities(question) ?? outOfScope(question);
   if (known) return known;
   const q = norm(question);
   const money = parseMoney(question, L.main);
@@ -155,11 +164,15 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
     return answerApp(L, question, 'topic') ?? { text: ["Je n'ai encore aucune donnée : crée d'abord tes comptes et tes revenus/charges récurrents, puis repose ta question."], level: 'info', actions: [{ label: 'Créer un compte', to: '/comptes' }] };
   }
 
+  // 0. Questions plus fines (plus grosse dépense, combien de fois, objectifs, dettes, budgets, « et si »…)
+  const rich = askRich(L, question);
+  if (rich) return rich;
+
   // 1. Achat
   if (/(acheter|achat|me payer|m'offrir|offrir|commander|payer un|financer un)/.test(q) && money && !/projet/.test(q)) {
     const amount = toMain(money);
     const d = date?.date ?? L.ref;
-    const what = (question.match(/(?:acheter|payer|offrir|commander)\s+(?:un|une|des|le|la|l')?\s*([^0-9€,?]{2,40})/i)?.[1] || 'cet achat').trim().replace(/\s+(a|à|pour|de|en|le|dans)$/i, '');
+    const what = (question.match(/(?:acheter|payer|offrir|commander)\s+(?:une|un|des|le|la|l')?\s*([^0-9€,?]{2,40})/i)?.[1] || 'cet achat').trim().replace(/\s+(a|à|pour|de|en|le|dans)$/i, '');
     const r = simulatePurchase(L, { id: 'q', label: what, date: d, amount, direction: 'out', mode: 'comptant' });
     const text = [`**${LVL_TXT[r.level]}** : ${what} à ${M(amount)} ${date ? date.label : "aujourd'hui"}.`, ...r.reasons];
     if (date?.month && r.level !== 'ok' && r.suggestion && r.suggestion.date <= endOfMonth(d)) text.push(`Dans ce mois, le meilleur moment est à partir du ${fmtDate(r.suggestion.date, 'long')}.`);

@@ -24,6 +24,8 @@ export function periodOf(q: string, ref: DStr): Period {
   if (/\baujourd'hui\b|\bce jour\b|\bce matin\b/.test(q)) return { from: ref, to: ref, label: "aujourd'hui", explicit: true };
   const dow = (new Date(`${ref}T12:00:00Z`).getUTCDay() + 6) % 7; // lundi = 0
   const monday = addDays(ref, -dow);
+  if (/week[ -]?end (?:dernier|passe)/.test(q)) { const sat = addDays(monday, -2); return { from: sat, to: addDays(sat, 1), label: 'le week-end dernier', explicit: true }; }
+  if (/ce week[ -]?end/.test(q)) { const sat = addDays(monday, 5); return { from: sat <= ref ? sat : addDays(sat, -7), to: sat <= ref ? ref : addDays(sat, -6), label: 'ce week-end', explicit: true }; }
   if (/semaine (?:derniere|passee)/.test(q)) return { from: addDays(monday, -7), to: addDays(monday, -1), label: 'la semaine dernière', prev: { from: addDays(monday, -14), to: addDays(monday, -8), label: 'la semaine d\'avant' }, explicit: true };
   if (/cette semaine|\bla semaine\b|depuis lundi/.test(q)) return { from: monday, to: ref, label: 'cette semaine', prev: { from: addDays(monday, -7), to: addDays(ref, -7), label: 'la semaine dernière au même jour' }, explicit: true };
   const n = q.match(/(\d+|deux|trois|six|douze) derniers mois/);
@@ -64,7 +66,7 @@ const THEMES: [RegExp, string[], string][] = [
   [/\b(?:enfants?|ecole)\b/, ['scolarite'], 'l\'école'],
 ];
 
-function categoriesIn(L: Ledger, q: string): { ids: string[]; label: string } | null {
+export function categoriesIn(L: Ledger, q: string): { ids: string[]; label: string } | null {
   for (const [re, ids, label] of THEMES) if (re.test(q)) return { ids: ids.filter((id) => L.s.categories.some((c) => c.id === id)), label };
   const cats = L.s.categories.map((c) => ({ id: c.id, name: c.name, kind: c.kind }));
   const id = guessCategory(q, cats, 'expense');
@@ -73,7 +75,7 @@ function categoriesIn(L: Ledger, q: string): { ids: string[]; label: string } | 
   return { ids: [id], label: name.toLowerCase() };
 }
 
-function spent(L: Ledger, from: DStr, to: DStr, ids?: string[]): { total: number; count: number } {
+export function spent(L: Ledger, from: DStr, to: DStr, ids?: string[]): { total: number; count: number } {
   let total = 0, count = 0;
   for (const t of L.s.txs) {
     if (t.date < from || t.date > to || L.classify(t) !== 'depense') continue;
@@ -82,11 +84,11 @@ function spent(L: Ledger, from: DStr, to: DStr, ids?: string[]): { total: number
   }
   return { total, count };
 }
-function earned(L: Ledger, from: DStr, to: DStr): number {
+export function earned(L: Ledger, from: DStr, to: DStr): number {
   return L.s.txs.filter((t) => t.date >= from && t.date <= to && L.classify(t) === 'revenu').reduce((a, t) => a + L.txMain(t), 0);
 }
 /** Moyenne mensuelle sur les 3 derniers mois complets (mois sans aucune opération ignorés). */
-function monthlyAverage(L: Ledger, ids?: string[]): { avg: number; months: number } {
+export function monthlyAverage(L: Ledger, ids?: string[]): { avg: number; months: number } {
   const vals: number[] = [];
   for (let k = 1; k <= 3; k++) {
     const from = startOfMonth(addMonths(L.ref, -k));
@@ -122,7 +124,7 @@ export function askMore(L: Ledger, question: string): Answer | null {
   }
 
   // Combien par jour jusqu'à la paie
-  if (/par jour|chaque jour|jusqu'(?:au|a la|a ma) (?:salaire|paie|paye|fin du mois)|jusqu'a la fin du mois/.test(q) && /combien|peux|reste|depenser|budget/.test(q)) {
+  if (/par jour|chaque jour|jusqu'(?:au|a la|a ma) (?:salaire|paie|paye|fin du mois)|jusqu'a la fin du mois|combien (?:je peux|puis je|peux je) (?:encore )?depenser|je peux depenser combien/.test(q) && /combien|peux|reste|depenser|budget/.test(q)) {
     const a = L.available();
     const days = Math.max(1, diffDays(a.until, L.ref) + 1);
     const nx = L.nextCertainIncome();
@@ -203,7 +205,7 @@ export function askMore(L: Ledger, question: string): Answer | null {
 
 const PERIOD_WORDS = new Set("ce cette ces mois semaine annee jour jours hier aujourd'hui dernier derniere passe passee precedent depuis debut tout total moyenne general momo mtn moov celtiis especes cash banque carte compte".split(' ').concat(MONTHS_N));
 /** Le mot qui suit « chez / pour / en / au / dans » quand ce n'est ni une période ni un mot vide. */
-function targetWords(q: string): string | null {
+export function targetWords(q: string): string | null {
   const m = q.match(/\b(?:chez|pour|en|au|aux|dans|avec) (?:le |la |les |l'|mon |ma |mes |un |une |des |du )?([\p{L}'-]{3,})(?: ([\p{L}'-]{3,}))?/u);
   if (!m) return null;
   const w = [m[1], m[2]].filter((x): x is string => !!x && !PERIOD_WORDS.has(x));
@@ -287,9 +289,9 @@ function figures(L: Ledger, c: AskCtx): Answer {
   return { text, level: 'info', fresh: recent, actions, ctx: c };
 }
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Arrondi lisible à deux chiffres significatifs : 5 813 → 5 800, 23 250 → 23 000. */
-function nice(v: number): number {
+export function nice(v: number): number {
   if (v < 100) return Math.round(v);
   const step = 10 ** (Math.floor(Math.log10(v)) - 1);
   return Math.round(v / step) * step;

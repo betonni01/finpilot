@@ -253,7 +253,8 @@ describe('assistant', () => {
       expect(linesToSpeak(a).join(' ')).toMatch(/\d/);
       expect(linesToSpeak(a)).toHaveLength(1);
     }
-    const unknown = ask(L, 'bonjour comment vas-tu');
+    expect(ask(L, 'bonjour comment vas-tu').text[0]).toMatch(/^Bonjour|^Bonsoir/);
+    const unknown = ask(L, 'bidule machin truc');
     expect(unknown.text[0]).toMatch(/pas compris/i);
     expect(unknown.text.join(' ')).not.toMatch(/dépenser/);
   });

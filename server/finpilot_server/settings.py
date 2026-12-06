@@ -97,6 +97,10 @@ CORS_ALLOW_HEADERS = list(default_headers) + ["x-finpilot-mfa"]
 # Inscription : "open" (libre, pour les essais), "invite" (code requis) ou "closed". Le tout premier compte devient administrateur.
 FINPILOT_REGISTRATION = os.environ.get("FINPILOT_REGISTRATION", "open").lower()
 FINPILOT_QUOTA_MB = int(os.environ.get("FINPILOT_QUOTA_MB", "250"))
+# Contre les faux comptes en masse : comptes créés par adresse internet et par jour (assez large : au Bénin, beaucoup
+# de téléphones partagent la même adresse chez l'opérateur), et pour toute la plateforme par heure.
+FINPILOT_SIGNUPS_PER_IP_DAY = int(os.environ.get("FINPILOT_SIGNUPS_PER_IP_DAY", "20"))
+FINPILOT_SIGNUPS_PER_HOUR = int(os.environ.get("FINPILOT_SIGNUPS_PER_HOUR", "300"))
 FINPILOT_PUBLIC_URL = os.environ.get("FINPILOT_PUBLIC_URL", "")
 # Paiements en mode test (bouton « Confirmer le paiement test ») : ouverts en développement, réservés à l'équipe en production.
 FINPILOT_TEST_PAYMENTS = os.environ.get("FINPILOT_TEST_PAYMENTS", "1" if DEBUG else "0") == "1"

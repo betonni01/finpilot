@@ -270,3 +270,21 @@ def test_bad_email_and_push_endpoint_refused():
     assert c.post("/api/push/subscribe/", {"subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": keys}}, format="json").status_code == 201
     assert c.post("/api/payments/declare/", {"amount": -5000, "kind": "subscription"}, format="json").status_code == 400
     assert c.post("/api/payments/declare/", {"amount": 10 ** 15, "kind": "subscription"}, format="json").status_code == 400
+
+
+@pytest.mark.django_db
+def test_mass_signup_is_capped(settings):
+    settings.FINPILOT_SIGNUPS_PER_IP_DAY = 3
+    settings.FINPILOT_SIGNUPS_PER_HOUR = 5
+    from django.core.cache import cache
+    c = APIClient()
+    assert c.post("/api/auth/register/", {"email": "premier@x.bj", "password": PWD}, format="json").status_code == 201
+    codes = []
+    for i in range(4):
+        cache.clear()
+        codes.append(c.post("/api/auth/register/", {"email": f"bot{i}@x.bj", "password": PWD}, format="json", REMOTE_ADDR="66.6.6.6").status_code)
+    assert codes == [201, 201, 201, 429]
+    for i in range(3):
+        cache.clear()
+        codes.append(c.post("/api/auth/register/", {"email": f"autre{i}@x.bj", "password": PWD}, format="json", REMOTE_ADDR=f"41.0.0.{i}").status_code)
+    assert codes[4:] == [201, 429, 429]  # plafond de 5 par heure pour toute la plateforme (premier + 3 + 1)

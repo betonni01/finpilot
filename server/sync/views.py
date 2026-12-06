@@ -23,6 +23,7 @@ from .throttles import AuthThrottle
 User = get_user_model()
 TABLE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]{0,39}$")
 MAX_BATCH = 500
+SIGNUP_MARK = "#inscription"  # ligne du journal des connexions qui compte une inscription
 PULL_LIMIT = 500
 
 
@@ -82,10 +83,23 @@ def health(request):
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def register(request):
+    from .platform_ops import client_ip
+    from .platform_models import LoginAttempt
+    ip = client_ip(request)
+    invite = str(request.data.get("invite", ""))
+    # Contre la création de faux comptes en masse : quelques comptes par adresse et par jour, et un plafond par heure
+    # pour toute la plateforme (un code d'invitation passe toujours).
+    if not invite and User.objects.exists():
+        recent = LoginAttempt.objects.filter(email=SIGNUP_MARK, at__gte=timezone.now() - timedelta(hours=24))
+        if ip and recent.filter(ip=ip).count() >= settings.FINPILOT_SIGNUPS_PER_IP_DAY:
+            return Response({"detail": "Trop de comptes créés depuis cette connexion aujourd'hui. Réessaie demain."}, status=429)
+        if recent.filter(at__gte=timezone.now() - timedelta(hours=1)).count() >= settings.FINPILOT_SIGNUPS_PER_HOUR:
+            return Response({"detail": "Beaucoup d'inscriptions en ce moment. Réessaie dans une heure."}, status=429)
     try:
-        user = register_user(str(request.data.get("email", "")), str(request.data.get("password", "")), str(request.data.get("invite", "")))
+        user = register_user(str(request.data.get("email", "")), str(request.data.get("password", "")), invite)
     except ValueError as e:
         return Response({"detail": str(e)}, status=400)
+    LoginAttempt.objects.create(email=SIGNUP_MARK, ok=True, ip=ip)
     refresh = RefreshToken.for_user(user)
     return Response({"access": str(refresh.access_token), "refresh": str(refresh), "is_staff": user.is_staff}, status=201)
 

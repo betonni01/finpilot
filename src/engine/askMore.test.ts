@@ -93,9 +93,45 @@ describe('assistant : questions de suite, langage SMS, propositions', () => {
   it('propose des questions proches quand il ne comprend pas', () => {
     expect(chain('mon salaire arrive bientôt ou pas')).toContain('Salaire : **180 000');
     expect(chain('je suis fauché, aide moi')).toContain('tu devrais tenir');
-    const a = ask(L, 'raconte moi une blague');
+    const a = ask(L, 'bidule machin chose');
     expect(a.text[0]).toContain("Je n'ai pas compris");
     expect(a.suggestions).toHaveLength(3);
     expect(ask(L, 'blabla moyenne blabla').suggestions?.[0]).toBe('Combien je dépense en moyenne par mois ?');
   });
+});
+
+describe('assistant : connaît ses limites', () => {
+  const L = new Ledger(s, REF);
+  const say = (q: string, l = L) => ask(l, q).text.join('\n').replace(/\u202f|\u00a0/g, ' ');
+  it('ne déplace pas d\'argent', () => {
+    expect(say('Envoie 5000 à Koffi')).toContain("Je ne peux pas déplacer d'argent");
+    expect(say('Peux-tu payer ma facture SBEE ?')).toContain("Je ne peux pas déplacer d'argent");
+    expect(say("Combien j'ai payé pour le loyer ce mois ?")).not.toContain('déplacer');
+  });
+  it('pas de placements, pas d\'Internet, pas l\'avenir des prix, pas les comptes des autres', () => {
+    expect(say('Je dois investir dans le bitcoin ?')).toContain('conseil de placement');
+    expect(say('Quel temps il fera demain à Cotonou ? météo')).toContain('Internet');
+    expect(say('Le prix du riz va monter le mois prochain ?')).toContain('prévoir les prix');
+    expect(say('Combien gagne mon voisin ?')).toContain('ton argent à toi');
+    expect(say("Combien j'ai dépensé en médicaments ce mois ?")).not.toContain('agent de santé');
+  });
+  it('dit ce qu\'il sait et ne sait pas faire', () => {
+    expect(say('Quelles sont tes limites ?')).toContain('Je ne sais pas');
+    expect(say('Tu es une IA ?')).toContain('tes chiffres notés ici');
+  });
+  it('cherche dans les libellés, et avoue quand il ne trouve rien', () => {
+    expect(say("Combien j'ai dépensé pour le mariage le mois dernier ?")).toContain('Opérations « mariage » le mois dernier : **45 000');
+    expect(say("Combien j'ai dépensé pour le garage ce mois ?")).toContain('Je ne trouve ni catégorie ni opération « garage »');
+    expect(say("Combien j'ai dépensé pour mon frère ce mois ?")).toContain('Aides familiales ce mois-ci : **0');
+  });
+  it('prévient quand rien n\'a été noté depuis longtemps', () => {
+    const old = new Ledger(s, '2026-12-20');
+    expect(say('Je peux dépenser combien par jour ?', old)).toContain('dernière opération notée date du 6 décembre 2026 (il y a 14 jours)');
+    expect(say("Combien j'ai sur Moov ?", old)).not.toContain('Dernière opération notée sur ce compte');
+    expect(say("Combien j'ai sur MoMo ?", old)).toContain('Dernière opération notée sur ce compte');
+  });
+  it('dit quand l\'historique ne remonte pas assez loin', () => {
+    expect(say("Combien j'ai dépensé en zém cette année ?")).toContain('commencent le 1 octobre 2026');
+  });
+  it('salaire pas encore noté', () => expect(say("Combien j'ai gagné ce mois ?")).toContain('Si tu as déjà été payé, note-le'));
 });

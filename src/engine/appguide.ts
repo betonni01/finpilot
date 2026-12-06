@@ -8,6 +8,7 @@ import { pendingOccurrences } from './recurrence';
 import { computeAlerts } from './insights';
 import { norm } from './voice';
 import type { Ledger } from './ledger';
+import { staleNote } from './limits';
 import type { Answer } from './assistant';
 import type { Account, Debt } from './types';
 
@@ -49,7 +50,8 @@ function accountLine(L: Ledger, a: Account): string {
   const bal = L.balances.get(a.id) ?? 0;
   const kind = ACC[a.type] ?? 'compte';
   const extra = !a.liquid && !a.projectId ? ' Cette épargne n\'entre pas dans le disponible.' : a.projectId ? ' Compte rattaché à un projet.' : '';
-  return `${a.name} (${kind}) : **${moneyLine(L, bal, a.currency)}**.${extra}`;
+  const stale = staleNote(L, a.id, 14);
+  return `${a.name} (${kind}) : **${moneyLine(L, bal, a.currency)}**.${extra}${stale ? ` ${stale}` : ''}`;
 }
 
 function debtLine(L: Ledger, d: Debt): string {

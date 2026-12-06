@@ -2,6 +2,7 @@ import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_
 import { convert, fmt, parseAmount, toMinor } from './money';
 import { answerApp } from './appguide';
 import { askMore, followUp, spendCtx, type AskCtx } from './askMore';
+import { capabilities, outOfScope, staleNote } from './limits';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
 import type { Ledger } from './ledger';
@@ -12,6 +13,8 @@ export interface Answer {
   ctx?: AskCtx;
   /** questions proches, quand la question n'a pas été comprise */
   suggestions?: string[];
+  /** la réponse dépend des opérations récentes : prévenir si rien n'a été noté depuis longtemps */
+  fresh?: boolean;
 }
 
 /** Idées de questions : montrées au départ, et proposées quand une question n'est pas comprise. */
@@ -127,12 +130,21 @@ export function parseDate(q: string, ref: DStr): { date: DStr; month?: boolean; 
 const LVL_TXT: Record<Level, string> = { ok: '🟢 Achat raisonnable', tendu: '🟠 Achat possible mais tendu', risque: '🔴 Achat risqué' };
 
 export function ask(L: Ledger, asked: string, prev?: AskCtx): Answer {
+  const a = answer(L, asked, prev);
+  // L'assistant ne voit que ce qui est noté : si rien ne l'a été depuis une semaine, il le dit.
+  if (a.fresh && L.s.accounts.length) { const n = staleNote(L); if (n) a.text.push(n); }
+  return a;
+}
+
+function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
   let question = smsToFrench(asked);
   // Question de suite : « et le mois dernier ? », « et au maquis ? », « pareil pour le transport ».
   if (/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b/i.test(question)) {
     if (prev && L.s.accounts.length) { const f = followUp(L, question, prev); if (f) return f; }
     question = question.replace(/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b(?:\s+(?:pour|avec))?\s*/i, '') || question;
   }
+  const known = capabilities(question) ?? outOfScope(question);
+  if (known) return known;
   const q = norm(question);
   const money = parseMoney(question, L.main);
   const date = parseDate(question, L.ref);
@@ -232,7 +244,7 @@ export function ask(L: Ledger, asked: string, prev?: AskCtx): Answer {
         ...byCat.slice(0, 5).map(([k, v], i) => `${i + 1}. ${cat(k)} : ${M(v)} (${Math.round((v / total) * 100)} %)`),
         `Plus grosses opérations : ${big.map((t) => `${t.label} ${M(L.txMain(t))}`).join(', ')}.`,
       ], level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }],
-      ctx: last ? { ...spendCtx(L, 'le mois dernier'), compare: false } : spendCtx(L, 'ce mois'),
+      ctx: last ? { ...spendCtx(L, 'le mois dernier'), compare: false } : spendCtx(L, 'ce mois'), fresh: !last,
     };
   }
 
@@ -248,7 +260,7 @@ export function ask(L: Ledger, asked: string, prev?: AskCtx): Answer {
         `Scénarios : optimiste ${M(sc[0].end.free)} · réaliste ${M(sc[1].end.free)} · pessimiste ${M(sc[2].end.free)}.`,
         `Point bas d'ici là : ${M(r.min.value)} le ${fmtDate(r.min.date, 'long')}.`,
         `Dépenses variables estimées : ${M(r.variableDaily)} par jour (${r.variableSource}).`,
-      ], level: r.min.value < L.s.settings.safetyThreshold ? 'risque' : 'ok', actions: [{ label: 'Voir la planification', to: '/planification' }],
+      ], fresh: true, level: r.min.value < L.s.settings.safetyThreshold ? 'risque' : 'ok', actions: [{ label: 'Voir la planification', to: '/planification' }],
     };
   }
 
@@ -262,7 +274,7 @@ export function ask(L: Ledger, asked: string, prev?: AskCtx): Answer {
         `Calcul : liquidités ${M(a.liquid)} − épargne affectée ${M(a.alloc)} − engagements jusqu'au ${fmtDate(a.until)} ${M(a.commitments)} − réserve de sécurité ${M(a.reserve)}.`,
         a.next ? `Prochain revenu certain : ${a.next.label} (${M(a.next.amount)}) le ${fmtDate(a.next.date, 'long')}.` : 'Aucun revenu certain planifié dans les 2 prochains mois.',
         `Reste à vivre structurel mensuel : ${M(r.reste)} (revenus certains ${M(r.totalIncome)} − obligations ${M(r.totalCharges)}).`,
-      ], level: a.value < 0 ? 'risque' : 'info',
+      ], fresh: true, level: a.value < 0 ? 'risque' : 'info',
     };
   }
 

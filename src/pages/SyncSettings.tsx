@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Cloud, CloudOff, RefreshCw, LogOut, Bell, BellOff, KeyRound, ShieldCheck, Lock, LockKeyhole, Smartphone, Trash2 } from 'lucide-react';
 import { db } from '../db/db';
 import { Badge, Button, Card, Field, Input, SecretInput, Tabs, cx, useUI } from '../ui/ui';
+import { LegalSheet } from '../ui/Legal';
 import { refreshMe, api, changePassword, confirmPasswordReset, connect, defaultServer, disconnect, KeyMismatch, passwordProof, requestPasswordReset, serverInfo, syncNow, updateSyncConfig, type ServerInfo, type SyncConfig } from '../sync/sync';
 import { loginError, passwordError } from '../sync/identity';
 import { disablePush, enablePush, pushSupported, scheduleReminders } from '../sync/push';
@@ -66,6 +67,7 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
   const ui = useUI();
   const [create, setCreate] = useState(!join);
   const [server, setServer] = useState(prev?.server || defaultServer());
+  const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [infoErr, setInfoErr] = useState('');
   const [login, setLogin] = useState(prev?.email ?? '');
@@ -151,6 +153,12 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
         {screen
           ? <button type="submit" disabled={busy || closed} className="mt-2 h-14 w-full rounded-2xl bg-linear-to-r from-brand-600 to-brand-500 text-base font-bold text-white shadow-lg shadow-brand-600/30 transition active:scale-[.99] disabled:opacity-40">{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Se connecter'}</button>
           : <Button variant="primary" className="w-full" disabled={busy || closed} type="submit" icon={<Cloud size={15} />}>{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Me connecter'}</Button>}
+        {create && (
+          <p className="text-center text-xs text-slate-500">En créant ton compte, tu acceptes les{' '}
+            <button type="button" className="font-semibold text-brand-700 underline dark:text-brand-300" onClick={() => setLegal('terms')}>conditions d'utilisation</button> et la{' '}
+            <button type="button" className="font-semibold text-brand-700 underline dark:text-brand-300" onClick={() => setLegal('privacy')}>politique de confidentialité</button>.</p>
+        )}
+        <LegalSheet kind={legal} onClose={() => setLegal(null)} server={server} />
       </form>
   );
   if (screen) return (

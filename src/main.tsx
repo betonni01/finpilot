@@ -7,6 +7,7 @@ import { UIProvider } from './ui/ui';
 import { VaultGate } from './security/Vault';
 import { ProfileGate } from './security/Profiles';
 import { UpdatePrompt } from './pwa/UpdatePrompt';
+import { WakingServer } from './pwa/WakingServer';
 
 declare const __SINGLE__: boolean;
 
@@ -21,6 +22,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         </DataProvider>
       </VaultGate>
       <UpdatePrompt />
+      <WakingServer />
     </ProfileGate>
   </React.StrictMode>,
 );

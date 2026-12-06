@@ -212,10 +212,23 @@ def _seed():
                 row.subject = subject
                 row.save(update_fields=["subject"])
     config()
-    if not LegalDoc.objects.filter(kind="terms", active=True).exists():
-        LegalDoc.objects.create(kind="terms", version="1.0", body="L'usage de FINPILOT est personnel. Les fonds de tontine ne sont pas des revenus de la plateforme.", active=True)
-    if not LegalDoc.objects.filter(kind="privacy", active=True).exists():
-        LegalDoc.objects.create(kind="privacy", version="1.0", body="Les données financières du coffre restent chiffrées sur les appareils. L'administration ne les consulte pas.", active=True)
+    ensure_legal()
+
+
+def ensure_legal():
+    """Textes de départ (modèles à faire relire par un juriste). Remplacent les anciennes phrases d'une ligne,
+    jamais un texte publié depuis l'administration."""
+    for kind in ("terms", "privacy"):
+        cur = LegalDoc.objects.filter(kind=kind, active=True).first()
+        if cur is None or (cur.version == "1.0" and len(cur.body) < 200):
+            LegalDoc.objects.filter(kind=kind, active=True).update(active=False)
+            LegalDoc.objects.create(kind=kind, version="2.0", body=legal_default(kind), active=True)
+
+
+
+def legal_default(kind: str) -> str:
+    from pathlib import Path
+    return (Path(__file__).resolve().parent / "legal" / ("terms.md" if kind == "terms" else "privacy.md")).read_text(encoding="utf-8")
 
 
 def seed_plans():

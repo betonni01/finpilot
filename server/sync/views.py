@@ -73,7 +73,8 @@ def health(request):
         from .platform_ops import config, ensure_catalog
         ensure_catalog()
         cfg = config()
-        extra = {"maintenance": cfg.maintenance, "maintenance_message": cfg.maintenance_message if cfg.maintenance else "", "version": cfg.version_label, "announcement": cfg.announcement}
+        extra = {"maintenance": cfg.maintenance, "maintenance_message": cfg.maintenance_message if cfg.maintenance else "", "version": cfg.version_label, "announcement": cfg.announcement,
+                 "support_email": cfg.support_email, "support_whatsapp": cfg.support_whatsapp}
     except Exception:
         extra = {"maintenance": False, "maintenance_message": "", "version": "", "announcement": ""}
     return Response({"status": "ok", "push": bool(settings.VAPID_PUBLIC_KEY), "registration": "open" if mode == "bootstrap" else mode, "first_user": mode == "bootstrap", "password_reset_email": mail_enabled(), **extra})
@@ -297,3 +298,23 @@ def reminders(request):
         # ménage des rappels envoyés depuis plus de 60 jours
         Reminder.objects.filter(user=request.user, sent_at__lt=now - timedelta(days=60)).delete()
     return Response({"scheduled": created})
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def legal(request, kind):
+    """Conditions d'utilisation (terms) ou politique de confidentialité (privacy), lisibles avant inscription."""
+    from .platform_models import LegalDoc
+    from .platform_ops import config, ensure_catalog, ensure_legal
+    if kind not in ("terms", "privacy"):
+        return Response({"detail": "Introuvable."}, status=404)
+    ensure_catalog()
+    ensure_legal()
+    doc = LegalDoc.objects.filter(kind=kind, active=True).order_by("-published_at").first()
+    if not doc:
+        return Response({"detail": "Introuvable."}, status=404)
+    cfg = config()
+    contact = " ou ".join(x for x in [cfg.support_email, f"WhatsApp {cfg.support_whatsapp}" if cfg.support_whatsapp else ""] if x) or "le support depuis l'application (Aide et contact)"
+    body = (doc.body.replace("{{editeur}}", cfg.legal_name or cfg.name or "FinPilot")
+            .replace("{{contact}}", contact).replace("{{retention}}", str(cfg.retention_days)))
+    return Response({"kind": kind, "version": doc.version, "published_at": doc.published_at, "body": body})

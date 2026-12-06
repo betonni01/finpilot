@@ -58,11 +58,26 @@ export function onConfig(l: Listener) { listeners.add(l); return () => listeners
 
 // ------------------------------------------------------------------ HTTP
 export class ApiError extends Error { constructor(msg: string, public status: number, public data: Record<string, unknown> = {}) { super(msg); } }
+/** Requêtes lentes en cours : au-delà de 5 s, l'écran dit que le serveur se réveille au lieu de rester muet. */
+let slow = 0;
+const SLOW_EVENT = 'finpilot-slow-server';
+export const slowRequests = () => slow;
+export const onSlowServer = (fn: (n: number) => void) => {
+  const h = () => fn(slow);
+  window.addEventListener(SLOW_EVENT, h);
+  return () => window.removeEventListener(SLOW_EVENT, h);
+};
 async function raw(server: string, path: string, init: RequestInit = {}, token?: string) {
   let res: Response;
+  let late = false;
+  const timer = window.setTimeout(() => { late = true; slow += 1; window.dispatchEvent(new Event(SLOW_EVENT)); }, 5000);
   try {
     res = await fetch(`${server.replace(/\/$/, '')}/api${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) } });
   } catch { throw new ApiError('Pas de connexion au serveur. Vérifie ta connexion internet, puis réessaie.', 0); }
+  finally {
+    window.clearTimeout(timer);
+    if (late) { slow -= 1; window.dispatchEvent(new Event(SLOW_EVENT)); }
+  }
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
   if (!res.ok) throw new ApiError(data.detail || (res.status === 401 ? 'Session expirée, reconnecte-toi.' : `Erreur serveur (${res.status})`), res.status, data);
@@ -324,8 +339,10 @@ async function doSync(): Promise<SyncConfig | undefined> {
 export async function pendingCount() { return db.outbox.count(); }
 
 // ------------------------------------------------------------------ informations serveur et mot de passe oublié
-export interface ServerInfo { status: string; push: boolean; registration: 'open' | 'invite' | 'closed'; first_user: boolean; password_reset_email: boolean }
+export interface ServerInfo { status: string; push: boolean; registration: 'open' | 'invite' | 'closed'; first_user: boolean; password_reset_email: boolean; support_email?: string; support_whatsapp?: string }
 export async function serverInfo(server: string): Promise<ServerInfo> { return raw(server, '/health/'); }
+export interface LegalText { kind: 'terms' | 'privacy'; version: string; published_at: string; body: string }
+export async function legalText(server: string, kind: LegalText['kind']): Promise<LegalText> { return raw(server, `/legal/${kind}/`); }
 export async function requestPasswordReset(server: string, email: string): Promise<{ email_enabled: boolean }> {
   return raw(server, '/auth/password-reset/', { method: 'POST', body: JSON.stringify({ email: normalizeLogin(email) }) });
 }

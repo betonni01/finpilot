@@ -47,8 +47,11 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      # Réveil gratuit : la même valeur va dans le service externe qui appelle /api/tick/ toutes les 10 minutes.
+      - key: FINPILOT_TICK_KEY
+        generateValue: true
 
-  # Tâches planifiées retirées pour l'instant (décision du 6 déc 2026 : pas de service payant).
-  # Sans elles : pas de rappels d'échéance automatiques, et les abonnements expirés ne repassent pas
-  # seuls en gratuit. Pour les remettre, reprendre les deux services « cron » (send_reminders toutes
-  # les 5 minutes, platform_tick toutes les heures) du render.yaml du commit 629d452.
+  # Tâches planifiées payantes retirées (décision du 6 déc 2026 : pas de service payant).
+  # Elles sont remplacées par /api/tick/, appelé gratuitement de l'extérieur (voir deploy/REVEIL.md).
+  # Pour reprendre plutôt les services payants : reprendre les deux services « cron »
+  # (send_reminders toutes les 5 minutes, platform_tick toutes les heures) du render.yaml du commit 629d452.

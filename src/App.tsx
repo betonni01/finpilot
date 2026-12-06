@@ -20,7 +20,7 @@ import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
 import { scrubAudit } from './db/repo';
-import { Users as UsersIcon, CreditCard } from 'lucide-react';
+import { Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
@@ -46,6 +46,7 @@ const Documents = lazy(() => import('./pages/Documents'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const Assistant = lazy(() => import('./pages/Assistant'));
 const Journal = lazy(() => import('./pages/Journal'));
+const Aide = lazy(() => import('./pages/Aide'));
 const Suivi = lazy(() => import('./pages/Suivi'));
 const Abonnement = lazy(() => import('./pages/Abonnement'));
 const Famille = lazy(() => import('./pages/Famille'));
@@ -58,34 +59,31 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/argent', label: 'Mon argent', icon: <Wallet size={18} /> },
     { to: '/outils', label: 'Outils', icon: <LayoutGrid size={18} /> },
   ] },
-  { group: 'Piloter', items: [
-    { to: '/tableau', label: 'Tableau de bord', icon: <Gauge size={18} /> },
-    { to: '/decision', label: 'Décisions', icon: <Compass size={18} /> },
-    { to: '/assistant', label: 'Assistant', icon: <MessageCircle size={18} /> },
-  ] },
-  { group: 'Opérations', items: [
-    { to: '/comptes', label: 'Comptes', icon: <Wallet size={18} /> },
+  { group: 'Au quotidien', items: [
     { to: '/engagements', label: 'Factures et revenus', icon: <CalendarClock size={18} /> },
-    { to: '/calendrier', label: 'Calendrier', icon: <CalendarDays size={18} /> },
-  ] },
-  { group: 'Anticiper', items: [
-    { to: '/simulations', label: 'Simulations', icon: <Calculator size={18} /> },
-    { to: '/planification', label: 'Planification', icon: <LineChart size={18} /> },
     { to: '/budgets', label: 'Budgets', icon: <Target size={18} /> },
-  ] },
-  { group: 'Patrimoine', items: [
-    { to: '/dettes', label: 'Dettes & créances', icon: <HandCoins size={18} /> },
+    { to: '/cotisations', label: 'Tontines', icon: <Users size={18} /> },
     { to: '/epargne', label: 'Épargne', icon: <PiggyBank size={18} /> },
-    { to: '/cotisations', label: 'Cotisations', icon: <Users size={18} /> },
-    { to: '/projets', label: 'Projets', icon: <FolderKanban size={18} /> },
+    { to: '/dettes', label: 'Dettes', icon: <HandCoins size={18} /> },
+    { to: '/assistant', label: 'Poser une question', icon: <MessageCircle size={18} /> },
   ] },
-  { group: 'Analyser', items: [
-    { to: '/analyses', label: 'Analyses', icon: <BarChart3 size={18} /> },
-    { to: '/documents', label: 'Documents', icon: <FileText size={18} /> },
-    { to: '/journal', label: 'Journal', icon: <History size={18} /> },
-    { to: '/abonnement', label: 'Abonnement', icon: <CreditCard size={18} /> },
-    { to: '/parametres', label: 'Paramètres', icon: <Cog size={18} /> },
-  ] },
+];
+/** Écrans avancés, rangés sous « Plus » pour ne pas noyer les débutants. */
+const MORE: { to: string; label: string; icon: ReactNode }[] = [
+  { to: '/tableau', label: 'Tableau détaillé', icon: <Gauge size={18} /> },
+  { to: '/calendrier', label: 'Calendrier', icon: <CalendarDays size={18} /> },
+  { to: '/simulations', label: 'Simulations', icon: <Calculator size={18} /> },
+  { to: '/decision', label: 'Décisions', icon: <Compass size={18} /> },
+  { to: '/planification', label: 'Prévisions', icon: <LineChart size={18} /> },
+  { to: '/projets', label: 'Projets', icon: <FolderKanban size={18} /> },
+  { to: '/analyses', label: 'Analyses', icon: <BarChart3 size={18} /> },
+  { to: '/documents', label: 'Documents', icon: <FileText size={18} /> },
+  { to: '/journal', label: 'Journal', icon: <History size={18} /> },
+];
+const FOOT: NavItem[] = [
+  { to: '/abonnement', label: 'Ma formule', icon: <CreditCard size={18} /> },
+  { to: '/parametres', label: 'Paramètres', icon: <Cog size={18} /> },
+  { to: '/aide', label: 'Aide et contact', icon: <LifeBuoy size={18} /> },
 ];
 
 function Logo() {
@@ -110,8 +108,21 @@ function ProfileChip() {
   );
 }
 
+function NavItemLink({ i, onNavigate }: { i: NavItem; onNavigate?: () => void }) {
+  return (
+    <NavLink to={i.to} end={i.to === '/'} onClick={onNavigate}
+      className={({ isActive }) => cx('flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition', isActive ? 'soft bg-white font-semibold text-brand-700 dark:bg-panel dark:text-brand-300' : 'font-medium text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-white/5')}>
+      {i.icon}{i.label}
+    </NavLink>
+  );
+}
+
 function SideNav({ onNavigate }: { onNavigate?: () => void }) {
   const { lock } = useLock();
+  const loc = useLocation();
+  const [more, setMoreState] = useState(() => localStorage.getItem('finpilot-nav-more') === '1');
+  const setMore = (v: boolean) => { setMoreState(v); try { localStorage.setItem('finpilot-nav-more', v ? '1' : '0'); } catch { /* */ } };
+  const showMore = more || MORE.some((i) => loc.pathname.startsWith(i.to));
   return (
     <nav className="scroll-thin flex h-full flex-col gap-4 overflow-y-auto px-3 py-4">
       <div className="px-2"><Logo /></div>
@@ -119,14 +130,16 @@ function SideNav({ onNavigate }: { onNavigate?: () => void }) {
       {NAV.map((g) => (
         <div key={g.group}>
           <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{g.group}</div>
-          {g.items.map((i) => (
-            <NavLink key={i.to} to={i.to} end={i.to === '/'} onClick={onNavigate}
-              className={({ isActive }) => cx('flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition', isActive ? 'soft bg-white font-semibold text-brand-700 dark:bg-panel dark:text-brand-300' : 'font-medium text-slate-600 hover:bg-white/70 dark:text-slate-300 dark:hover:bg-white/5')}>
-              {i.icon}{i.label}
-            </NavLink>
-          ))}
+          {g.items.map((i) => <NavItemLink key={i.to} i={i} onNavigate={onNavigate} />)}
         </div>
       ))}
+      <div>
+        <button type="button" onClick={() => setMore(!showMore)} aria-expanded={showMore} className="flex w-full items-center justify-between px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          Plus d'outils<ChevronDown size={14} className={cx('transition', showMore && 'rotate-180')} />
+        </button>
+        {showMore && MORE.map((i) => <NavItemLink key={i.to} i={i} onNavigate={onNavigate} />)}
+      </div>
+      <div>{FOOT.map((i) => <NavItemLink key={i.to} i={i} onNavigate={onNavigate} />)}</div>
       <div className="mt-auto space-y-1"><NoticeBell up /><SyncBadge /></div>
       <ThemeToggle label size={18} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-500 hover:bg-white/70 dark:hover:bg-white/5" />
       <button onClick={lock} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium text-slate-500 hover:bg-white/70 dark:hover:bg-white/5"><Lock size={18} />Verrouiller</button>
@@ -226,6 +239,7 @@ function Shell() {
               <Route path="/analyses" element={<Analyses />} />
               <Route path="/documents" element={<Documents />} />
               <Route path="/journal" element={<Journal />} />
+              <Route path="/aide" element={<Aide />} />
               <Route path="/parametres" element={<SettingsPage />} />
               <Route path="/abonnement" element={<Abonnement />} />
               <Route path="/famille" element={<Famille />} />

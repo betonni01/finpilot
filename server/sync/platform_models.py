@@ -338,6 +338,8 @@ class PlatformConfig(models.Model):
     name = models.CharField(max_length=80, default="FINPILOT")
     legal_name = models.CharField(max_length=160, blank=True)
     support_email = models.CharField(max_length=200, blank=True)
+    # Numéro WhatsApp du support (format international, ex. +22901970000000), affiché dans « Aide et contact ».
+    support_whatsapp = models.CharField(max_length=20, blank=True)
     maintenance = models.BooleanField(default=False)
     maintenance_message = models.CharField(max_length=300, blank=True)
     retention_days = models.PositiveIntegerField(default=365)

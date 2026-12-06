@@ -1199,13 +1199,13 @@ def pilot_settings(request):
         return deny
     cfg = config()
     if request.method == "PUT":
-        for field in ("name", "legal_name", "support_email", "maintenance", "maintenance_message", "retention_days", "anonymize_after_days", "max_login_attempts", "lockout_minutes", "require_admin_mfa", "version_label", "announcement", "expiry_notice_days"):
+        for field in ("name", "legal_name", "support_email", "support_whatsapp", "maintenance", "maintenance_message", "retention_days", "anonymize_after_days", "max_login_attempts", "lockout_minutes", "require_admin_mfa", "version_label", "announcement", "expiry_notice_days"):
             if field in request.data:
                 setattr(cfg, field, request.data.get(field))
         cfg.save()
         audit(request, "settings.update", "settings", "1", after={"maintenance": cfg.maintenance, "require_admin_mfa": cfg.require_admin_mfa})
     legal = [{"id": d.id, "kind": d.kind, "version": d.version, "body": d.body, "active": d.active, "published_at": d.published_at} for d in LegalDoc.objects.order_by("-published_at")[:20]]
-    return Response({"name": cfg.name, "legal_name": cfg.legal_name, "support_email": cfg.support_email, "maintenance": cfg.maintenance, "maintenance_message": cfg.maintenance_message, "retention_days": cfg.retention_days, "anonymize_after_days": cfg.anonymize_after_days, "max_login_attempts": cfg.max_login_attempts, "lockout_minutes": cfg.lockout_minutes, "require_admin_mfa": cfg.require_admin_mfa, "version_label": cfg.version_label, "announcement": cfg.announcement, "expiry_notice_days": cfg.expiry_notice_days, "legal": legal})
+    return Response({"name": cfg.name, "legal_name": cfg.legal_name, "support_email": cfg.support_email, "support_whatsapp": cfg.support_whatsapp, "maintenance": cfg.maintenance, "maintenance_message": cfg.maintenance_message, "retention_days": cfg.retention_days, "anonymize_after_days": cfg.anonymize_after_days, "max_login_attempts": cfg.max_login_attempts, "lockout_minutes": cfg.lockout_minutes, "require_admin_mfa": cfg.require_admin_mfa, "version_label": cfg.version_label, "announcement": cfg.announcement, "expiry_notice_days": cfg.expiry_notice_days, "legal": legal})
 
 
 @api_view(["POST"])

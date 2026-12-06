@@ -471,7 +471,7 @@ function Parametres() {
   const [legalVersion, setLegalVersion] = useState('');
   const [legalBody, setLegalBody] = useState('');
   useEffect(() => {
-    if (data) setForm({ name: data.name || '', legal_name: data.legal_name || '', support_email: data.support_email || '', announcement: data.announcement || '', maintenance_message: data.maintenance_message || '', retention_days: String(data.retention_days ?? ''), anonymize_after_days: String(data.anonymize_after_days ?? ''), max_login_attempts: String(data.max_login_attempts ?? ''), lockout_minutes: String(data.lockout_minutes ?? '') });
+    if (data) setForm({ name: data.name || '', legal_name: data.legal_name || '', support_email: data.support_email || '', support_whatsapp: data.support_whatsapp || '', announcement: data.announcement || '', maintenance_message: data.maintenance_message || '', retention_days: String(data.retention_days ?? ''), anonymize_after_days: String(data.anonymize_after_days ?? ''), max_login_attempts: String(data.max_login_attempts ?? ''), lockout_minutes: String(data.lockout_minutes ?? '') });
   }, [data]);
   if (!data || !form) return null;
   const set = (key: string, value: string) => setForm({ ...form, [key]: value });
@@ -487,6 +487,7 @@ function Parametres() {
       <Field label="Nom"><Input value={form.name} onChange={(e) => set('name', e.target.value)} /></Field>
       <Field label="Raison sociale"><Input value={form.legal_name} onChange={(e) => set('legal_name', e.target.value)} /></Field>
       <Field label="E-mail de support"><Input value={form.support_email} onChange={(e) => set('support_email', e.target.value)} /></Field>
+      <Field label="WhatsApp du support (ex. +22901970000000)"><Input value={form.support_whatsapp} onChange={(e) => set('support_whatsapp', e.target.value)} /></Field>
       <Field label="Annonce visible"><Input value={form.announcement} onChange={(e) => set('announcement', e.target.value)} /></Field>
       <Field label="Conservation (jours)"><Input value={form.retention_days} onChange={(e) => set('retention_days', e.target.value)} /></Field>
       <Field label="Anonymisation après (jours)"><Input value={form.anonymize_after_days} onChange={(e) => set('anonymize_after_days', e.target.value)} /></Field>

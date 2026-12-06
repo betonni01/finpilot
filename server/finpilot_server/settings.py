@@ -104,6 +104,8 @@ FINPILOT_QUOTA_MB = int(os.environ.get("FINPILOT_QUOTA_MB", "250"))
 FINPILOT_SIGNUPS_PER_IP_DAY = int(os.environ.get("FINPILOT_SIGNUPS_PER_IP_DAY", "20"))
 FINPILOT_SIGNUPS_PER_HOUR = int(os.environ.get("FINPILOT_SIGNUPS_PER_HOUR", "300"))
 FINPILOT_PUBLIC_URL = os.environ.get("FINPILOT_PUBLIC_URL", "")
+# Clé secrète du réveil externe (/api/tick/) : rappels, expirations, serveur gardé éveillé. Vide = désactivé.
+FINPILOT_TICK_KEY = os.environ.get("FINPILOT_TICK_KEY", "")
 # Paiements en mode test (bouton « Confirmer le paiement test ») : ouverts en développement, réservés à l'équipe en production.
 FINPILOT_TEST_PAYMENTS = os.environ.get("FINPILOT_TEST_PAYMENTS", "1" if DEBUG else "0") == "1"
 

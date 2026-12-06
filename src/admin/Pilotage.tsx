@@ -5,6 +5,7 @@ import { Bell, CreditCard, House, Database, FileBarChart, Globe, Landmark, Layou
 import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
 import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
+import logoMark from '../assets/logo-mark.webp';
 
 const NAV = [
   ['tableau', 'Tableau de bord'], ['utilisateurs', 'Utilisateurs'], ['abonnements', 'Abonnements'], ['paiements', 'Paiements'],
@@ -545,7 +546,7 @@ export default function Pilotage() {
     <div className="admin-app">
       {open && <button className="admin-backdrop" aria-label="Fermer le menu" onClick={() => setOpen(false)} />}
       <aside className={`admin-side no-print${open ? ' open' : ''}`}>
-        <div className="admin-brand"><span className="admin-mark">F</span><div><strong>FINPILOT</strong><span>Administration</span></div></div>
+        <div className="admin-brand"><span className="admin-mark" style={{ background: 'none', overflow: 'hidden' }}><img src={logoMark} alt="FinPilot" style={{ width: '100%', height: '100%', borderRadius: 'inherit' }} /></span><div><strong>FINPILOT</strong><span>Administration</span></div></div>
         <nav className="admin-nav" onClick={() => setOpen(false)}>
           {GROUPS.map((g) => (
             <div key={g.label} className="admin-group">

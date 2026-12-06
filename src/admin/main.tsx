@@ -5,6 +5,7 @@ import '../index.css';
 import './admin.css';
 import { UIProvider, Button, Field, Input } from '../ui/ui';
 import Pilotage from './Pilotage';
+import logoMark from '../assets/logo-mark.webp';
 import { adminAccess, adminApi, rememberMfa, saveAdminSession } from './session';
 import { AuthenticatorQr } from './Authenticator';
 
@@ -63,7 +64,7 @@ function Login({ onDone }: { onDone: () => void }) {
   return (
     <div className="admin-root admin-login">
       <div className="admin-login-card">
-        <div className="admin-mark">F</div>
+        <div className="admin-mark" style={{ background: 'none', overflow: 'hidden' }}><img src={logoMark} alt="FinPilot" style={{ width: '100%', height: '100%', borderRadius: 'inherit' }} /></div>
         <h1>FINPILOT Admin</h1>
         <p className="hint">{enroll ? 'Scanne le code, puis saisis les 6 chiffres.' : 'Connexion réservée à l\'équipe.'}</p>
         {enroll ? (

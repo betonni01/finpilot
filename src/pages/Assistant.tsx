@@ -7,15 +7,15 @@ import { ask, type Answer } from '../engine/assistant';
 import { MicButton } from '../voice/VoiceAssistant';
 
 const EXAMPLES = [
-  'Est-ce que je peux acheter un ordinateur à 1 200 € en janvier ?',
-  'Combien dois-je économiser chaque mois pour avoir 2 000 € en juin ?',
-  'Quelles sont mes dépenses les plus importantes ce mois-ci ?',
-  'Quelle est la meilleure stratégie pour rembourser mes dettes ?',
-  'Si je consacre 150 € par mois à mon projet, quel sera son budget dans six mois ?',
-  'Combien me restera-t-il à la fin du mois ?',
-  'Combien puis-je dépenser ?',
-  'Quel est le solde de mon livret ?',
-  "C'est quoi le coffre ?",
+  "Je peux dépenser combien par jour jusqu'au salaire ?",
+  "Combien j'ai dépensé en zém ce mois ?",
+  'Est-ce que je dépense plus que le mois dernier ?',
+  'Où je peux couper pour économiser ?',
+  'Est-ce que je peux acheter un téléphone à 90 000 F ?',
+  'Combien dois-je mettre de côté chaque mois pour avoir 300 000 F en juin ?',
+  "J'ai payé ma tontine ce mois ?",
+  'Quand tombe mon salaire ?',
+  "Combien j'ai sur MoMo ?",
 ];
 
 function Rich({ text }: { text: string }) {

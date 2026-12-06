@@ -13,6 +13,18 @@ import type { Account, Debt } from './types';
 
 const howTo = (q: string) => /(comment|c'est quoi|qu'est ce|a quoi (ca |ça )?sert|explique|ca marche|pour quoi|a quoi tu sers)/.test(q);
 
+/** « MoMo », « Moov », « espèces », « la banque » désignent un compte même si son nom est différent. */
+function aliasOf(q: string, a: { name: string; type: string; archived: boolean }, all: { type: string; archived: boolean }[]): boolean {
+  const n = norm(a.name);
+  if (a.type === 'mobile') {
+    const op = q.match(/\b(momo|mtn|moov|flooz|celtiis|wave|orange money)\b/)?.[1];
+    if (!op) return false;
+    return op === 'momo' ? /mtn|momo/.test(n) || all.filter((x) => x.type === 'mobile' && !x.archived).length === 1 : n.includes(op === 'flooz' ? 'moov' : op);
+  }
+  if (a.type === 'especes') return /\b(?:especes|cash|liquide|en poche|sur moi)\b/.test(q);
+  if (a.type === 'banque') return /\b(?:a la banque|en banque|compte bancaire)\b/.test(q) && all.filter((x) => x.type === 'banque' && !x.archived).length === 1;
+  return false;
+}
 function hasName(q: string, name: string): boolean {
   const n = norm(name);
   if (n.length < 3) return false;
@@ -53,8 +65,8 @@ export function answerApp(L: Ledger, qRaw: string, scope: 'entity' | 'topic' = '
   const M = (v: number) => fmt(v, L.main);
   const link = (label: string, to: string) => [{ label, to }];
 
-  const accounts = L.s.accounts.filter((a) => !a.archived && hasName(q, a.name)).sort((a, b) => b.name.length - a.name.length);
-  if (!noData && accounts.length && /(solde|compte|sur (le|la|mon|ma)|du |de mon|dessus|quoi|quel)/.test(q)) {
+  const accounts = L.s.accounts.filter((a) => !a.archived && (hasName(q, a.name) || aliasOf(q, a, L.s.accounts))).sort((a, b) => b.name.length - a.name.length);
+  if (!noData && accounts.length && /(solde|compte|\bsur\b|du |de mon|dessus|quoi|quel|combien|reste|il y a)/.test(q)) {
     return { text: accounts.slice(0, 3).map((a) => accountLine(L, a)), level: 'info', actions: link('Voir les comptes', '/comptes') };
   }
   const projects = L.s.projects.filter((p) => !p.archived && hasName(q, p.name)).sort((a, b) => b.name.length - a.name.length);
@@ -81,7 +93,10 @@ export function answerApp(L: Ledger, qRaw: string, scope: 'entity' | 'topic' = '
       level: 'info', actions: link('Voir l\'épargne', '/epargne'),
     };
   }
-  const cotis = L.s.cotisations.filter((c) => !c.archived && hasName(q, c.name));
+  const liveCotis = L.s.cotisations.filter((c) => !c.archived);
+  const byName = liveCotis.filter((c) => hasName(q, c.name));
+  // « ma tontine », « ma cotisation » : s'il n'y en a qu'une ou deux, ce sont elles.
+  const cotis = byName.length ? byName : /\b(?:ma|mes|la|les|notre) (?:tontines?|cotisations?|associations?)\b/.test(q) && liveCotis.length <= 2 ? liveCotis : [];
   if (!noData && cotis.length) {
     return { text: cotis.slice(0, 2).map((c) => cotisLine(L, c)), level: 'info', actions: link('Voir les cotisations', '/cotisations') };
   }
@@ -223,5 +238,10 @@ function cotisLine(L: Ledger, c: { id: string; name: string; amount: number; cur
   const mine = c.myParticipantId;
   const paid = L.s.cotisPayments.filter((p) => p.cotisationId === c.id && (!mine || p.participantId === mine)).reduce((a, p) => a + p.amount, 0);
   const who = mine ? 'ta part versée' : 'versements';
-  return `**${c.name}** : ${fmt(c.amount, c.currency)} ${FREQ[c.freq] ?? ''} · ${c.participants.length} participant(s) · ${who} ${fmt(paid, c.currency)}.`;
+  const base = `**${c.name}** : ${fmt(c.amount, c.currency)} ${FREQ[c.freq] ?? ''} · ${c.participants.length} participant(s) · ${who} ${fmt(paid, c.currency)}.`;
+  if (!mine || c.freq !== 'monthly') return base;
+  const m0 = startOfMonth(L.ref), m1 = endOfMonth(L.ref);
+  const now = L.s.cotisPayments.filter((p) => p.cotisationId === c.id && p.participantId === mine && ((p.period >= m0 && p.period <= m1) || (p.date >= m0 && p.date <= m1))).reduce((a, p) => a + p.amount, 0);
+  const month = fmtDate(L.ref, 'month');
+  return `${base} ${now >= c.amount ? `Ta part de ${month} est **versée**.` : now > 0 ? `Ta part de ${month} : ${fmt(now, c.currency)} versés, il reste **${fmt(c.amount - now, c.currency)}**.` : `Ta part de ${month} n'est **pas encore versée** (${fmt(c.amount, c.currency)}).`}`;
 }

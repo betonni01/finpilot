@@ -1,6 +1,7 @@
 import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_FR, monthLabel, monthsBetween, parts, startOfMonth, type DStr } from './date';
 import { convert, fmt, parseAmount, toMinor } from './money';
 import { answerApp } from './appguide';
+import { askMore } from './askMore';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
 import type { Ledger } from './ledger';
@@ -154,8 +155,12 @@ export function ask(L: Ledger, question: string): Answer {
     return { text, level: 'info', actions: [{ label: 'Gérer les dettes', to: '/dettes' }] };
   }
 
+  // 4b. Questions précises sur ses chiffres (catégorie, période, par jour, salaire, conseils)
+  const more = askMore(L, question);
+  if (more) return more;
+
   // 5. Plus grosses dépenses
-  if (/(depenses? (les )?plus|plus grosses?|principales? depenses|ou (part|va) (mon|l')argent|top depenses|plus importantes|j'ai depense|combien j'ai depense|mes depenses|depense(?:s)? (?:du |ce |de ce )?mois)/.test(q)) {
+  if (/(depenses? (les )?plus|plus grosses?|principales? depenses|ou (?:part|va|passe|file) (?:mon |l')argent|dans quoi (?:je depense|part)|a quoi (?:je depense|sert mon argent)|top depenses|plus importantes|j'ai depense|combien j'ai depense|mes depenses|depense(?:s)? (?:du |ce |de ce )?mois)/.test(q)) {
     const last = /mois dernier|mois precedent/.test(q);
     const ref = last ? addDays(startOfMonth(L.ref), -1) : L.ref;
     const from = startOfMonth(ref), to = endOfMonth(ref);
@@ -247,7 +252,7 @@ export function ask(L: Ledger, question: string): Answer {
   return {
     text: [
       `Je n'ai pas compris « ${heard} ».`,
-      'Demande par exemple ton solde, ce qu\'il te reste, tes dettes, tes dépenses du mois, ou la fin du mois.',
+      'Demande par exemple : « combien par jour jusqu\'au salaire ? », « combien en zém ce mois ? », « est-ce que je dépense plus que le mois dernier ? », « où je peux couper ? ».',
     ],
     level: 'info',
   };

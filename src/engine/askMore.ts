@@ -1,0 +1,216 @@
+/**
+ * Questions sur ses propres chiffres, posées comme on parle : « combien j'ai dépensé en zém ce mois ? »,
+ * « je peux dépenser combien par jour ? », « quand tombe mon salaire ? », « qu'est-ce que je peux couper ? ».
+ * Tout est calculé sur le téléphone, à partir des données du compte. Rien ne part ailleurs.
+ */
+import { addDays, addMonths, diffDays, endOfMonth, fmtDate, MONTHS_FR, parts, startOfMonth, type DStr } from './date';
+import { fmt } from './money';
+import { guessCategory, norm } from './voice';
+import type { Ledger } from './ledger';
+import type { Answer } from './assistant';
+
+const MONTHS_N = MONTHS_FR.map((m) => norm(m));
+const pad = (n: number) => String(n).padStart(2, '0');
+const iso = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+
+export interface Period { from: DStr; to: DStr; label: string; prev?: { from: DStr; to: DStr; label: string }; explicit: boolean }
+
+/** La période dont parle la phrase. Par défaut : ce mois-ci. */
+export function periodOf(q: string, ref: DStr): Period {
+  const p = parts(ref);
+  const monthStart = startOfMonth(ref);
+  if (/\bhier\b/.test(q)) { const d = addDays(ref, -1); return { from: d, to: d, label: 'hier', prev: { from: addDays(d, -7), to: addDays(d, -7), label: 'le même jour la semaine d\'avant' }, explicit: true }; }
+  if (/\baujourd'hui\b|\bce jour\b|\bce matin\b/.test(q)) return { from: ref, to: ref, label: "aujourd'hui", explicit: true };
+  const dow = (new Date(`${ref}T12:00:00Z`).getUTCDay() + 6) % 7; // lundi = 0
+  const monday = addDays(ref, -dow);
+  if (/semaine (?:derniere|passee)/.test(q)) return { from: addDays(monday, -7), to: addDays(monday, -1), label: 'la semaine dernière', prev: { from: addDays(monday, -14), to: addDays(monday, -8), label: 'la semaine d\'avant' }, explicit: true };
+  if (/cette semaine|\bla semaine\b|depuis lundi/.test(q)) return { from: monday, to: ref, label: 'cette semaine', prev: { from: addDays(monday, -7), to: addDays(ref, -7), label: 'la semaine dernière au même jour' }, explicit: true };
+  const n = q.match(/(\d+|deux|trois|six|douze) derniers mois/);
+  if (n) {
+    const k = { deux: 2, trois: 3, six: 6, douze: 12 }[n[1]] ?? Number(n[1]);
+    return { from: startOfMonth(addMonths(ref, -k)), to: addDays(monthStart, -1), label: `les ${k} derniers mois`, explicit: true };
+  }
+  if (/mois (?:dernier|passe|precedent)/.test(q)) {
+    const from = startOfMonth(addMonths(ref, -1));
+    return { from, to: endOfMonth(from), label: 'le mois dernier', prev: { from: startOfMonth(addMonths(ref, -2)), to: endOfMonth(addMonths(ref, -2)), label: 'le mois d\'avant' }, explicit: true };
+  }
+  if (/annee (?:derniere|passee)/.test(q)) return { from: iso(p.y - 1, 1, 1), to: iso(p.y - 1, 12, 31), label: `en ${p.y - 1}`, explicit: true };
+  if (/cette annee|\bl'annee\b|depuis janvier|depuis le debut de l'annee/.test(q)) return { from: iso(p.y, 1, 1), to: ref, label: 'cette année', explicit: true };
+  const since = q.match(new RegExp(`depuis (?:le (?:debut|mois) (?:de |d')?)?(${MONTHS_N.join('|')})`));
+  if (since) {
+    const mi = MONTHS_N.indexOf(since[1]) + 1;
+    const y = mi > p.m ? p.y - 1 : p.y;
+    return { from: iso(y, mi, 1), to: ref, label: `depuis ${MONTHS_FR[mi - 1]}`, explicit: true };
+  }
+  const inMonth = q.match(new RegExp(`\\b(?:en|au mois de|pour|de|d') ?(${MONTHS_N.join('|')})\\b`));
+  if (inMonth) {
+    const mi = MONTHS_N.indexOf(inMonth[1]) + 1;
+    const y = mi > p.m ? p.y - 1 : p.y;
+    const from = iso(y, mi, 1);
+    return { from, to: mi === p.m && y === p.y ? ref : endOfMonth(from), label: `en ${MONTHS_FR[mi - 1]}`, explicit: true };
+  }
+  const prevFrom = startOfMonth(addMonths(ref, -1));
+  const sameDay = addDays(prevFrom, Math.min(p.d, parts(endOfMonth(prevFrom)).d) - 1);
+  return { from: monthStart, to: ref, label: 'ce mois-ci', prev: { from: prevFrom, to: sameDay, label: `le mois dernier au ${p.d}` }, explicit: /ce mois|du mois|mois-ci/.test(q) };
+}
+
+/** Familles de catégories quand la phrase parle d'un thème plutôt que d'une catégorie. */
+const THEMES: [RegExp, string[], string][] = [
+  [/\b(?:mange|manger|nourriture|bouffe|alimentation|nourrir|repas)\b/, ['courses', 'restaurants', 'livraison'], 'la nourriture'],
+  [/\b(?:transports?|deplacements?|bouger|me deplacer)\b/, ['deplacements', 'carburant', 'abonnement-transport', 'entretien'], 'les déplacements'],
+  [/\b(?:factures?|charges fixes)\b/, ['electricite', 'eau', 'internet', 'telephone', 'charges'], 'les factures'],
+  [/\b(?:logement|maison)\b/, ['loyer', 'charges', 'electricite', 'eau'], 'le logement'],
+  [/\b(?:enfants?|ecole)\b/, ['scolarite'], 'l\'école'],
+];
+
+function categoriesIn(L: Ledger, q: string): { ids: string[]; label: string } | null {
+  for (const [re, ids, label] of THEMES) if (re.test(q)) return { ids: ids.filter((id) => L.s.categories.some((c) => c.id === id)), label };
+  const cats = L.s.categories.map((c) => ({ id: c.id, name: c.name, kind: c.kind }));
+  const id = guessCategory(q, cats, 'expense');
+  if (!id) return null;
+  const name = L.s.categories.find((c) => c.id === id)?.name ?? id;
+  return { ids: [id], label: name.toLowerCase() };
+}
+
+function spent(L: Ledger, from: DStr, to: DStr, ids?: string[]): { total: number; count: number } {
+  let total = 0, count = 0;
+  for (const t of L.s.txs) {
+    if (t.date < from || t.date > to || L.classify(t) !== 'depense') continue;
+    if (ids && !ids.includes(t.categoryId ?? '')) continue;
+    total += L.txMain(t); count++;
+  }
+  return { total, count };
+}
+function earned(L: Ledger, from: DStr, to: DStr): number {
+  return L.s.txs.filter((t) => t.date >= from && t.date <= to && L.classify(t) === 'revenu').reduce((a, t) => a + L.txMain(t), 0);
+}
+/** Moyenne mensuelle sur les 3 derniers mois complets (mois sans aucune opération ignorés). */
+function monthlyAverage(L: Ledger, ids?: string[]): { avg: number; months: number } {
+  const vals: number[] = [];
+  for (let k = 1; k <= 3; k++) {
+    const from = startOfMonth(addMonths(L.ref, -k));
+    if (!L.s.txs.some((t) => t.date >= from && t.date <= endOfMonth(from))) continue;
+    vals.push(spent(L, from, endOfMonth(from), ids).total);
+  }
+  return { avg: vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0, months: vals.length };
+}
+const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : 0);
+function compare(M: (n: number) => string, now: number, before: number, label: string): string {
+  if (!before && !now) return '';
+  if (!before) return `Rien ${label}.`;
+  const d = pct(now, before);
+  if (Math.abs(d) < 5) return `C'est à peu près comme ${label} (${M(before)}).`;
+  return d > 0 ? `C'est **${d} % de plus** que ${label} (${M(before)}).` : `C'est ${-d} % de moins que ${label} (${M(before)}). 👍`;
+}
+
+export function askMore(L: Ledger, question: string): Answer | null {
+  const q = norm(question).replace(/[?!.]/g, ' ').replace(/\s+/g, ' ').trim();
+  const M = (v: number) => fmt(v, L.main);
+  // « plus que le mois dernier » : on compare CE mois (ou cette semaine) au précédent.
+  const vsLast = q.match(/(?:plus|moins|autant) (?:que|qu') ?(?:le |la )?(mois|semaine) (?:dernier|derniere|passe|passee)|par rapport (?:au|a la) (mois|semaine) (?:dernier|derniere|passe|passee)/);
+  const per = vsLast ? periodOf((vsLast[1] ?? vsLast[2]) === 'semaine' ? 'cette semaine' : 'ce mois', L.ref) : periodOf(q, L.ref);
+  // Une tontine ou une cotisation a sa propre réponse (part versée ou non).
+  if (/\b(?:tontines?|cotisations?)\b/.test(q) && L.s.cotisations.some((c) => !c.archived) && !/depuis|cette annee|mois dernier|en moyenne/.test(q)) return null;
+
+  // Quand arrive l'argent
+  if (/quand (?:est ce que )?(?:tombe|arrive|vient|rentre|aurai je|j'aurai|je touche|je recois)|prochain (?:salaire|revenu|virement)|c'est quand (?:la paie|le salaire|mon salaire)/.test(q)) {
+    const nx = L.nextCertainIncome();
+    if (!nx) return { text: ['Aucun revenu prévu. Ajoute ton salaire comme opération qui revient chaque mois, et je saurai te le dire.'], level: 'info', actions: [{ label: 'Ajouter un revenu prévu', to: '/engagements' }] };
+    const days = diffDays(nx.date, L.ref);
+    return { text: [`${nx.label} : **${M(nx.amount)}** le ${fmtDate(nx.date, 'long')}, ${days <= 0 ? "aujourd'hui" : days === 1 ? 'demain' : `dans ${days} jours`}.`], level: 'info' };
+  }
+
+  // Combien par jour jusqu'à la paie
+  if (/par jour|chaque jour|jusqu'(?:au|a la|a ma) (?:salaire|paie|paye|fin du mois)|jusqu'a la fin du mois/.test(q) && /combien|peux|reste|depenser|budget/.test(q)) {
+    const a = L.available();
+    const days = Math.max(1, diffDays(a.until, L.ref) + 1);
+    const nx = L.nextCertainIncome();
+    const until = nx ? `jusqu'au ${fmtDate(nx.date, 'long')} (${nx.label.toLowerCase()})` : `jusqu'au ${fmtDate(a.until, 'long')}`;
+    if (a.value <= 0) {
+      return { text: [`Pour l'instant, **rien à dépenser** ${until} : les paiements prévus (${M(a.commitments)}) et ta réserve (${M(a.reserve)}) dépassent ce que tu as (${M(a.liquid)}).`, `Il manque ${M(-a.value)}. Regarde ce qui peut attendre dans tes échéances.`], level: 'risque', actions: [{ label: 'Voir les échéances', to: '/engagements' }] };
+    }
+    return { text: [`Tu peux dépenser environ **${M(Math.floor(a.value / days))} par jour** ${until}, soit ${M(a.value)} en tout sur ${days} jour${days > 1 ? 's' : ''}.`, `Le loyer, les factures prévues et ta réserve de ${M(a.reserve)} sont déjà mis de côté.`], level: 'ok' };
+  }
+
+  // Vais-je tenir / m'en sortir
+  if (/finir le mois|terminer le mois|boucler|tenir jusqu|m'en sortir|je m'en sors|ca va (?:mes|pour mes) finances|je suis dans le rouge|je vais manquer/.test(q)) {
+    const a = L.available();
+    const avg = monthlyAverage(L);
+    const now = spent(L, startOfMonth(L.ref), L.ref).total;
+    const text: string[] = [];
+    if (a.value > 0) text.push(`**Oui, tu devrais tenir.** Après tes paiements prévus et ta réserve, il te reste ${M(a.value)} jusqu'au ${fmtDate(a.until, 'long')}.`);
+    else text.push(`**C'est serré.** Tes paiements prévus et ta réserve dépassent ce que tu as de ${M(-a.value)} d'ici le ${fmtDate(a.until, 'long')}.`);
+    if (avg.months) text.push(`Ce mois-ci tu as dépensé ${M(now)} ; d'habitude c'est ${M(avg.avg)} sur un mois entier.`);
+    return { text, level: a.value > 0 ? 'ok' : 'risque', actions: [{ label: 'Voir la planification', to: '/planification' }] };
+  }
+
+  // Conseils : où couper
+  if (/conseil|couper|reduire|diminuer|faire des economies|economiser|depense trop|depenser moins|ou je peux gagner/.test(q) && !/\d/.test(q)) {
+    const from = startOfMonth(L.ref);
+    const elapsed = (parts(L.ref).d) / parts(endOfMonth(L.ref)).d;
+    const ess = new Set(L.s.categories.filter((c) => c.essential).map((c) => c.id));
+    const cats = L.s.categories.filter((c) => c.kind !== 'income' && !ess.has(c.id));
+    const rows = cats.map((c) => {
+      const avg = monthlyAverage(L, [c.id]).avg;
+      const cur = spent(L, from, L.ref, [c.id]).total;
+      return { c, avg, cur, pace: elapsed > 0.15 ? Math.round(cur / elapsed) : avg };
+    }).filter((r) => r.avg > 0 || r.cur > 0).sort((a, b) => Math.max(b.avg, b.pace) - Math.max(a.avg, a.pace));
+    if (!rows.length) return { text: ['Je n\'ai pas encore assez d\'opérations pour te conseiller. Note tes dépenses quelques semaines, puis repose la question.'], level: 'info' };
+    const text: string[] = ['Voici où tu peux gagner le plus, d\'après tes habitudes :'];
+    for (const r of rows.slice(0, 3)) {
+      const base = Math.max(r.avg, r.pace);
+      const save = nice(base * 0.25);
+      text.push(`• **${r.c.name}** : environ ${M(nice(base))} par mois. En réduisant d'un quart, tu gardes ${M(save)} par mois.`);
+    }
+    const over = L.s.budgets.filter((b) => b.active).map((b) => ({ b, u: L.budgetUsage(b) })).filter((x) => x.u.pct >= 0.9);
+    if (over.length) text.push(`Budget presque épuisé : ${over.map((x) => L.s.categories.find((c) => c.id === x.b.categoryId)?.name ?? 'global').join(', ')}.`);
+    const total = rows.slice(0, 3).reduce((a, r) => a + nice(Math.max(r.avg, r.pace) * 0.25), 0);
+    text.push(`En tout, cela ferait environ **${M(total)} de plus par mois**, ${M(total * 12)} sur un an.`);
+    return { text, level: 'info', actions: [{ label: 'Créer un budget', to: '/budgets' }] };
+  }
+
+  // Revenus
+  if (/combien (?:j'ai|ai je) (?:gagne|recu|touche|encaisse)|mes revenus|combien (?:je gagne|il est rentre|est rentre)|ce que j'ai gagne/.test(q)) {
+    const tot = earned(L, per.from, per.to);
+    const text = [`Revenus ${per.label} : **${M(tot)}**.`];
+    if (per.prev) { const c = compare(M, tot, earned(L, per.prev.from, per.prev.to), per.prev.label); if (c) text.push(c); }
+    return { text, level: 'info', actions: [{ label: 'Voir les opérations', to: '/transactions' }] };
+  }
+
+  // Dépenses : par catégorie, par période, moyenne, comparaison
+  const aboutSpending = /depens|claque|consomm|paye|coute|parti dans|mis dans|sorti|grill/.test(q) || (/combien|plus que|moins que|par rapport/.test(q) && !!categoriesIn(L, q));
+  if (!aboutSpending || /\b(?:puis je|peux je|je peux|acheter|m'offrir)\b/.test(q) && !/combien je peux/.test(q)) return null;
+  const cats = categoriesIn(L, q);
+
+  if (/en moyenne|moyenne|d'habitude|habituellement|normalement|par mois en general/.test(q)) {
+    const avg = monthlyAverage(L, cats?.ids);
+    if (!avg.months) return { text: ['Je n\'ai pas encore un mois complet d\'opérations pour calculer une moyenne.'], level: 'info' };
+    return { text: [`En moyenne, tu dépenses **${M(avg.avg)} par mois**${cats ? ` pour ${cats.label}` : ''} (sur ${avg.months} mois complet${avg.months > 1 ? 's' : ''}).`, `Ce mois-ci, pour l'instant : ${M(spent(L, startOfMonth(L.ref), L.ref, cats?.ids).total)}.`], level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
+  }
+
+  const compareAsked = /plus que|moins que|compar|augment|baiss|par rapport/.test(q);
+  if (cats) {
+    const s = spent(L, per.from, per.to, cats.ids);
+    const text = [`${cap(cats.label)} ${per.label} : **${M(s.total)}**${s.count ? ` (${s.count} opération${s.count > 1 ? 's' : ''})` : ''}.`];
+    if (per.prev) { const c = compare(M, s.total, spent(L, per.prev.from, per.prev.to, cats.ids).total, per.prev.label); if (c) text.push(c); }
+    const b = L.s.budgets.find((x) => x.active && x.categoryId && cats.ids.includes(x.categoryId));
+    if (b) { const u = L.budgetUsage(b); text.push(`Budget : ${M(u.spent)} sur ${M(u.limit)}, il reste ${M(u.left)}.`); }
+    return { text, level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
+  }
+  if (per.explicit && !(per.label === 'ce mois-ci' && !compareAsked) || compareAsked) {
+    const s = spent(L, per.from, per.to);
+    const text = [`Tes dépenses ${per.label} : **${M(s.total)}**.`];
+    if (per.prev) { const c = compare(M, s.total, spent(L, per.prev.from, per.prev.to).total, per.prev.label); if (c) text.push(c); }
+    const by = [...L.expenseByCategory(per.from, per.to)].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (by.length && s.total) text.push(`Surtout : ${by.map(([id, v]) => `${L.s.categories.find((c) => c.id === id)?.name ?? 'Sans catégorie'} ${M(v)}`).join(', ')}.`);
+    return { text, level: 'info', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
+  }
+  return null;
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Arrondi lisible à deux chiffres significatifs : 5 813 → 5 800, 23 250 → 23 000. */
+function nice(v: number): number {
+  if (v < 100) return Math.round(v);
+  const step = 10 ** (Math.floor(Math.log10(v)) - 1);
+  return Math.round(v / step) * step;
+}

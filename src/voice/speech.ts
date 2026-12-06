@@ -324,16 +324,24 @@ function pickVoice(uri?: string): SpeechSynthesisVoice | undefined {
 export function stopSpeaking() { speakRun++; if (ttsSupported()) speechSynthesis.cancel(); }
 /** Texte affichable → texte à prononcer (sans mise en forme, emoji ni symboles gênants). */
 export function toSpoken(lines: string[], max = 900): string {
-  let t = lines.map((l) => l.replace(/^\s*\d+\.\s+/, '')).join(' ').replace(/\*\*/g, '').replace(/\s[−-]\s/g, ' moins ')
-    .replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, (_, d, m) => `${Number(d)} ${['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][Number(m) - 1]}`).replace(/[•→]/g, ',').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').replace(/\s+/g, ' ').trim();
+  // Chaque ligne garde sa ponctuation : c'est elle qui donne les pauses et l'intonation (questions, exclamations).
+  let t = lines.map((l) => l.replace(/^\s*\d+\.\s+/, '').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').trim())
+    .filter(Boolean).map((l) => (/[.!?…:;]$/.test(l) ? l : `${l}.`)).join(' ')
+    .replace(/\*\*/g, '').replace(/\s[−-]\s/g, ' moins ')
+    .replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, (_, d, m) => `${Number(d)} ${['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][Number(m) - 1]}`).replace(/[•→]/g, ',')
+    .replace(/\s+([.!?…,;:])/g, (m, p) => (/[!?:;]/.test(p) ? ` ${p}` : p)).replace(/([!?])\s*\./g, '$1').replace(/\.{3}/g, '…').replace(/\s+/g, ' ').trim();
   t = t.replace(/(\d)\s(\d{3})/g, '$1$2').replace(/(\d+),(\d{2}) €/g, (_, a, b) => (b === '00' ? `${a} euros` : `${a} euros ${b}`)).replace(/ €/g, ' euros').replace(/F CFA|FCFA/g, 'francs CFA').replace(/ %/g, ' pour cent');
   if (t.length > max) { const cut = t.slice(0, max); t = cut.slice(0, Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(', '), 80)) + '. La suite est à l\'écran.'; }
   return t;
 }
-/** Découpe en phrases courtes : Chrome (Android surtout) arrête de lui-même une lecture longue d'une quinzaine de secondes. */
+/**
+ * Découpe en phrases, une par une : chaque phrase est dite séparément, avec sa propre intonation et une vraie
+ * respiration avant la suivante. Une phrase trop longue (Chrome Android coupe les lectures longues) est coupée
+ * sur une virgule.
+ */
 export function splitSpoken(text: string, max = 160): string[] {
   const pieces: string[] = [];
-  for (const sentence of text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [text]) {
+  for (const sentence of text.match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|$)/g) ?? [text]) {
     let rest = sentence.trim();
     while (rest.length > max) {
       const cut = rest.slice(0, max);
@@ -343,16 +351,33 @@ export function splitSpoken(text: string, max = 160): string[] {
     }
     if (rest) pieces.push(rest);
   }
-  // Regroupe les phrases courtes pour une lecture fluide, sans dépasser `max`.
+  // Un mot isolé (« Oui. », « Bien. ») reste collé à la phrase suivante, sinon la voix hache.
   const out: string[] = [];
   for (const p of pieces) {
-    if (out.length && out[out.length - 1].length + 1 + p.length <= max) out[out.length - 1] += ' ' + p;
+    const prev = out[out.length - 1];
+    if (prev && prev.split(' ').length <= 1 && !/[?]$/.test(prev) && prev.length + 1 + p.length <= max) out[out.length - 1] = `${prev} ${p}`;
     else out.push(p);
   }
   return out;
 }
+export type Tone = 'normal' | 'serious';
+/**
+ * Intonation d'une phrase : une question monte vraiment, une exclamation est un peu plus vive, une phrase
+ * sérieuse (alerte) est plus posée. Le débit reste celui choisi dans Réglages, juste un peu plus calme.
+ * pause = respiration après la phrase, en millisecondes.
+ */
+export function prosodyOf(piece: string, tone: Tone = 'normal'): { rate: number; pitch: number; pause: number } {
+  const p = piece.trim();
+  if (/\?$/.test(p)) return { rate: 0.96, pitch: 1.12, pause: 380 };
+  if (/!$/.test(p)) return { rate: 0.97, pitch: 1.06, pause: 320 };
+  if (/…$/.test(p)) return { rate: 0.94, pitch: 1, pause: 450 };
+  if (/[:;]$/.test(p)) return { rate: 0.96, pitch: 1, pause: 220 };
+  if (/,$/.test(p) || !/[.]$/.test(p)) return { rate: 0.96, pitch: 1, pause: 150 };
+  if (tone === 'serious') return { rate: 0.92, pitch: 0.96, pause: 380 };
+  return { rate: 0.96, pitch: 1, pause: 300 };
+}
 let speakRun = 0;
-function sayOne(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>, run: number): Promise<boolean> {
+function sayOne(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'> & { pitch?: number }, run: number): Promise<boolean> {
   return new Promise((res) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -360,7 +385,7 @@ function sayOne(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>, run:
     // Filet de sécurité large (voix lente, débit réglé bas) : il ne doit jamais couper une phrase en cours.
     const arm = () => { clearTimeout(timer); timer = setTimeout(() => done(true), 4000 + (text.length * 120) / Math.max(0.5, prefs.rate || 1)); };
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'fr-FR'; u.rate = prefs.rate;
+    u.lang = 'fr-FR'; u.rate = prefs.rate; u.pitch = prefs.pitch ?? 1;
     const v = pickVoice(prefs.voiceURI);
     if (v) u.voice = v;
     u.onstart = arm; u.onboundary = arm;
@@ -372,7 +397,7 @@ function sayOne(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>, run:
     arm();
   });
 }
-export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>): Promise<void> {
+export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>, tone: Tone = 'normal'): Promise<void> {
   if (!ttsSupported() || !text) return Promise.resolve();
   const run = ++speakRun;
   const ready = speechSynthesis.getVoices().length ? Promise.resolve() : new Promise<void>((r) => {
@@ -383,9 +408,13 @@ export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>
   return ready.then(async () => {
     if (run !== speakRun) return;
     speechSynthesis.cancel();
-    for (const part of splitSpoken(text)) {
+    const parts = splitSpoken(text);
+    for (const [i, part] of parts.entries()) {
       if (run !== speakRun) return;
-      if (!(await sayOne(part, prefs, run))) break;
+      const pr = prosodyOf(part, tone);
+      if (!(await sayOne(part, { ...prefs, rate: (prefs.rate || 1) * pr.rate, pitch: pr.pitch }, run))) break;
+      // Une vraie respiration entre deux phrases.
+      if (i < parts.length - 1) await new Promise((r) => setTimeout(r, pr.pause));
     }
     // Si une phrase n'a jamais fini, on coupe vraiment : sinon la suite sort encore quand le micro se rouvre.
     if (run === speakRun && speechSynthesis.speaking) { try { speechSynthesis.cancel(); } catch { /* déjà arrêté */ } }

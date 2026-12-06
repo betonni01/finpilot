@@ -13,7 +13,7 @@ import { convertBetween, createDebt, deleteTx, executeOccurrence, newTx, recordD
 import { pendingOccurrences } from '../engine/recurrence';
 import { addDays } from '../engine/date';
 import { uid } from '../db/db';
-import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, micSupported, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type VoicePrefs } from './speech';
+import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, micSupported, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
 import { activeProfile } from '../db/profiles';
 import type { Budget, Goal, Rule, Tx } from '../engine/types';
 
@@ -102,10 +102,10 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   pendingRef.current = pending;
   const cancelLater = () => { if (later.current) { clearTimeout(later.current); later.current = null; } };
 
-  const say = useCallback(async (t: string) => {
+  const say = useCallback(async (t: string, tone: Tone = 'normal') => {
     if (!(prefs?.speak && !muted) || !t) return;
     spokenRef.current = t;
-    await speak(t, prefs);
+    await speak(t, prefs, tone);
   }, [prefs, muted]);
   const accName = (id?: string) => s.accounts.find((a) => a.id === id)?.name ?? 'non précisé';
   const catName = (id?: string) => s.categories.find((c) => c.id === id)?.name ?? 'sans catégorie';
@@ -169,7 +169,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
     else if (woke) {
       // « Pito » : il répond comme un assistant de téléphone, puis écoute la demande.
       const first = (s.settings.userName || activeProfile().name || '').trim().split(/\s+/)[0];
-      const hello = `Oui${first ? ` ${first}` : ''}, demande-moi.`;
+      const hello = `Oui${first ? `, ${first}` : ''} ? Je t'écoute.`;
       setGreeting(hello);
       (async () => { await say(hello); if (micSupported()) start(); })();
     }
@@ -270,7 +270,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
         return;
       }
       const mine = epoch.current;
-      await say(said);
+      await say(said, a.level === 'risque' || a.level === 'tendu' ? 'serious' : 'normal');
       if (epoch.current !== mine) return;
       followUp.current = true;
       later.current = setTimeout(() => { later.current = null; if (epoch.current === mine) startRef.current(); }, 280);

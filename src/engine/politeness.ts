@@ -40,7 +40,7 @@ const EDGE: [Kind, string][] = [
 const EDGE_RE = EDGE.map(([k, p]) => [k, new RegExp(`^(?:${p})\\b\\s*`), new RegExp(`\\s*\\b(?:${p})$`)] as const);
 
 // Messages entiers (après avoir enlevé le nom et « s'il te plaît »).
-type Whole = 'help' | 'condolences' | 'sick' | 'glad' | 'hungry' | 'weather' | 'joke' | 'proverb' | 'encourage' | 'age' | 'home' | 'married' | 'pitoeat' | 'language' | 'angry' | 'rest' | 'back' | 'longtime' | 'scared' | 'bored' | 'thanksback' | 'sing' | 'feast2' | 'askhow' | 'fine' | 'identity' | 'creator' | 'human' | 'compliment' | 'insult' | 'happy' | 'sad' | 'broke' | 'tired' | 'laugh' | 'wait' | 'here' | 'love' | 'meal' | 'christmas' | 'newyear' | 'feast' | 'birthday' | 'congrats' | 'amen' | 'sorry' | 'night' | 'leave';
+type Whole = 'happyback' | 'help' | 'condolences' | 'sick' | 'glad' | 'hungry' | 'weather' | 'joke' | 'proverb' | 'encourage' | 'age' | 'home' | 'married' | 'pitoeat' | 'language' | 'angry' | 'rest' | 'back' | 'longtime' | 'scared' | 'bored' | 'thanksback' | 'sing' | 'feast2' | 'askhow' | 'fine' | 'identity' | 'creator' | 'human' | 'compliment' | 'insult' | 'happy' | 'sad' | 'broke' | 'tired' | 'laugh' | 'wait' | 'here' | 'love' | 'meal' | 'christmas' | 'newyear' | 'feast' | 'birthday' | 'congrats' | 'amen' | 'sorry' | 'night' | 'leave';
 const WHOLE: [Whole, RegExp][] = [
   ['help', /^(?:aide moi|aidez moi|tu peux m'aider|peux tu m'aider|j'ai besoin d'aide|j'ai besoin de toi|au secours|help|je suis perdu|je suis perdue|je ne comprends pas|je comprends pas|je ne sais pas quoi faire|je sais pas quoi faire|comment ca marche|ca marche comment|comment on fait|je fais comment|par ou commencer|je commence par quoi)$/],
   ['condolences', /^(?:j'ai (?:un|eu un) deces|il y a (?:eu )?un deces|on a (?:eu )?un deces|on a perdu (?:quelqu'un|un proche)|j'ai perdu (?:mon|ma|un|une) (?:pere|mere|papa|maman|frere|soeur|enfant|fils|fille|oncle|tante|grand pere|grand mere|mari|femme|epouse|cousin|cousine|ami|amie|proche|parent)|(?:mon|ma) (?:pere|mere|papa|maman|frere|soeur|oncle|tante|grand pere|grand mere|mari|femme|cousin|cousine|ami|amie) (?:est )?(?:decede|decedee|mort|morte|parti|partie)|on enterre (?:mon|ma|notre) \S+|je suis en deuil|nous sommes en deuil|on est en deuil)$/],
@@ -66,6 +66,7 @@ const WHOLE: [Whole, RegExp][] = [
   ['sing', /^(?:chante|chante moi (?:une )?(?:chanson|quelque chose)|tu sais chanter|danse|tu sais danser)$/],
   ['feast2', /^(?:bonne fete du travail|bonne fete du 1er mai|bonne fete du premier mai|bonne fete de la femme|bonne journee de la femme|bonne fete des femmes|bonne saint valentin|joyeuse saint valentin|bonne rentree(?: scolaire)?|bonne fete de maouloud|bon maouloud|bonne fete du 1er aout|bonne fete du 1 aout|bonne fete nationale|vive le benin|bonne fete des enfants|bonne toussaint|bonne pentecote|bonne assomption|bonne fete de l'aid|bonne fete du mouton)$/],
   ['askhow', /^(?:est ce que )?(?:ca|sa) va(?: bien)?$/],
+  ['happyback', /^(?:(?:oui |moi )?(?:ca|sa) va(?: bien| tres bien| un peu)?(?: merci)?(?: et|,)? (?:toi|vous)|(?:bien|tres bien|oui|oui bien|oui tres bien)(?: merci)? et toi|je vais (?:bien|tres bien)(?: merci)? et toi|on rend grace(?: a dieu)? et toi|(?:bien|tres bien) merci et toi)$/],
   ['fine', /^(?:ok|okay|super|parfait|top|cool|genial|tres bien|c'est bon|cest bon|ca marche|ah bon|oui oui|nickel|impeccable|c'est note|note|bien)$/],
   ['identity', /^(?:comment (?:tu t'appelles|t'appelles tu|tu t appelles|tu t'appelle|on t'appelle)|c'est quoi ton (?:nom|prenom)|quel est ton nom|ton nom c'est quoi|tu t'appelles comment|tu t'appelle comment|t'es qui|c'est qui (?:pito|toi)|qui (?:est|c'est) pito|tu es pito)$/],
   ['creator', /^(?:qui t'a (?:cree|creee|fait|fabrique|invente|concu|programme)|qui est ton (?:createur|patron|pere|papa)|tu viens d'ou|tu es de quel pays|tu es (?:beninois|beninoise|d'ou))$/],
@@ -73,7 +74,7 @@ const WHOLE: [Whole, RegExp][] = [
   ['love', /^(?:je t'aime|je t'adore|j'aime (?:bien )?(?:cette (?:app|application)|finpilot|pito|ton travail)|je t'aime bien|tu me plais)$/],
   ['compliment', /^(?:(?:tu es|t'es|vous etes) (?:tres |trop |vraiment |super )?(?:fort|forte|intelligent|intelligente|genial|geniale|super|top|le meilleur|la meilleure|bon|bonne|formidable|incroyable|rapide|efficace|serieux|un champion|une championne|cool|sympa|malin|maline)|bravo|bien joue|bon travail|beau travail|chapeau|excellent|tu geres|c'est (?:tres )?(?:bien|top|super|genial|parfait|formidable|excellent) ca|merci tu es (?:fort|top|genial))$/],
   ['insult', /^(?:(?:tu es|t'es|vous etes) (?:vraiment |trop |tres )?(?:nul|nulle|bete|idiot|idiote|con|conne|stupide|inutile|lent|lente|mauvais|mauvaise|naze|debile|fou|folle|sourd|sourde)|tu (?:ne )?comprends rien|tu comprends pas|tu sers a rien|tu ne sers a rien|tu ne sais rien|tu sais rien|ferme la|tais toi|ta gueule|imbecile|idiot|nul|tu m'enerves|tu me fatigues|tu m'enerve|tu me saoules)$/],
-  ['happy', /^(?:(?:moi )?(?:ca|sa) va(?: bien| tres bien| bien merci| merci| un peu| un peu un peu| doucement| tranquille| super)?|(?:je vais|moi je vais) (?:bien|tres bien)(?: merci)?|on rend grace(?: a dieu)?|on rend gloire a dieu|dieu merci|grace a dieu|on est la|on est la seulement|tout va bien|ca roule|tranquille|pas mal|on gere|on se bat|on fait avec|la famille va bien|tout le monde va bien|bien et toi|ca va et toi|tres bien et toi|bien merci et toi|ca va merci et toi)$/],
+  ['happy', /^(?:(?:moi )?(?:ca|sa) va(?: bien| tres bien| bien merci| merci| un peu| un peu un peu| doucement| tranquille| super)?|(?:je vais|moi je vais) (?:bien|tres bien)(?: merci)?|on rend grace(?: a dieu)?|on rend gloire a dieu|dieu merci|grace a dieu|on est la|on est la seulement|tout va bien|ca roule|tranquille|pas mal|on gere|on se bat|on fait avec|la famille va bien|tout le monde va bien|oui merci|oui ca va|oui bien|oui tres bien|oui bien dormi|j'ai bien dormi|bien dormi|tres bien merci|bien merci)$/],
   ['broke', /^(?:je (?:suis )?(?:fauche|fauchee|sans argent|a sec|ruine|ruinee)|j'ai (?:plus|pas|plus du tout) d'argent|je n'ai (?:plus|pas) d'argent|y a pas d'argent|il n'y a pas d'argent|l'argent ne suffit pas|l'argent ne suffit jamais|la vie est (?:chere|dure)|tout est cher|c'est la galere|je galere|c'est dur|c'est difficile|les temps sont durs|ca ne va pas avec l'argent)$/],
   ['sad', /^(?:(?:ca|sa) (?:ne )?va pas(?: trop| bien| du tout| fort)?|pas (?:trop|bien|fort|terrible)|bof|je suis (?:triste|decourage|decouragee|stresse|stressee|inquiet|inquiete|malade|enerve|enervee)|je ne vais pas bien|je vais mal|j'ai des soucis|j'ai des problemes|je suis dans les problemes)$/],
   ['tired', /^(?:je suis (?:fatigue|fatiguee|creve|crevee|epuise|epuisee)|j'ai sommeil|je vais dormir|je pars dormir|je vais me coucher)$/],
@@ -127,7 +128,9 @@ function timeOfDay(hour: number) {
  */
 export function courtesy(question: string, opts: CourtesyOpts = {}): Courtesy {
   const name = (opts.name ?? '').trim().split(/\s+/)[0] ?? '';
-  const n = name ? ` ${name}` : '';
+  // « Avec plaisir, Awa ! » : la virgule donne une petite respiration avant le prénom. « Bonjour Awa ! » s'en passe.
+  const n = name ? `, ${name}` : '';
+  const nh = name ? ` ${name}` : '';
   const hour = opts.hour ?? new Date().getHours();
   const t = timeOfDay(hour);
   let q = clean(question);
@@ -159,7 +162,7 @@ export function courtesy(question: string, opts: CourtesyOpts = {}): Courtesy {
     for (const [k, re] of WHOLE) {
       if (re.test(q)) {
         const a = whole(k, n, t, seen, asked);
-        const lead = seen.has('hello') ? `${t.hello}${n} !` : undefined;
+        const lead = seen.has('hello') ? `${t.hello}${nh} !` : undefined;
         if (lead && !a.text[0].startsWith(t.hello)) a.text.unshift(lead);
         return { answer: a, rest: '' };
       }
@@ -175,7 +178,7 @@ export function courtesy(question: string, opts: CourtesyOpts = {}): Courtesy {
   // 4. Une vraie demande entourée de politesse : on la garde, avec un mot d'accueil.
   if (!seen.size || seen.size === 1 && (seen.has('please') || seen.has('name') || seen.has('ok'))) return { rest: seen.size ? q : question };
   let lead: string | undefined;
-  if (seen.has('hello')) lead = `${t.hello}${n} !`;
+  if (seen.has('hello')) lead = `${t.hello}${nh} !`;
   else if (seen.has('thanks')) lead = 'Avec plaisir !';
   else if (seen.has('sorry')) lead = 'Pas de souci.';
   else if (seen.has('howareyou')) lead = 'Ça va bien, merci !';
@@ -183,43 +186,45 @@ export function courtesy(question: string, opts: CourtesyOpts = {}): Courtesy {
 }
 
 function onlyPolite(seen: Set<Kind>, n: string, t: ReturnType<typeof timeOfDay>): Answer {
+  const nh = n.replace(/^, /, ' ');
   if (seen.has('bye')) return byeAnswer(n, t);
   if (seen.has('thanks')) {
     return { text: [pick([
       `Avec plaisir${n} ! Je suis là quand tu veux.`,
-      `Je t'en prie${n}, c'est un plaisir de t'aider.`,
-      `De rien${n} ! N'hésite pas si tu as une autre question.`,
-      `C'est moi qui te remercie de bien tenir tes comptes${n} 🙂`,
+      `Je t'en prie${n}. C'est un plaisir de t'aider.`,
+      `De rien${n} ! Tu as une autre question ?`,
+      `Merci à toi${n} ! Tu tiens bien tes comptes. Continue comme ça !`,
     ])], level: 'info' };
   }
   if (seen.has('howareyou')) {
-    const greet = seen.has('hello') ? `${t.hello}${n} ! ` : '';
+    const greet = seen.has('hello') ? `${t.hello}${nh} ! ` : '';
     return { text: [greet + pick([
-      'Je vais très bien, merci de demander ! Et toi, la famille va bien ?',
-      'Ça va bien, merci ! Et toi, ça va ? On fait le point sur ton argent ?',
-      'Tout va bien de mon côté, merci ! Et chez toi, ça va ?',
+      'Je vais très bien, merci ! Et toi ? Comment se passe ta journée ?',
+      'Ça va très bien, merci ! Et toi ? Ça va ?',
+      'Je vais très bien, merci. Et chez toi, comment ça va ?',
     ])], level: 'info', suggestions: HELP_IDEAS };
   }
   if (seen.has('hello')) {
-    const extra = t.when === 'nuit' ? ' Tu veilles tard ! Que puis-je faire pour toi ?' : t.when === 'matin' ? ' J\'espère que tu as bien dormi. Que puis-je faire pour toi ?' : ' J\'espère que tu vas bien. Que puis-je faire pour toi ?';
-    return { text: [`${t.hello}${n} !${extra}`], level: 'info', suggestions: IDEAS };
+    const how = t.when === 'nuit' ? ' Tu veilles tard, dis donc ! Tout va bien ?' : t.when === 'matin' ? ' Comment vas-tu ce matin ?' : t.when === 'soir' ? ' Comment s\'est passée ta journée ?' : ' Comment vas-tu aujourd\'hui ?';
+    return { text: [`${t.hello}${nh} !${how}`], level: 'info', suggestions: IDEAS };
   }
-  if (seen.has('sorry')) return { text: ['Pas de souci, ce n\'est rien. Reprends quand tu veux.'], level: 'info' };
-  if (seen.has('name')) return { text: [`Oui${n}, je t'écoute. Que veux-tu savoir ?`], level: 'info', suggestions: IDEAS };
-  if (seen.has('ok')) return { text: [pick(['Parfait ! Je reste là si tu as besoin.', 'Très bien ! Une autre question ?', 'D\'accord ! Je suis là si besoin.'])], level: 'info' };
-  return { text: [`Je t'écoute${n}. Que veux-tu savoir ?`], level: 'info', suggestions: IDEAS };
+  if (seen.has('sorry')) return { text: ['Ce n\'est rien, pas de souci ! Reprends quand tu veux.'], level: 'info' };
+  if (seen.has('name')) return { text: [`Oui${n} ? Je t'écoute.`], level: 'info', suggestions: IDEAS };
+  if (seen.has('ok')) return { text: [pick(['Parfait ! Je reste là, si tu as besoin.', 'Très bien ! Tu as une autre question ?', 'D\'accord ! Je suis là, si besoin.'])], level: 'info' };
+  return { text: [`Je t'écoute${n}. Qu'est-ce que tu veux savoir ?`], level: 'info', suggestions: IDEAS };
 }
 
 function byeAnswer(n: string, t: ReturnType<typeof timeOfDay>): Answer {
-  if (t.when === 'nuit') return { text: [`Bonne nuit${n}, dors bien ! On se retrouve demain.`], level: 'info' };
+  if (t.when === 'nuit') return { text: [`Bonne nuit${n} ! Dors bien. On se retrouve demain.`], level: 'info' };
   return { text: [pick([
-    `Au revoir${n}, ${t.bye.toLowerCase()} ! Pense à noter tes dépenses du jour. 👋`,
+    `Au revoir${n} ! ${t.bye}. Et pense à noter tes dépenses du jour.`,
     `À bientôt${n} ! ${t.bye} à toi.`,
-    `${t.bye}${n} ! Je reste là quand tu as besoin.`,
+    `${t.bye}${n} ! Je reste là, quand tu as besoin.`,
   ])], level: 'info' };
 }
 
 function whole(k: Whole, n: string, t: ReturnType<typeof timeOfDay>, seen: Set<Kind>, asked = false): Answer {
+  const nh = n.replace(/^, /, ' ');
   const info = (text: string, suggestions?: string[]): Answer => ({ text: [text], level: 'info', ...(suggestions ? { suggestions } : {}) });
   switch (k) {
     case 'help': return { text: [`Je suis là pour t'aider${n} ! Pose-moi une question simple sur ton argent, par exemple « combien j'ai dépensé ce mois » ou « je peux dépenser combien par jour ». Tu peux aussi me dicter une dépense : « j'ai payé 500 F de zém ».`, 'Pour une question sur l\'application, va dans le menu, **Aide et contact** : tu y trouveras les réponses courantes et notre WhatsApp.'], level: 'info', suggestions: IDEAS, actions: [{ label: 'Aide et contact', to: '/aide' }] };
@@ -254,7 +259,8 @@ function whole(k: Whole, n: string, t: ReturnType<typeof timeOfDay>, seen: Set<K
     case 'love': return info(pick(['Ça me touche beaucoup, merci ! 🥰 Moi aussi j\'aime t\'aider.', 'Merci, c\'est gentil ! On continue ensemble à bien gérer ton argent.']));
     case 'compliment': return info(pick([`Merci${n}, ça me fait plaisir ! Mais c'est toi qui fais le plus dur : noter tes dépenses.`, `Merci beaucoup${n} ! Je fais de mon mieux pour t'aider.`, 'Merci ! Ça m\'encourage. 🙂']));
     case 'insult': return info('Je suis désolé si je ne t\'ai pas bien compris. Je fais de mon mieux. Essaie avec des mots simples, par exemple « combien j\'ai dépensé au maquis ce mois ».', HELP_IDEAS);
-    case 'happy': return info(pick([`Tant mieux${n}, ça me fait plaisir ! Que puis-je faire pour toi ?`, 'Dieu merci ! Moi aussi je vais bien. On regarde tes comptes ?', 'Content de l\'entendre ! Je suis là si tu as une question.']), IDEAS);
+    case 'happy': return info(pick([`Ravi de l'entendre${n} ! Alors, qu'est-ce qu'on fait aujourd'hui ? On regarde ton budget, ou tu as autre chose en tête ?`, 'Tant mieux, ça me fait plaisir ! Dis-moi… on fait le point sur ton argent ?', 'Dieu merci ! Alors, qu\'est-ce que je peux faire pour toi ?']), IDEAS);
+    case 'happyback': return info(pick([`Moi aussi, ça va très bien, merci${n} ! Alors, qu'est-ce qu'on fait aujourd'hui ? On regarde ton budget, ou tu as autre chose en tête ?`, 'Je vais très bien, merci de demander ! Dis-moi… je peux t\'aider pour quelque chose ?']), IDEAS);
     case 'sad': return info(`Courage${n}, ça va aller. Si l'argent te tracasse, on peut regarder ensemble où souffler un peu ce mois.`, HELP_IDEAS);
     case 'broke': return info(`Je comprends${n}, ce n'est pas facile. On peut regarder ensemble ce qui part le plus et ce que tu peux encore dépenser par jour.`, HELP_IDEAS);
     case 'tired': return info(t.when === 'nuit' || t.when === 'soir' ? `Repose-toi bien${n} ! Bonne nuit, on se retrouve demain.` : `Prends le temps de te reposer${n}. Je serai là quand tu reviens.`);

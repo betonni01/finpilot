@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitSpoken, toSpoken, voiceScore } from './speech';
+import { prosodyOf, splitSpoken, toSpoken, voiceScore } from './speech';
 
 describe('lecture à voix haute', () => {
   it('lit toute une réponse de plusieurs phrases, découpée en morceaux courts', () => {
@@ -32,5 +32,26 @@ describe('choix de la voix la plus naturelle', () => {
   it('reconnaît les voix Google d\'Android et les voix améliorées d\'iPhone', () => {
     expect(voiceScore(v('French France', 'fr-FR', true, 'fr-fr-x-frc-local'))).toBeGreaterThan(voiceScore(v('Microsoft Julie')));
     expect(voiceScore(v('Thomas (Enhanced)'))).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe('rythme, pauses et intonation', () => {
+  it('garde la ponctuation et dit chaque phrase séparément', () => {
+    const said = toSpoken(['Ça va très bien, merci !', 'Et toi ? Ça va ?', 'Dis-moi, voudrais-tu qu\'on fasse le point sur ton budget aujourd\'hui ?']);
+    expect(said).toBe("Ça va très bien, merci ! Et toi ? Ça va ? Dis-moi, voudrais-tu qu'on fasse le point sur ton budget aujourd'hui ?");
+    expect(splitSpoken(said)).toEqual(['Ça va très bien, merci !', 'Et toi ?', 'Ça va ?', "Dis-moi, voudrais-tu qu'on fasse le point sur ton budget aujourd'hui ?"]);
+  });
+  it('ajoute un point aux lignes qui n\'en ont pas, sans doubler après ? ou !', () => {
+    expect(toSpoken(['Ton solde', 'Une autre question ? 🙂', 'Bravo ! 🎉'])).toBe('Ton solde. Une autre question ? Bravo !');
+  });
+  it('une question monte, une alerte est plus posée, et on respire entre les phrases', () => {
+    const q = prosodyOf('Et toi ?'), st = prosodyOf('Ton solde est de 5 000 francs.'), serious = prosodyOf('Attention, tu vas dépasser.', 'serious');
+    expect(q.pitch).toBeGreaterThan(st.pitch);
+    expect(q.pause).toBeGreaterThan(200);
+    expect(serious.rate).toBeLessThan(st.rate);
+    expect(prosodyOf('Euh…').pause).toBeGreaterThan(st.pause);
+  });
+  it('un « Oui. » isolé reste collé à la phrase suivante', () => {
+    expect(splitSpoken('Oui. Ton solde est bon.')).toEqual(['Oui. Ton solde est bon.']);
   });
 });

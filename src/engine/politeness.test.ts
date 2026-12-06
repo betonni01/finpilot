@@ -11,13 +11,13 @@ const reply = (q: string, hour = 10) => (say(q, hour).answer?.text.join(' ') ?? 
 
 // [phrase dite, morceau attendu dans la réponse]
 const POLITE: [string, RegExp][] = [
-  ['Merci beaucoup', /plaisir|prie|De rien|remercie/],
-  ['Merci beaucoup Pito', /plaisir|prie|De rien|remercie/],
-  ['merci infiniment pito', /plaisir|prie|De rien|remercie/],
-  ['Je te remercie', /plaisir|prie|De rien|remercie/],
-  ['Que Dieu te bénisse', /plaisir|prie|De rien|remercie/],
-  ['Merci mon frère', /plaisir|prie|De rien|remercie/],
-  ['Ok merci', /plaisir|prie|De rien|remercie/],
+  ['Merci beaucoup', /plaisir|prie|De rien|Merci à toi/],
+  ['Merci beaucoup Pito', /plaisir|prie|De rien|Merci à toi/],
+  ['merci infiniment pito', /plaisir|prie|De rien|Merci à toi/],
+  ['Je te remercie', /plaisir|prie|De rien|Merci à toi/],
+  ['Que Dieu te bénisse', /plaisir|prie|De rien|Merci à toi/],
+  ['Merci mon frère', /plaisir|prie|De rien|Merci à toi/],
+  ['Ok merci', /plaisir|prie|De rien|Merci à toi/],
   ['Bonjour', /^Bonjour Awa !/],
   ['Bonjour Pito', /^Bonjour Awa !/],
   ['Salut', /^Bonjour Awa/],
@@ -26,9 +26,9 @@ const POLITE: [string, RegExp][] = [
   ['Bonjour Pito, ça va ?', /^Bonjour Awa ! .*(très bien|Ça va bien|Tout va bien)/],
   ['Bonsoir, comment tu vas ?', /très bien|Ça va bien|Tout va bien/],
   ['On dit quoi ?', /très bien|Ça va bien|Tout va bien/],
-  ['Ça va un peu', /Tant mieux|Dieu merci|Content/],
-  ['On rend grâce à Dieu', /Tant mieux|Dieu merci|Content/],
-  ['Ça va et toi ?', /Tant mieux|Dieu merci|Content/],
+  ['Ça va un peu', /Ravi|Tant mieux|Dieu merci/],
+  ['On rend grâce à Dieu', /Ravi|Tant mieux|Dieu merci/],
+  ['Ça va et toi ?', /Moi aussi|très bien, merci de demander/],
   ['Au revoir', /Au revoir|À bientôt|Bonne journée/],
   ['Au revoir Pito, à demain', /Au revoir|À bientôt|Bonne journée/],
   ['Bonne nuit', /Bonne nuit/],
@@ -45,7 +45,7 @@ const POLITE: [string, RegExp][] = [
   ['Je suis fatigué', /repos|Repose/],
   ['Ça ne va pas', /Courage/],
   ['Bon appétit', /bon appétit à toi/],
-  ['Joyeux Noël', /Joyeux Noël Awa/],
+  ['Joyeux Noël', /Joyeux Noël, Awa/],
   ['Bonne et heureuse année', /Santé, paix et prospérité/],
   ['Bonne fête de Tabaski', /Bonne fête/],
   ['C\'est mon anniversaire', /Joyeux anniversaire/],
@@ -54,14 +54,14 @@ const POLITE: [string, RegExp][] = [
   ['Haha', /sourire/],
   ['Attends', /attends/],
   ['Tu m\'entends ?', /je suis là/],
-  ['Pito', /je t'écoute/],
+  ['Pito', /Je t'écoute/],
   ['Super', /Parfait|Très bien|D'accord/],
   ['Non merci', /D'accord|Je reste là/],
   ['Je t\'aime', /touche|gentil/],
-  ['Merci pour tout Pito', /plaisir|prie|De rien|remercie/],
-  ['Tu m\'as beaucoup aidé', /plaisir|prie|De rien|remercie/],
-  ['Merci du fond du cœur', /plaisir|prie|De rien|remercie/],
-  ['Que Dieu te garde', /plaisir|prie|De rien|remercie/],
+  ['Merci pour tout Pito', /plaisir|prie|De rien|Merci à toi/],
+  ['Tu m\'as beaucoup aidé', /plaisir|prie|De rien|Merci à toi/],
+  ['Merci du fond du cœur', /plaisir|prie|De rien|Merci à toi/],
+  ['Que Dieu te garde', /plaisir|prie|De rien|Merci à toi/],
   ['Bon retour', /^Bonjour Awa/],
   ['Bonne matinée Pito', /Bonne journée|Au revoir|À bientôt|Bonjour/],
   ['On est ensemble', /Au revoir|À bientôt|Bonne journée/],
@@ -132,7 +132,7 @@ describe('dans l\'assistant', () => {
   const L = new Ledger({ ...s, settings: { ...s.settings, userName: 'Awa Houngbo' } }, REF);
   const text = (q: string) => ask(L, q).text.join('\n');
   it('répond poliment, puis répond à la question', () => {
-    expect(text('Merci beaucoup Pito')).toMatch(/plaisir|prie|De rien|remercie/);
+    expect(text('Merci beaucoup Pito')).toMatch(/plaisir|prie|De rien|Merci à toi/);
     const t = text('Bonjour Pito, combien j\'ai dépensé au maquis ce mois ?');
     expect(t).toMatch(/^(Bonjour|Bonsoir) Awa !\n/);
     expect(t.split('\n').slice(1).join('\n')).toBe(text("combien j'ai dépensé au maquis ce mois ?"));
@@ -150,5 +150,20 @@ describe('au micro, la politesse arrive bien à Pito', () => {
     expect(parseVoice("j'ai payé 50 mille pour les funérailles de mon oncle", ctx).type).toBe('tx');
     expect(parseVoice('il fait chaud, eau 200 francs', ctx).type).not.toBe('question');
     expect(parseVoice('merci, j\'ai payé 500 de zém', ctx).type).toBe('tx');
+  });
+});
+
+describe('Pito entretient la conversation', () => {
+  it('« Bonjour, comment vas-tu ? » puis « Ça va, merci. »', () => {
+    const first = reply('Bonjour, comment vas-tu ?');
+    expect(first).toMatch(/^Bonjour Awa ! /);
+    expect(first).toMatch(/Et (toi|chez toi)/);
+    expect(first).toMatch(/\?$/);
+    const second = reply('Ça va, merci.');
+    expect(second).toMatch(/\?$/);
+  });
+  it('un simple bonjour appelle une réponse', () => {
+    expect(reply('Bonjour', 9)).toMatch(/\?$/);
+    expect(reply('Bonsoir', 23)).toMatch(/Tout va bien \?$/);
   });
 });

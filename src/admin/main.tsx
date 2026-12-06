@@ -16,6 +16,9 @@ function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [needCode, setNeedCode] = useState(false);
+  // Première activation de la double authentification : le mot de passe ne suffit pas, il faut la clé du serveur.
+  const [enrollKey, setEnrollKey] = useState('');
+  const [needKey, setNeedKey] = useState(false);
   const [enroll, setEnroll] = useState<Enroll | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +27,7 @@ function Login({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setErr('');
     try {
-      const r = await adminApi('/pilotage/login/', { method: 'POST', body: JSON.stringify({ username: email.trim().toLowerCase(), password, code }) });
+      const r = await adminApi('/pilotage/login/', { method: 'POST', body: JSON.stringify({ username: email.trim().toLowerCase(), password, code, ...(enrollKey.trim() ? { enroll_key: enrollKey.trim() } : {}) }) });
       if (r.enrollment) {
         setEnroll({ access: r.access, secret: r.secret, otpauth: r.otpauth });
         setCode('');
@@ -35,7 +38,8 @@ function Login({ onDone }: { onDone: () => void }) {
       onDone();
     } catch (ex) {
       const message = (ex as Error).message;
-      if (message.toLowerCase().includes('code')) setNeedCode(true);
+      if (message.toLowerCase().includes("clé d'activation")) setNeedKey(true);
+      else if (message.toLowerCase().includes('code')) setNeedCode(true);
       setErr(message);
     } finally {
       setBusy(false);
@@ -80,6 +84,7 @@ function Login({ onDone }: { onDone: () => void }) {
           <form onSubmit={submit} className="admin-form">
             <Field label="Adresse"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
             <Field label="Mot de passe"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+            {needKey && <Field label="Clé d'activation (Render › Environment › FINPILOT_ADMIN_ENROLL_KEY)"><Input autoComplete="off" value={enrollKey} onChange={(e) => setEnrollKey(e.target.value)} required /></Field>}
             {needCode && <Field label="Code"><Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" required /></Field>}
             {err && <p className="admin-error">{err}</p>}
             <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</Button>

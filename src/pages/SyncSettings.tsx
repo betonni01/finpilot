@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Cloud, CloudOff, RefreshCw, LogOut, Bell, BellOff, KeyRound, ShieldCheck, Lock, Trash2 } from 'lucide-react';
+import { Cloud, CloudOff, RefreshCw, LogOut, Bell, BellOff, KeyRound, ShieldCheck, Lock, LockKeyhole, Smartphone, Trash2 } from 'lucide-react';
 import { db } from '../db/db';
-import { Badge, Button, Card, Field, Input, SecretInput, Tabs, useUI } from '../ui/ui';
+import { Badge, Button, Card, Field, Input, SecretInput, Tabs, cx, useUI } from '../ui/ui';
 import { refreshMe, api, changePassword, confirmPasswordReset, connect, defaultServer, disconnect, KeyMismatch, passwordProof, requestPasswordReset, serverInfo, syncNow, updateSyncConfig, type ServerInfo, type SyncConfig } from '../sync/sync';
 import { loginError, passwordError } from '../sync/identity';
 import { disablePush, enablePush, pushSupported, scheduleReminders } from '../sync/push';
@@ -106,8 +106,19 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
         {!screen && <Tabs value={create ? 'new' : 'join'} onChange={(v) => switchTo(v === 'new')} items={[{ value: 'new', label: 'Créer mon compte' }, { value: 'join', label: "J'ai déjà un compte" }]} />}
         {closed && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Les inscriptions sont fermées pour le moment.</p>}
         {info?.first_user && create && <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-500/10 dark:text-brand-300">Premier compte : il sera administrateur.</p>}
+        {screen ? (
+          <>
+            <div className="relative"><Smartphone size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><Input aria-label="Téléphone ou e-mail" autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Téléphone ou e-mail" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
+            <div className="relative"><LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-slate-400" /><SecretInput aria-label="Mot de passe" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
+            {create && <p className="-mt-2 pl-1 text-xs text-slate-400">8 caractères minimum</p>}
+            {!create && <div className="-mt-1 flex justify-end"><button type="button" className="text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setForgot(true)}>Mot de passe oublié ?</button></div>}
+          </>
+        ) : (
+          <>
         <Field label="Téléphone ou e-mail"><Input autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="01 97 12 34 56" required /></Field>
         <Field label="Mot de passe" hint={create ? '8 caractères minimum' : <span className="flex justify-end"><button type="button" className="font-semibold text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button></span>}><SecretInput autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+          </>
+        )}
         {needInvite && <Field label="Code d'invitation" hint="Demande-le à la personne qui t'a fait découvrir FinPilot."><Input value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} placeholder="ex. K7Q2M9XH4P" required className="font-mono tracking-wider" /></Field>}
         {mismatch && (
           <div className="space-y-2 rounded-2xl bg-amber-50 p-3 text-sm dark:bg-amber-500/10">
@@ -138,19 +149,18 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
           </div>
         )}
         {screen
-          ? <button type="submit" disabled={busy || closed} className="w-full rounded-2xl bg-brand-600 py-3.5 text-base font-bold text-white shadow-lg shadow-brand-900/20 transition active:scale-[.99] disabled:opacity-40">{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Se connecter'}</button>
+          ? <button type="submit" disabled={busy || closed} className="mt-2 h-14 w-full rounded-2xl bg-linear-to-r from-brand-600 to-brand-500 text-base font-bold text-white shadow-lg shadow-brand-600/30 transition active:scale-[.99] disabled:opacity-40">{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Se connecter'}</button>
           : <Button variant="primary" className="w-full" disabled={busy || closed} type="submit" icon={<Cloud size={15} />}>{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Me connecter'}</Button>}
       </form>
   );
   if (screen) return (
     <div>
-      <h2 className="text-2xl font-extrabold tracking-tight">{create ? 'Créer un compte' : 'Connexion'}</h2>
-      <p className="mt-1 mb-6 text-sm text-slate-500">{create ? 'Gratuit, en moins d\'une minute.' : 'Content de te revoir.'}</p>
+      <div className="mb-6 grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1 dark:bg-white/5" role="tablist">
+        {[{ c: false, t: 'Connexion' }, { c: true, t: 'Inscription' }].map((x) => (
+          <button key={x.t} type="button" role="tab" aria-selected={create === x.c} onClick={() => switchTo(x.c)} className={cx('rounded-xl py-2.5 text-sm font-bold transition', create === x.c ? 'bg-white text-slate-900 shadow-sm dark:bg-panel dark:text-white' : 'text-slate-500')}>{x.t}</button>
+        ))}
+      </div>
       {form}
-      <p className="mt-6 text-center text-sm text-slate-500">
-        {create ? 'Déjà un compte ? ' : 'Pas encore de compte ? '}
-        <button type="button" className="font-bold text-brand-700 dark:text-brand-300" onClick={() => switchTo(!create)}>{create ? 'Se connecter' : 'Créer un compte'}</button>
-      </p>
     </div>
   );
   return <Card title={title ?? 'Mon compte FinPilot'}>{form}</Card>;

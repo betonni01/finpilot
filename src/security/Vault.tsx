@@ -30,15 +30,15 @@ export function VaultGate({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------- présentation commune
 function Screen({ title, text, children }: { title: string; text?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-[#f5f5f0] px-6 py-10 text-slate-900">
-      <div className="w-full max-w-sm">
-        <div className="flex flex-col items-center text-center">
-          <img src={logoMark} alt="FinPilot" className="h-16 w-16 rounded-2xl bg-white p-1.5 shadow-sm" />
-          <h1 className="mt-5 text-2xl font-extrabold tracking-tight">{title}</h1>
-          {text && <p className="mt-2 text-sm text-slate-500">{text}</p>}
-        </div>
-        <div className="mt-6">{children}</div>
+    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white text-slate-900 lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
+      <div className="relative overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-10 text-white">
+        <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
+        <img src={logoMark} alt="FinPilot" className="relative h-12 w-12 rounded-2xl bg-white p-1.5 shadow-lg" />
+        <h1 className="relative mt-6 text-[1.75rem] font-extrabold leading-tight tracking-tight">{title}</h1>
+        {text && <p className="relative mt-1.5 text-[15px] text-white/85">{text}</p>}
       </div>
+      <div className="relative -mt-8 flex-1 rounded-t-[2rem] bg-white px-6 pb-8 pt-8">{children}</div>
     </div>
   );
 }
@@ -70,7 +70,7 @@ function CodePad({ onComplete, busy, error, shakeKey }: { onComplete: (code: str
         {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((d, i) => d === ''
           ? <span key={i} />
           : <button key={i} type="button" disabled={busy} onClick={() => press(d)} aria-label={d === 'del' ? 'Effacer' : d}
-              className={`flex h-16 items-center justify-center rounded-2xl text-2xl font-bold transition active:scale-95 disabled:opacity-50 ${d === 'del' ? 'text-slate-500' : 'bg-white shadow-sm ring-1 ring-slate-200/70'}`}>
+              className={`flex h-16 items-center justify-center rounded-2xl text-2xl font-bold transition active:scale-95 disabled:opacity-50 ${d === 'del' ? 'text-slate-500' : 'bg-slate-50 ring-1 ring-slate-200/80 active:bg-brand-50'}`}>
               {d === 'del' ? <Delete size={24} /> : d}
             </button>)}
       </div>
@@ -82,12 +82,12 @@ function SecretField(p: InputHTMLAttributes<HTMLInputElement>) {
   const [show, setShow] = useState(false);
   return (
     <div className="relative">
-      <input {...p} type={show ? 'text' : 'password'} spellCheck={false} autoCapitalize="off" className="w-full rounded-2xl bg-white px-4 py-3.5 pr-24 text-base shadow-sm outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-brand-500" />
+      <input {...p} type={show ? 'text' : 'password'} spellCheck={false} autoCapitalize="off" className="h-14 w-full rounded-2xl bg-slate-50 px-4 pr-24 text-base outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-brand-500" />
       <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-4 text-xs font-semibold text-slate-500">{show ? 'Masquer' : 'Afficher'}</button>
     </div>
   );
 }
-const primary = 'w-full rounded-2xl bg-brand-600 py-3.5 font-bold text-white shadow-sm transition active:scale-[.99] disabled:opacity-40';
+const primary = 'h-14 w-full rounded-2xl bg-linear-to-r from-brand-600 to-brand-500 font-bold text-white shadow-lg shadow-brand-600/30 transition active:scale-[.99] disabled:opacity-40';
 const linkBtn = 'w-full py-2 text-center text-sm font-semibold text-brand-700';
 
 // ---------------------------------------------------------------- première ouverture
@@ -178,7 +178,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
   const freshStart = () => switchTo(createProfile('Nouveau').id);
   if (forgot) return (
     <Screen title={kind === 'code' ? 'Code oublié' : 'Phrase oubliée'} text={`Pour ta sécurité, personne ne peut retrouver ${kind === 'code' ? 'ton code' : 'ta phrase'}, pas même FinPilot.`}>
-      <div className="space-y-3 rounded-3xl bg-white p-5 text-sm text-slate-600 shadow-sm">
+      <div className="space-y-3 text-sm text-slate-600">
         {linked
           ? <p>Ton compte en ligne garde une copie chiffrée de tes données. Repars de zéro sur ce téléphone, puis connecte-toi avec <b>{linked}</b> et ton mot de passe : tout revient.</p>
           : <p>Sans compte en ligne, les données de ce téléphone restent fermées. Tu peux repartir de zéro, ou restaurer une sauvegarde si tu en as une.</p>}
@@ -200,7 +200,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
             <button disabled={busy || !pass || wait > 0} className={primary}>{busy ? 'Vérification…' : 'Ouvrir'}</button>
           </form>
         )}
-      {bio && <button type="button" disabled={busy || wait > 0} onClick={withBio} className="mx-auto mt-5 flex items-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-bold text-brand-700 shadow-sm ring-1 ring-slate-200/70 disabled:opacity-50"><Fingerprint size={20} />Empreinte</button>}
+      {bio && <button type="button" disabled={busy || wait > 0} onClick={withBio} className="mx-auto mt-5 flex items-center gap-2 rounded-2xl bg-brand-50 px-5 py-3 text-sm font-bold text-brand-700 disabled:opacity-50"><Fingerprint size={20} />Empreinte</button>}
       <button type="button" className={`${linkBtn} mt-4`} onClick={() => setForgot(true)}>{kind === 'code' ? 'Code oublié ?' : 'Phrase oubliée ?'}</button>
       <button type="button" className={`${linkBtn} text-xs text-slate-400`} onClick={freshStart}>Changer de personne</button>
     </Screen>

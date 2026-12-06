@@ -10,6 +10,7 @@ import type { AccountType } from '../engine/types';
 import { ConnectForm } from './SyncSettings';
 import { Cloud, UserPlus, LogIn, HardDrive, ChevronRight } from 'lucide-react';
 import logoFull from '../assets/logo-full.webp';
+import logoMark from '../assets/logo-mark.webp';
 import { activeProfile, updateProfile } from '../db/profiles';
 
 interface AccDraft { name: string; type: AccountType; currency: string; balance: number | null }
@@ -57,6 +58,26 @@ export default function Onboarding() {
     } catch (e) { ui.toast((e as Error).message, 'err'); }
   }
 
+  if (step === -1) return (
+    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
+      <div className="relative overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-16 pt-12 text-white">
+        <span className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
+        <span className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-gold-300/25 blur-2xl" />
+        <span className="pointer-events-none absolute right-10 top-28 h-16 w-16 rounded-full bg-white/10" />
+        <div className="relative flex items-center gap-3">
+          <img src={logoMark} alt="" className="h-12 w-12 rounded-2xl bg-white p-1.5 shadow-lg" />
+          <span className="text-xl font-extrabold tracking-tight">FinPilot</span>
+        </div>
+        <h1 className="relative mt-9 text-[2rem] font-extrabold leading-[1.1] tracking-tight">Ton argent,<br />enfin clair.</h1>
+        <p className="relative mt-3 text-[15px] text-white/85">Budget, tontines et épargne au même endroit.</p>
+      </div>
+      <div className="relative -mt-8 flex-1 rounded-t-[2rem] bg-white px-6 pb-10 pt-7 dark:bg-panel">
+        <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
+        <label className="mt-6 flex cursor-pointer items-center justify-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
+      </div>
+    </div>
+  );
+
   return (
     <div className="mx-auto flex min-h-full max-w-2xl flex-col justify-center px-4 py-10">
       <div className="mb-8 text-center">
@@ -64,12 +85,6 @@ export default function Onboarding() {
         <h1 className="sr-only">FinPilot</h1>
         
       </div>
-      {step === -1 && (
-        <div className="mx-auto w-full max-w-sm">
-          <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
-          <label className="mt-8 flex cursor-pointer items-center justify-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
-        </div>
-      )}
       {step === 0 && (
         <Card>
           <div className="space-y-4">

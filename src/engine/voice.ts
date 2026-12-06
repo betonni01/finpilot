@@ -50,6 +50,11 @@ export function digitize(text: string): string {
   const out: string[] = [];
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
+    // « 150 mille », « 2 millions » : chiffres déjà écrits suivis d'un multiplicateur
+    if ((t === 'mille' || t === 'mil' || t === 'million' || t === 'millions') && /^\d+(?:[.,]\d+)?$/.test(out[out.length - 1] ?? '')) {
+      out[out.length - 1] = String(Math.round(Number(out[out.length - 1].replace(',', '.')) * SCALE[t]));
+      continue;
+    }
     if (isNumWord(t)) {
       // « un / une » est un article sauf s'il est suivi d'un nombre, d'une devise ou de « mille »
       if ((t === 'un' || t === 'une') && !(isNumWord(toks[i + 1] ?? '') || CURRENCY_WORDS.test(toks[i + 1] ?? ''))) { out.push(t); continue; }
@@ -63,12 +68,16 @@ export function digitize(text: string): string {
   return out.join(' ')
     .replace(/(\d+) virgule (\d+)/g, '$1.$2')
     .replace(/(\d+) mille/g, (_, a) => String(Number(a) * 1000))
-    .replace(/(\d+)\s?k\b/g, (_, a) => String(Number(a) * 1000));
+    .replace(/(\d+)\s?k\b/g, (_, a) => String(Number(a) * 1000))
+    // « 1 million 200 mille » / « 1 million 500 000 » : on additionne les deux parties.
+    .replace(/\b(\d*000000) (\d{1,3} \d{3}|\d{4,6})\b(?!\s*(?:fois|jours?|mois|ans?|%))/g, (_, a, b) => String(Number(a) + Number(b.replace(' ', ''))));
 }
 
 /** Montant et devise dans une phrase déjà normalisée/numérisée. */
 export function extractAmount(t: string, main: string): { value: number; currency: string } | null {
-  const s = t.replace(/(\d)\s(\d{3})\b/g, '$1$2');
+  // « 5 000 », « 5\u202f000 » (espace fine des transcriptions) et « 15.000 » : séparateurs de milliers.
+  const s = t.replace(/[\u00a0\u202f]/g, ' ').replace(/(\d)\s(\d{3})\b/g, '$1$2').replace(/(\d)\s(\d{3})\b/g, '$1$2')
+    .replace(/\b(\d{1,3})((?:\.\d{3})+)\b(?![.,]\d)/g, (_, a, b) => a + b.replace(/\./g, ''));
   let m = s.match(/(\d+(?:[.,]\d+)?)\s*(euros?|eur|€|balles)\s*(?:et\s*)?(\d{1,2})\b(?!\s*(?:euros?|€|%|fois|jours?|mois))/);
   if (m) return { value: Number(m[1].replace(',', '.')) + Number(m[3].padEnd(2, '0')) / 100, currency: 'EUR' };
   m = s.match(/(\d+(?:[.,]\d+)?)\s*(euros?|eur|€|balles|francs?(?: cfa)?|fcfa|cfa|f cfa|dollars?|\$)/);
@@ -107,6 +116,20 @@ export function extractPastDate(t: string, ref: DStr): DStr {
 
 // ------------------------------------------------------------------ catégories, comptes, personnes
 const CAT_WORDS: [RegExp, string][] = [
+  // Bénin et Afrique de l'Ouest d'abord (zém, SBEE, SONEB, maquis, écolage…), puis les mots courants.
+  [/\bfrais (?:de |du |d')?(?:retrait|transfert|envoi|tenue|compte|carte|momo|mobile money)|\bfrais bancaires\b|\bagios?\b/, 'banque'],
+  [/\b(?:zem|zems|zemidjan|zemidjans|gbaka|taxi moto|moto taxi|kekeno|tokpa tokpa|tricycle)\b/, 'deplacements'],
+  [/\b(?:sbee|cash power|courant|lumiere|compteur)\b/, 'electricite'], [/\bsoneb\b|\bfacture d'eau\b/, 'eau'],
+  [/\b(?:credit|unites?|airtime)\b|recharge (?:de )?(?:credit|telephone|unites?|mtn|moov|celtiis)\b/, 'telephone'],
+  [/\b(?:forfait|data|megas?|connexion|pass) internet\b|\binternet\b|\bforfait data\b|\bmegas?\b/, 'internet'],
+  [/\bmaquis\b|\bbuvette\b|\bbeignets?\b|\bakassa\b|\baloko\b|\bmange\b|\bmanger\b|\bbu\b|\bboisson\b|\bsucrerie\b/, 'restaurants'],
+  [/\b(?:riz|pain|gari|mais|huile|tomates?|poissons?|viande|legumes?|vivres|provisions?|dantokpa|boutique|igname|haricot|sucre|lait|oeufs?|piment|oignons?)\b/, 'courses'],
+  [/\b(?:pagnes?|tailleur|couturier|couturiere|couture|tissus?|basin|wax)\b/, 'habillement'],
+  [/\b(?:coiffure|coiffeur|coiffeuse|tresses?|savon|lessive|gaz|bouteille de gaz|menage|detergent)\b/, 'hygiene'],
+  [/\b(?:ecolage|ecole|scolarite|frais scolaires|fournitures|cahiers?|inscription scolaire|universite|fac)\b/, 'scolarite'],
+  [/\b(?:hopital|clinique|ordonnance|medicaments?|soins|consultation|analyses medicales)\b/, 'sante'],
+  [/\b(?:eglise|quete|offrande|dime|mosquee|zakat|ceremonie|mariage|bapteme|funerailles|enterrement|deces)\b/, 'cadeaux'],
+  [/\b(?:cotise|cotiser|cotisation|tontine|association|ajo)\b/, 'cotisations'],
   [/courses|supermarche|lidl|carrefour|intermarche|auchan|leclerc|aldi|franprix|monoprix|epicerie|marche\b/, 'courses'],
   [/restaurant|resto|kebab|mcdo|mc do|burger|pizza|cafe|dejeuner|diner|boulangerie|sandwich/, 'restaurants'],
   [/livraison|uber eats|deliveroo/, 'livraison'],
@@ -121,8 +144,9 @@ const CAT_WORDS: [RegExp, string][] = [
   [/cadeau/, 'cadeaux'], [/famille|maman|papa|parents|mere|pere|frere|soeur/, 'aide-familiale'],
   [/cotisation|tontine/, 'cotisations'], [/assurance/, 'assurance'], [/impot|taxe/, 'impots'],
   [/ordinateur|pc\b|portable|clavier|souris|ecran/, 'materiel-info'],
-  [/salaire|paie\b|paye\b/, 'salaire'], [/alternance/, 'alternance'], [/\bcaf\b|apl|aide au logement/, 'caf'], [/bourse/, 'bourse'],
-  [/freelance|mission|prestation/, 'freelance'], [/vente|vendu/, 'commerce'], [/rembourse(?:ment)? (?:de|par) (?:la )?(?:secu|mutuelle)/, 'remb-recu'],
+  [/salaire|\b(?:ma|la|sa|de) (?:paie|paye)\b|^(?:paie|paye)\b|\b(?:patron|employeur|boss)\b/, 'salaire'], [/alternance/, 'alternance'], [/\bcaf\b|apl|aide au logement/, 'caf'], [/bourse/, 'bourse'],
+  [/freelance|mission|prestation/, 'freelance'], [/vente|vendu|marchandises?|clients?|recette|boutique|commerce|business|benefice/, 'commerce'],
+  [/\b(?:maman|papa|mere|pere|frere|soeur|tonton|tata|oncle|tante|cousin|cousine|famille)\b/, 'dons-recus'], [/rembourse(?:ment)? (?:de|par) (?:la )?(?:secu|mutuelle)/, 'remb-recu'],
 ];
 export function guessCategory(t: string, cats: VoiceContext['categories'], kind: 'expense' | 'income'): string | undefined {
   for (const [re, id] of CAT_WORDS) if (re.test(t)) { const c = cats.find((x) => x.id === id); if (c && (c.kind === kind || c.kind === 'both')) return id; }
@@ -149,8 +173,16 @@ function guessAccount(t: string, accs: VoiceContext['accounts'], prefer?: RegExp
   if (/\bcarte\b|\bcb\b/.test(t)) return { id: byType('banque'), method: 'Carte bancaire' };
   if (/virement/.test(t)) return { id: byType('banque'), method: 'Virement' };
   if (/livret|epargne/.test(t)) return { id: byType('epargne') };
+  if (/\bbanque\b|compte bancaire/.test(t)) return { id: byType('banque') };
   if (prefer) { const p = live.find((a) => prefer.test(a.type)); if (p) return { id: p.id }; }
   return { id: live.find((a) => a.liquid)?.id ?? live[0]?.id };
+}
+
+/** Comme guessAccount, mais seulement si la phrase nomme vraiment un compte (nom ou mot-clé), sans repli. */
+function guessAccountStrict(t: string, accs: VoiceContext['accounts']): string | undefined {
+  const named = accs.some((a) => norm(a.name).length > 2 && t.includes(norm(a.name)));
+  if (!named && !/espece|cash|liquide|\b(?:mtn|moov|celtiis|momo|flooz|orange money|wave|mobile money)\b|\bbanque\b|compte bancaire|livret|epargne/.test(t)) return undefined;
+  return guessAccount(t, accs).id;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -243,7 +275,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   if (nav) { for (const [re, to, label] of PAGES) if (re.test(nav[1])) return { type: 'nav', to, label }; }
 
   // Question : laissée à l'assistant. Une opération déjà faite (« j'ai payé… ») reste une opération.
-  const recorded = /\b(?:j'ai |je )?(?:paye|payee|achete|achetee|recu|touche|gagne|encaisse|depense|depenses|rembourse|prete|emprunte|retire|retrait|transfere|transfert)\b/.test(t);
+  const recorded = /\b(?:j'ai |je )?(?:paye|payee|achete|achetee|recu|recus|touche|gagne|encaisse|depense|depenses|rembourse|prete|emprunte|retire|retrait|transfere|transfert|pris|mis|envoye|cotise|donne|mange|vendu|depose|achat|facture|perdu|frais)\b/.test(t);
   const asks = /^(?:est ce qu|est-ce qu|combien|quand|quel|quelle|quels|quelles|puis je|puis-je|peux je|comment|pourquoi|qu'est ce|c'est quoi|c est quoi|dis moi|donne moi|je veux savoir|ai je|vais je|dois je|est il|y a t il|ou en|resume)/.test(t)
     || /\?\s*$/.test(original)
     || (!recorded && /\b(?:combien|c'est quoi|dis moi|il me reste|me restera|puis je|peux je|ou j'en suis)\b/.test(t));
@@ -278,7 +310,15 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   if (repayTo && !/rembourse(?:ment)? (?:de|par) (?:la )?(?:secu|mutuelle)/.test(t)) return debtCase('repay', repayTo[1], 'dette');
 
   // Transferts
-  if (/(?:transf[eè]re|transfert|vire|virement (?:de|du|vers)|retire|retrait|recharge|alimente|depose)/.test(t) && !/virement de (?:mon )?salaire/.test(t)) {
+  // « Recharge MTN 500 » = du crédit de communication ; « recharge mon MoMo / mon compte Moov » = un transfert.
+  const phoneCredit = /\b(?:credit|unites?|forfait|airtime|megas?)\b/.test(t)
+    || (/recharge/.test(t) && /\b(?:mtn|moov|celtiis)\b/.test(t) && !/\b(?:momo|money|compte|depuis|de mon|de ma|du compte|banque)\b/.test(t) && !/\bmon (?:mtn|moov|celtiis)\b/.test(t));
+  // « Frais de retrait 300 » : une dépense (frais bancaires), pas un transfert.
+  const fees = /\bfrais\b/.test(t);
+  // « Envoie 5 000 de MTN vers Moov » : un transfert entre deux comptes à moi.
+  const sendBetween = /\b(?:envoie|envoyer|envoye|bascule|basculer|passe|passer|mets|mettre)\b/.test(t) && /\b(?:de|du|depuis) (?:mon |ma |le |la )?\S+.* (?:vers|sur|dans) /.test(t)
+    && (() => { const live = ctx.accounts.filter((a) => !a.archived); const f = t.match(/\b(?:de|du|depuis) (?:mon |ma |le |la )?((?:(?!vers|sur|dans).)+)/)?.[1]; const to = t.match(/\b(?:vers|sur|dans) (?:mon |ma |le |la )?(.+)$/)?.[1]; return !!f && !!to && !!guessAccountStrict(f, live) && !!guessAccountStrict(to, live); })();
+  if (!fees && (sendBetween || /(?:transf[eè]re|transfert|vire|virement (?:de|du|vers)|retire|retrait|recharge|alimente|depose)/.test(t) && !/virement de (?:mon )?salaire/.test(t) && !(phoneCredit && /recharge/.test(t)))) {
     if (!amt) return { type: 'incomplete', text: original, missing: 'le montant' };
     const live = ctx.accounts.filter((a) => !a.archived);
     const find = (seg: string | undefined) => (seg ? guessAccount(seg, live).id : undefined);
@@ -286,16 +326,31 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
     const toSeg = t.match(/(?:vers|sur|au|a|dans) (?:mon |le |la )?(.+)$/)?.[1];
     let fromId = fromSeg && !/^\d/.test(fromSeg) ? find(fromSeg) : undefined;
     let toId = toSeg ? find(toSeg) : undefined;
-    if (/retir|retrait/.test(t)) { fromId ??= live.find((a) => a.type === 'banque')?.id; toId = live.find((a) => a.type === 'especes')?.id ?? toId; }
-    if (/recharge/.test(t)) { fromId ??= live.find((a) => a.type === 'banque')?.id; toId = toId && live.find((a) => a.id === toId)?.type === 'mobile' ? toId : live.find((a) => a.type === 'mobile')?.id; }
+    if (/retir|retrait/.test(t)) {
+      // « j'ai retiré 20 000 sur mon MoMo » : l'argent sort du compte nommé (Mobile Money ou banque) vers les espèces.
+      const named = (toSeg && !/espece|cash|liquide/.test(toSeg) ? find(toSeg) : undefined) ?? fromId;
+      fromId = named ?? live.find((a) => a.type === 'banque')?.id ?? live.find((a) => a.type === 'mobile')?.id;
+      toId = live.find((a) => a.type === 'especes')?.id;
+    }
+    if (/recharge/.test(t)) {
+      const op = t.match(/\b(mtn|moov|celtiis|momo)\b/)?.[1];
+      const namedMobile = op ? live.find((a) => a.type === 'mobile' && norm(a.name).includes(op === 'momo' ? 'mtn' : op))?.id : undefined;
+      if (fromId && live.find((a) => a.id === fromId)?.type === 'mobile' && namedMobile === fromId) fromId = undefined;
+      fromId ??= live.find((a) => a.type === 'banque')?.id;
+      toId = namedMobile ?? (toId && live.find((a) => a.id === toId)?.type === 'mobile' ? toId : live.find((a) => a.type === 'mobile')?.id);
+    }
     if (fromId === toId) toId = undefined;
     return { type: 'transfer', amount: money(amt.currency, amt.value), currency: amt.currency, fromId, toId, date, label: /retir|retrait/.test(t) ? 'Retrait d\'espèces' : /recharge/.test(t) ? 'Rechargement mobile money' : 'Transfert' };
   }
 
   // Opérations : revenu ou dépense
-  const income = /\b(?:recu|touche|gagne|encaisse)\b|salaire|rentree d'argent|on m'a (?:donne|paye|vire)|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t);
-  const expense = /\b(?:depense|depenses|paye|payee|achete|achetee|regle|claque)\b|\bachat\b|^(?:ajoute|ajouter|note|noter|enregistre|enregistrer)\b/.test(t);
-  if (amt && (income || expense)) {
+  // « Maman m'a envoyé… », « un client m'a payé… » : de l'argent reçu, même si le verbe est « payer » ou « envoyer ».
+  const givenToMe = /\bm'a (?:envoye|donne|paye|vire|verse|transfere|fait un depot)\b|\bon m'a (?:donne|paye|vire|envoye)\b/.test(t);
+  const income = givenToMe || (/\b(?:recu|recus|recue|touche|gagne|encaisse|vendu|vente|benefice)\b|salaire|rentree d'argent|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t));
+  const expense = /\b(?:depense|depenses|paye|payee|achete|achetee|regle|claque|pris|mis|envoye|cotise|donne|mange|bu|achat|facture|frais|perdu|vole|egare)\b|^(?:ajoute|ajouter|note|noter|enregistre|enregistrer)\b/.test(t);
+  // Sans verbe (« zém 300 », « facture SONEB 4 000 ») : une dépense si le mot dit clairement ce que c'est.
+  const bare = !income && !expense && amt ? guessCategory(t, ctx.categories, 'expense') : undefined;
+  if (amt && (income || expense || bare)) {
     const kind: 'income' | 'expense' = income ? 'income' : 'expense';
     const categoryId = guessCategory(t, ctx.categories, kind);
     const acc = guessAccount(t, ctx.accounts);

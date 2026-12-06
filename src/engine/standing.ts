@@ -44,9 +44,10 @@ export function standingOf(v: Plan, payments: Paid[], pid: string, ref: string):
 }
 
 export const OPERATORS: Record<MomoOperator, { label: string; color: string; ussd?: string }> = {
-  mtn: { label: 'MTN MoMo', color: '#ffcc00' },
-  moov: { label: 'Moov Money', color: '#0055a5' },
-  celtiis: { label: 'Celtiis Cash', color: '#e30613' },
+  // Codes publiés par l'ARCEP Bénin (juillet 2026) : ils ouvrent le menu principal du portefeuille.
+  mtn: { label: 'MTN MoMo', color: '#ffcc00', ussd: '*880#' },
+  moov: { label: 'Moov Money', color: '#0055a5', ussd: '*855#' },
+  celtiis: { label: 'Celtiis Cash', color: '#e30613', ussd: '*889#' },
 };
 
 /** Numéro béninois lisible : +229 01 97 12 34 56. */
@@ -69,3 +70,8 @@ export function standingLabel(s: Standing, fmtMoney: (n: number) => string): str
   if (s.state === 'ahead') return `En avance de ${s.aheadBy} échéance${s.aheadBy > 1 ? 's' : ''}`;
   return 'À jour';
 }
+
+/** Lien qui ouvre le clavier du téléphone avec le code (le # doit être encodé). */
+export const ussdHref = (code: string) => `tel:${code.replace(/#/g, '%23')}`;
+/** L'iPhone refuse d'ouvrir un code * # depuis un lien : on affiche alors le code à taper. */
+export const canDialUssd = () => typeof navigator !== 'undefined' && !/iPhone|iPad|iPod/i.test(navigator.userAgent);

@@ -45,3 +45,12 @@ describe('numéro Mobile Money', () => {
     expect(prettyPhone('+2290197123456')).toBe('+229 01 97 12 34 56');
   });
 });
+
+import { OPERATORS as OPS, ussdHref } from './standing';
+describe('codes Mobile Money', () => {
+  it('ouvre le menu avec le # encodé', () => {
+    expect(ussdHref(OPS.mtn.ussd!)).toBe('tel:*880%23');
+    expect(OPS.moov.ussd).toBe('*855#');
+    expect(OPS.celtiis.ussd).toBe('*889#');
+  });
+});

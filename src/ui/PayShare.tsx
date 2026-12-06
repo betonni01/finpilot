@@ -4,7 +4,7 @@ import { Check, Copy, Phone, X } from 'lucide-react';
 import { Badge, Button, Field, Input, Modal, cx, useUI } from './ui';
 import { fmt } from '../engine/money';
 import { fmtDate } from '../engine/date';
-import { OPERATORS, prettyPhone, type Standing } from '../engine/standing';
+import { OPERATORS, canDialUssd, ussdHref, prettyPhone, type Standing } from '../engine/standing';
 import { digestOf } from '../engine/signDigest';
 import { openJson, sealJson } from '../engine/tontineShare';
 import { declRef, listSignatures, parseDeclRef, signLine, type Declared, type DeclaredAnswer, type Sig } from '../sync/board';
@@ -61,7 +61,11 @@ export function PayShareSheet({ open, onClose, collect, amount, currency, period
               <Button size="sm" variant="soft" icon={<Copy size={14} />} onClick={() => copy(major, ui, 'Montant')}>Copier le montant</Button>
             </div>
             <a href={`tel:${local}`} className="mt-2 flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold text-brand-700 dark:text-brand-300"><Phone size={13} />Appeler {collect.name} en cas de doute</a>
-            <p className="mt-1 text-xs text-slate-500">Fais le transfert depuis l'application ou le menu {op.label} de ton téléphone. Vérifie le nom affiché avant de valider.</p>
+            {op.ussd && (canDialUssd()
+              ? <a href={ussdHref(op.ussd)} className="mt-1 flex h-10 items-center justify-center gap-2 rounded-xl bg-white text-xs font-bold ring-1 ring-slate-200 dark:bg-panel dark:ring-white/10">Ouvrir le menu {op.label} <span className="num">{op.ussd}</span></a>
+              : <p className="mt-1 text-center text-xs text-slate-500">Menu {op.label} : tape <b className="num">{op.ussd}</b></p>)}
+            <p className="mt-2 text-xs text-slate-500">Fais le transfert depuis l'application {op.label} ou ce menu, puis vérifie le nom affiché avant de valider.</p>
+            {collect.operator !== 'celtiis' && <p className="mt-2 text-xs text-slate-500">Ton compte est chez {collect.operator === 'mtn' ? 'Moov Money' : 'MTN MoMo'} ? Depuis le 2 novembre 2026, MTN MoMo et Moov Money s'envoient de l'argent entre eux (PI-SPI de la BCEAO) : rubrique « PI-SPI » dans l'appli, ou <span className="num">*880#</span> option 8 chez MTN, <span className="num">*855*6#</span> chez Moov. Gratuit jusqu'à 8 000 F par jour.</p>}
           </li>
           <li className="rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
             <div className="mb-2 font-bold">2. Dis-le ici</div>

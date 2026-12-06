@@ -60,16 +60,11 @@ export default function Onboarding() {
 
   if (step === -1) return (
     <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
-      <div className="relative overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-16 pt-12 text-white">
-        <span className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10" />
-        <span className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-gold-300/25 blur-2xl" />
-        <span className="pointer-events-none absolute right-10 top-28 h-16 w-16 rounded-full bg-white/10" />
-        <div className="relative flex items-center gap-3">
-          <img src={logoMark} alt="" className="h-12 w-12 rounded-2xl bg-white p-1.5 shadow-lg" />
-          <span className="text-xl font-extrabold tracking-tight">FinPilot</span>
-        </div>
-        <h1 className="relative mt-9 text-[2rem] font-extrabold leading-[1.1] tracking-tight">Ton argent,<br />enfin clair.</h1>
-        <p className="relative mt-3 text-[15px] text-white/85">Budget, tontines et épargne au même endroit.</p>
+      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-10 text-center text-white">
+        <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
+        <img src={logoMark} alt="" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
+        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">Ton argent, enfin clair.</h1>
+        <p className="relative mt-1 min-h-6 text-[15px] text-white/85">Budget, tontines et épargne au même endroit.</p>
       </div>
       <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-8 pt-7 dark:bg-panel">
         <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />

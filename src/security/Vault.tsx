@@ -32,7 +32,6 @@ function Screen({ title, text, children, footer }: { title: string; text?: React
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col bg-white text-slate-900 lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
       <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-10 text-center text-white">
-        <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" />
         <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
         <img src={logoMark} alt="FinPilot" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
         <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{title}</h1>

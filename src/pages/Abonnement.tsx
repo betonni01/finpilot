@@ -148,6 +148,14 @@ export default function Abonnement() {
       ui.toast(known ? 'Ta session en ligne a expiré. Reconnecte-toi une fois pour choisir une formule.' : 'Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
     setPick(code); setPending(null); setDone(false); setHint('');
   };
+  // Venu d'une fonction réservée (« Activer l'offre ») : on ouvre directement la bonne formule.
+  const wantedPlan = params.get('formule');
+  useEffect(() => {
+    if (!wantedPlan || online === null || done) return;
+    const next = new URLSearchParams(params); next.delete('formule'); setParams(next, { replace: true });
+    if (PLANS.some((p) => p.code === wantedPlan) && wantedPlan !== current) open(wantedPlan).catch(() => {});
+  }, [wantedPlan, online]); // eslint-disable-line
+
   const choose = async () => {
     if (!pick) return;
     const trial = canTrial(pick);

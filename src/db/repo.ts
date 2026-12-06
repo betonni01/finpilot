@@ -156,6 +156,20 @@ export async function createDebt(d: Debt, cash?: { accountId: string; date: stri
     await save('txs', newTx({ kind: d.direction === 'dette' ? 'debt_borrow' : 'loan_out', amount, accountId: cash.accountId, date: cash.date, debtId: d.id, label: d.direction === 'dette' ? `Emprunt : ${d.person}` : `Prêt à ${d.person}`, payee: d.person }), 'Mouvement initial');
   }
 }
+/**
+ * Supprime une dette ou une créance. Les opérations déjà notées (prêt, remboursements) restent dans les comptes,
+ * sans lien vers la dette : les soldes ne bougent pas. Un suivi partagé est coupé.
+ */
+export async function deleteDebt(d: Debt) {
+  const linked = (await db.txs.toArray()).filter((t) => t.debtId === d.id);
+  for (const t of linked) await save('txs', { ...t, debtId: undefined }, 'Opération détachée d\'une dette supprimée');
+  if (d.shareId) {
+    const { disableDebtShare } = await import('../sync/debts');
+    await disableDebtShare(d).catch(() => {});
+  }
+  await remove('debts', d.id, `${d.direction === 'dette' ? 'Dette' : 'Créance'} supprimée : ${d.person}`);
+  return linked.length;
+}
 export async function recordDebtPayment(d: Debt, amountInAccount: number, accountId: string, date: string, note?: string) {
   await save('txs', newTx({ kind: d.direction === 'dette' ? 'debt_repay' : 'loan_back', amount: amountInAccount, accountId, date, debtId: d.id, label: d.direction === 'dette' ? `Remboursement à ${d.person}` : `Remboursement de ${d.person}`, payee: d.person, categoryId: d.direction === 'dette' ? 'remboursements' : 'remb-recu', notes: note }), 'Remboursement enregistré');
   if (d.shareId) {

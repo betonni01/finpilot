@@ -48,21 +48,62 @@ export const OPERATORS: Record<MomoOperator, { label: string; color: string; uss
   mtn: { label: 'MTN MoMo', color: '#ffcc00', ussd: '*880#' },
   moov: { label: 'Moov Money', color: '#0055a5', ussd: '*855#' },
   celtiis: { label: 'Celtiis Cash', color: '#e30613', ussd: '*889#' },
+  // Numéro d'un autre pays (Togo, Niger, Côte d'Ivoire…) ou autre portefeuille : pas de code USSD proposé.
+  autre: { label: 'Autre réseau', color: '#64748b' },
 };
 
 /** Numéro béninois lisible : +229 01 97 12 34 56. */
+/**
+ * Pays pris en charge pour les numéros Mobile Money : indicatif, nombre de chiffres du numéro national,
+ * et le 0 de tête à retirer (Nigeria, Ghana, France…). Le Bénin reste le pays par défaut.
+ */
+export const PHONE_COUNTRIES: { code: string; name: string; dial: string; len: number[]; trunk?: boolean }[] = [
+  { code: 'BJ', name: 'Bénin', dial: '229', len: [10] },
+  { code: 'TG', name: 'Togo', dial: '228', len: [8] },
+  { code: 'NE', name: 'Niger', dial: '227', len: [8] },
+  { code: 'BF', name: 'Burkina Faso', dial: '226', len: [8] },
+  { code: 'CI', name: "Côte d'Ivoire", dial: '225', len: [10] },
+  { code: 'ML', name: 'Mali', dial: '223', len: [8] },
+  { code: 'SN', name: 'Sénégal', dial: '221', len: [9] },
+  { code: 'GN', name: 'Guinée', dial: '224', len: [9] },
+  { code: 'NG', name: 'Nigeria', dial: '234', len: [10], trunk: true },
+  { code: 'GH', name: 'Ghana', dial: '233', len: [9], trunk: true },
+  { code: 'CM', name: 'Cameroun', dial: '237', len: [9] },
+  { code: 'GA', name: 'Gabon', dial: '241', len: [8] },
+  { code: 'CD', name: 'RD Congo', dial: '243', len: [9], trunk: true },
+  { code: 'FR', name: 'France', dial: '33', len: [9], trunk: true },
+];
+const byDial = (digits: string) => PHONE_COUNTRIES.find((c) => digits.startsWith(c.dial));
+
 export function prettyPhone(p: string): string {
   const d = p.replace(/\D/g, '');
-  const local = d.startsWith('229') ? d.slice(3) : d;
-  return `+229 ${local.replace(/(\d{2})(?=\d)/g, '$1 ')}`.trim();
+  const c = byDial(d) ?? PHONE_COUNTRIES[0];
+  const local = d.startsWith(c.dial) ? d.slice(c.dial.length) : d;
+  return `+${c.dial} ${local.replace(/(\d{2})(?=\d)/g, '$1 ')}`.trim();
 }
-/** Numéro saisi → +229XXXXXXXXXX, ou null s'il n'a pas 10 chiffres (nouveau plan béninois) ou 8 (ancien). */
+/**
+ * Numéro saisi → format international (+229XXXXXXXXXX), ou null s'il n'est pas valable.
+ * Sans indicatif, c'est un numéro béninois (10 chiffres, ou 8 pour l'ancien plan). Avec « + » ou « 00 »,
+ * l'indicatif doit être celui d'un pays pris en charge et le numéro avoir la bonne longueur.
+ */
 export function normPhone(p: string): string | null {
-  let d = p.replace(/\D/g, '');
-  if (d.startsWith('00229')) d = d.slice(5); else if (d.startsWith('229') && d.length > 10) d = d.slice(3);
+  const raw = p.trim();
+  let d = raw.replace(/\D/g, '');
+  const intl = raw.startsWith('+') || d.startsWith('00');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (intl || (d.startsWith('229') && d.length > 10)) {
+    const c = byDial(d);
+    if (!c) return null;
+    let local = d.slice(c.dial.length);
+    if (c.code === 'BJ' && local.length === 8) local = '01' + local;
+    if (c.trunk && local.length === c.len[0] + 1 && local.startsWith('0')) local = local.slice(1);
+    return c.len.includes(local.length) ? `+${c.dial}${local}` : null;
+  }
   if (d.length === 8) d = '01' + d;
   return d.length === 10 ? `+229${d}` : null;
 }
+/** Message d'erreur commun quand un numéro n'est pas reconnu. */
+export const PHONE_HELP = 'Numéro invalide. Au Bénin : 10 chiffres, par exemple 01 97 00 00 00. Autre pays : commence par l\'indicatif, par exemple +228 90 00 00 00.';
 
 export function standingLabel(s: Standing, fmtMoney: (n: number) => string): string {
   if (s.state === 'late') return `En retard : ${fmtMoney(s.owed)}`;

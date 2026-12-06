@@ -7,7 +7,7 @@ import type { Debt } from '../engine/types';
 import { emitSharePublished, notifyBoard } from './board';
 import { api } from './sync';
 
-export async function publishDebt(d: Debt, opts?: { notify?: boolean }) {
+export async function publishDebt(d: Debt, opts?: { notify?: boolean; title?: string; body?: string }) {
   if (!d.shareId || !d.shareKey) return;
   const [txs, accounts, settings, rates] = await Promise.all([
     db.txs.toArray(), db.accounts.toArray(), db.settings.get('main'), db.rates.toArray(),
@@ -19,8 +19,8 @@ export async function publishDebt(d: Debt, opts?: { notify?: boolean }) {
   emitSharePublished(d.shareId);
   if (opts?.notify) {
     await notifyBoard(d.shareId, {
-      title: 'Dette à vérifier',
-      body: 'Un remboursement a été enregistré. Ouvre le suivi pour le signer.',
+      title: opts.title ?? 'Dette à vérifier',
+      body: opts.body ?? 'Un remboursement a été enregistré. Ouvre le suivi pour le signer.',
       path: '/dettes',
     }).catch(() => {});
   }

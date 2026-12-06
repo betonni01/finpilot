@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, HandCoins, CalendarPlus, FileDown, Paperclip, Archive } from 'lucide-react';
+import { Plus, Pencil, HandCoins, CalendarPlus, FileDown, Paperclip, Archive, Trash2 } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Progress, Select, Stat, Tabs, Table, Textarea, Toggle, td, useUI, currencyOptions, download } from '../ui/ui';
 import { RuleForm } from '../ui/forms';
 import { LinesChart } from '../ui/charts';
-import { addDoc, createDebt, recordDebtPayment, save, convertBetween } from '../db/repo';
+import { addDoc, createDebt, deleteDebt, recordDebtPayment, save, convertBetween } from '../db/repo';
+import { debtChanges, withCorrections } from '../engine/debtShare';
+import { Corrections } from '../ui/Corrections';
 import { uid } from '../db/db';
 import { addMonths, fmtDate, today } from '../engine/date';
 import { fmt, toMajor } from '../engine/money';
@@ -104,19 +106,39 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
   const [cash, setCash] = useState(false);
   const [acc, setAcc] = useState('');
   const [file, setFile] = useState<File | null>(null);
-  useEffect(() => { if (initial) { setD({ currency: main, createdAt: today(), priority: 2, archived: false, ...initial }); setCash(false); setAcc(o.accounts[0]?.value ?? ''); setFile(null); } }, [initial]); // eslint-disable-line
+  const [reason, setReason] = useState('');
+  useEffect(() => { if (initial) { setD({ currency: main, createdAt: today(), priority: 2, archived: false, ...initial }); setCash(false); setAcc(o.accounts[0]?.value ?? ''); setFile(null); setReason(''); } }, [initial]); // eslint-disable-line
   const set = (p: Partial<Debt>) => setD((x) => ({ ...x, ...p }));
   const dette = d.direction === 'dette';
+  // Une correction importante (montant, personne, dates, taux) d'une dette existante demande un motif, gardé dans l'historique.
+  const old = initial?.id ? (initial as Debt) : null;
+  const changes = old && d.person ? debtChanges(old, { ...old, ...d, person: d.person.trim() } as Debt) : [];
   async function submit() {
     if (!d.person?.trim() || !d.initialAmount) return ui.toast('Personne et montant requis', 'err');
-    const row = { id: uid(), ...d, person: d.person.trim() } as Debt;
+    if (changes.length && reason.trim().length < 3) return ui.toast('Indique le motif de la correction : il sera visible dans l\'historique.', 'err');
+    let row = { id: uid(), ...d, person: d.person.trim() } as Debt;
+    if (old) row = withCorrections(old, row, reason);
     if (file) row.docIds = [...(row.docIds ?? []), (await addDoc(file, dette ? 'Reconnaissances de dette' : 'Preuves de prêt', { type: 'debt', id: row.id })).id];
-    if (initial?.id) await save('debts', row, 'Dette modifiée');
+    if (old) {
+      await save('debts', row, changes.length ? `Dette corrigée : ${changes.map((c) => c.what.toLowerCase()).join(', ')} (${reason.trim()})` : 'Dette modifiée');
+      // L'autre personne voit tout de suite la correction dans le suivi partagé.
+      if (row.shareId) {
+        const { publishDebt } = await import('../sync/debts');
+        await publishDebt(row, { notify: changes.length > 0, title: 'Dette corrigée', body: 'Une correction a été faite. Ouvre le suivi pour voir le détail et le motif.' }).catch(() => ui.toast('Correction enregistrée, mais le suivi partagé n\'a pas pu être mis à jour. Réessaie en ligne.', 'info'));
+      }
+    }
     else await createDebt(row, cash && acc ? { accountId: acc, date: row.createdAt } : undefined);
-    ui.toast(initial?.id ? (dette ? 'Dette mise à jour.' : 'Créance mise à jour.') : (dette ? 'Dette enregistrée.' : 'Créance enregistrée.')); onClose();
+    ui.toast(old ? (changes.length ? 'Correction enregistrée dans l\'historique.' : dette ? 'Dette mise à jour.' : 'Créance mise à jour.') : (dette ? 'Dette enregistrée.' : 'Créance enregistrée.')); onClose();
+  }
+  async function del() {
+    if (!old) return;
+    const ok = await ui.confirm({ title: `Supprimer ${dette ? 'cette dette' : 'cette créance'} ?`, text: `Les opérations déjà notées (prêt, remboursements) restent dans tes comptes.${old.shareId ? ' Le suivi partagé sera coupé pour l\'autre personne.' : ''} Cette suppression reste visible dans le journal.`, danger: true });
+    if (!ok) return;
+    await deleteDebt(old);
+    ui.toast(dette ? 'Dette supprimée.' : 'Créance supprimée.'); onClose();
   }
   return (
-    <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier' : dette ? 'Nouvelle dette' : 'Nouvelle créance'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
+    <Modal open={!!initial} onClose={onClose} title={initial?.id ? 'Modifier' : dette ? 'Nouvelle dette' : 'Nouvelle créance'} footer={<>{old && <Button variant="ghost" className="mr-auto text-rose-600" icon={<Trash2 size={16} />} onClick={del}>Supprimer</Button>}<Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={submit}>Enregistrer</Button></>}>
       <div className="space-y-3">
         {!initial?.id && <Tabs value={d.direction ?? 'dette'} onChange={(v) => set({ direction: v })} items={[{ value: 'dette', label: 'Je dois' }, { value: 'creance', label: 'On me doit' }]} />}
         <div className="grid grid-cols-2 gap-3">
@@ -136,6 +158,13 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
         {!initial?.id && <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50"><Toggle checked={cash} onChange={setCash} label={dette ? "J'ai reçu cet argent sur un de mes comptes" : "J'ai prêté cet argent depuis un de mes comptes"} />{cash && <Select value={acc} onChange={(e) => setAcc(e.target.value)} options={o.accounts} />}<p className="text-xs text-slate-500">Sinon, la {dette ? 'dette' : 'créance'} est enregistrée sans mouvement sur tes comptes (ex. dette ancienne).</p></div>}
         <Field label="Commentaire"><Textarea rows={2} value={d.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>
         <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-600 dark:text-slate-300"><Paperclip size={16} />{file ? file.name : 'Joindre une preuve ou reconnaissance de dette'}<input type="file" accept="image/*,application/pdf" className="hidden" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+        {changes.length > 0 && (
+          <div className="space-y-2 rounded-xl bg-amber-50 p-3 dark:bg-amber-500/10">
+            <p className="text-sm text-amber-900 dark:text-amber-200">Correction de : {changes.map((c) => `${c.what.toLowerCase()} (${c.before} → ${c.after})`).join(', ')}. Elle restera dans l'historique{old?.shareId ? `, visible par ${old.person}` : ''}.</p>
+            <Field label="Motif de la correction"><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="ex. erreur de saisie, accord du 5 décembre" /></Field>
+          </div>
+        )}
+        {(old?.corrections?.length ?? 0) > 0 && <Corrections list={old!.corrections!} />}
         {initial?.id && <Toggle checked={!!d.archived} onChange={(v) => set({ archived: v })} label="Archivée" />}
       </div>
     </Modal>
@@ -179,6 +208,7 @@ function DebtDetail({ d, onClose }: { d: Debt; onClose: () => void }) {
       <Table className="mt-4" head={['Date', 'Opération', 'Compte', 'Montant']}>{moves.map((t) => <tr key={t.id}><td className={td}>{fmtDate(t.date)}</td><td className={td}>{t.label}{t.notes ? <div className="text-xs text-slate-500">{t.notes}</div> : null}</td><td className={td}>{o.accName(t.accountId)}</td><td className={td}><Money v={t.amount} cur={L.accCur(t.accountId)} /></td></tr>)}</Table>
       {!moves.length && <p className="py-4 text-sm text-slate-500">Aucun mouvement enregistré.</p>}
       {docs > 0 && <p className="mt-3 text-xs text-slate-500">{docs} justificatif(s) dans « Documents ».</p>}
+      {(live.corrections?.length ?? 0) > 0 && <div className="mt-4"><Corrections list={live.corrections!} /></div>}
       <DebtSignMount d={live} />
     </Modal>
   );
@@ -224,3 +254,4 @@ function Strategies() {
     </div>
   );
 }
+

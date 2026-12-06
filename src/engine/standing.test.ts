@@ -42,6 +42,15 @@ describe('numéro Mobile Money', () => {
     expect(normPhone('+229 0197123456')).toBe('+2290197123456');
     expect(normPhone('97123456')).toBe('+2290197123456');
     expect(normPhone('12345')).toBeNull();
+    // Autres pays : avec l'indicatif
+    expect(normPhone('+228 90 12 34 56')).toBe('+22890123456');
+    expect(normPhone('00225 07 12 34 56 78')).toBe('+2250712345678');
+    expect(normPhone('+234 0803 123 4567')).toBe('+2348031234567');
+    expect(normPhone('+221 77 123 45 67')).toBe('+221771234567');
+    expect(normPhone('+228 90 12 34')).toBeNull();
+    expect(normPhone('+999 12345678')).toBeNull();
+    expect(prettyPhone('+22890123456')).toBe('+228 90 12 34 56');
+    expect(prettyPhone('+2290197123456')).toBe('+229 01 97 12 34 56');
     expect(prettyPhone('+2290197123456')).toBe('+229 01 97 12 34 56');
   });
 });

@@ -1,6 +1,7 @@
 /** Relevé de dette publié : chiffré ici, la clé voyage seulement dans le lien. */
 import { convert, type RateRow } from './money';
-import type { Debt, Tx } from './types';
+import { fmt } from './money';
+import type { Debt, DebtCorrection, Tx } from './types';
 
 export interface DebtMove { id: string; date: string; amount: number; note?: string }
 export interface DebtView {
@@ -12,6 +13,8 @@ export interface DebtView {
   initialAmount: number;
   ownerRole: 'debtor' | 'creditor';
   movements: DebtMove[];
+  /** corrections importantes, avec date et motif (anciennes versions publiées : absent) */
+  corrections?: DebtCorrection[];
   publishedAt: string;
 }
 
@@ -38,6 +41,30 @@ export function toDebtView(d: Debt, movements: DebtMove[]): DebtView {
   return {
     kind: 'debt', person: d.person, direction: d.direction, label: d.label, currency: d.currency,
     initialAmount: d.initialAmount, ownerRole: d.direction === 'dette' ? 'debtor' : 'creditor',
-    movements, publishedAt: new Date().toISOString(),
+    movements, corrections: d.corrections ?? [], publishedAt: new Date().toISOString(),
   };
+}
+
+const dateFr = (d?: string | null) => (d ? d.split('-').reverse().join('/') : 'aucune');
+/**
+ * Ce qui change d'important entre deux versions d'une dette. Ces changements demandent un motif et restent
+ * dans l'historique : pas de modification silencieuse.
+ */
+export function debtChanges(before: Debt, after: Debt): Omit<DebtCorrection, 'at' | 'reason'>[] {
+  const out: Omit<DebtCorrection, 'at' | 'reason'>[] = [];
+  if (before.initialAmount !== after.initialAmount || before.currency !== after.currency) {
+    out.push({ what: 'Montant initial', before: fmt(before.initialAmount, before.currency), after: fmt(after.initialAmount, after.currency) });
+  }
+  if (before.person.trim() !== after.person.trim()) out.push({ what: 'Personne', before: before.person, after: after.person });
+  if ((before.createdAt ?? '') !== (after.createdAt ?? '')) out.push({ what: 'Date', before: dateFr(before.createdAt), after: dateFr(after.createdAt) });
+  if ((before.dueDate ?? null) !== (after.dueDate ?? null)) out.push({ what: 'Date limite', before: dateFr(before.dueDate), after: dateFr(after.dueDate) });
+  if ((before.rate ?? 0) !== (after.rate ?? 0)) out.push({ what: 'Taux annuel', before: `${before.rate ?? 0} %`, after: `${after.rate ?? 0} %` });
+  return out;
+}
+
+/** Ajoute les corrections à la dette (horodatées, avec le motif). */
+export function withCorrections(before: Debt, after: Debt, reason: string, at = new Date().toISOString()): Debt {
+  const changes = debtChanges(before, after);
+  if (!changes.length) return { ...after, corrections: before.corrections ?? [] };
+  return { ...after, corrections: [...(before.corrections ?? []), ...changes.map((c) => ({ ...c, at, reason: reason.trim() }))] };
 }

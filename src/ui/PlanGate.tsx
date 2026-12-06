@@ -24,7 +24,7 @@ export function Upsell({ feature, title, text, compact }: { feature: Feature; ti
       {!compact && <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Lock size={24} /></span>}
       <div className={compact ? 'text-sm font-bold' : 'mt-4 text-lg font-extrabold'}>{title ?? why?.title ?? 'Fonction réservée'}</div>
       <p className={compact ? 'mt-1 text-sm text-slate-600 dark:text-slate-300' : 'mt-2 text-sm text-slate-500 dark:text-slate-400'}>{text ?? why?.text}</p>
-      <Link to="/abonnement" className={'inline-flex items-center justify-center gap-1.5 rounded-2xl bg-brand-600 font-bold text-white dark:bg-brand-500 dark:text-slate-950 ' + (compact ? 'mt-3 h-10 px-4 text-sm' : 'mt-5 h-12 w-full text-sm')}>
+      <Link to={`/abonnement?formule=${plan.code}`} className={'inline-flex items-center justify-center gap-1.5 rounded-2xl bg-brand-600 font-bold text-white dark:bg-brand-500 dark:text-slate-950 ' + (compact ? 'mt-3 h-10 px-4 text-sm' : 'mt-5 h-12 w-full text-sm')}>
         <Sparkles size={16} className="shrink-0" />Passer à {plan.name}
       </Link>
       <div className={'text-xs text-slate-500 dark:text-slate-400 ' + (compact ? 'mt-1.5' : 'mt-2')}>Dès {plan.month} F par mois</div>
@@ -46,6 +46,6 @@ export function useGuard() {
   return (feature: Feature, action: () => void) => {
     if (p.has(feature)) return action();
     ui.toast(`${WHY[feature]?.title ?? 'Cette fonction'} : disponible avec ${planFor(feature).name}.`, 'info');
-    nav('/abonnement');
+    nav(`/abonnement?formule=${planFor(feature).code}`);
   };
 }

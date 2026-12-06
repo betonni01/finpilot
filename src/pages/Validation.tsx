@@ -4,6 +4,7 @@ import { Button, Card, Field, Input, Select, useUI } from '../ui/ui';
 import { fmtDate, today } from '../engine/date';
 import { fmt, sum } from '../engine/money';
 import { debtMovements, type DebtView } from '../engine/debtShare';
+import { Corrections } from '../ui/Corrections';
 import { digestOf, monthBody, paymentBody, repaymentBody } from '../engine/signDigest';
 import { openShared } from '../engine/shareOpen';
 import { periodsOf, shareLink, toView, type TontineView } from '../engine/tontineShare';
@@ -229,6 +230,7 @@ export function DebtSigns({ boardId, view, owner, ownerSeat, mySeat, stale, onRe
       {stale && <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"><span>Un remboursement n'est pas encore publié.</span>{onRepublish && <Button size="sm" disabled={!!busy} onClick={() => { setBusy('pub'); onRepublish().catch((e) => setErr((e as Error).message)).finally(() => setBusy('')); }}>Republier</Button>}</div>}
       {!owner && mine !== other && <Button size="sm" disabled={!!busy} onClick={async () => { setBusy('claim'); setErr(''); try { await claimSeat(boardId, other); setMine(other); } catch (e) { setErr((e as Error).message); } finally { setBusy(''); } }}>{other === 'creditor' ? "Je suis la personne à qui on doit cet argent" : "Je suis la personne qui doit cet argent"}</Button>}
       {myRole === 'debtor' || myRole === 'creditor' ? <p className="mb-2 text-xs text-slate-500">Tu signes en tant que {side(myRole).toLowerCase()}.</p> : null}
+      {(view.corrections?.length ?? 0) > 0 && <div className="mb-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-500/10"><Corrections list={view.corrections!} /></div>}
       {!view.movements.length && <p className="text-sm text-slate-500">Aucun remboursement pour l'instant.</p>}
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
         {view.movements.map((m) => {

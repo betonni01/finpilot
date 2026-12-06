@@ -128,7 +128,7 @@ export default function Transactions() {
       </div>
 
       {hidden > 0 && range[0] < floor && (
-        <Link to="/abonnement" className="block rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">
+        <Link to="/abonnement?formule=essentiel" className="block rounded-2xl bg-gold-50 px-4 py-3 text-sm text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">
           Avec Free, tu vois les {months} derniers mois. {hidden} opération(s) plus ancienne(s) restent gardées et comptent dans tes soldes. <b>Voir tout l'historique avec Essentiel</b>
         </Link>
       )}

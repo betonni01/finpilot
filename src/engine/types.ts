@@ -50,7 +50,10 @@ export interface Debt {
   initialAmount: number; currency: string; createdAt: DStr; dueDate?: DStr | null;
   rate?: number; priority: 1 | 2 | 3; notes?: string; archived: boolean; docIds?: ID[];
   shareId?: string; shareKey?: string;
+  /** Corrections importantes (montant, devise, personne, dates, taux), jamais effacées : l'autre partie les voit. */
+  corrections?: DebtCorrection[];
 }
+export interface DebtCorrection { at: string; what: string; before: string; after: string; reason: string }
 
 export interface Goal {
   id: ID; name: string; target: number; currency: string; deadline?: DStr | null;
@@ -72,7 +75,7 @@ export interface Cotisation {
   /** suivi en lecture seule pour les autres comptes ; la clé ne quitte pas le coffre */
   shareId?: string; shareKey?: string;
 }
-export type MomoOperator = 'mtn' | 'moov' | 'celtiis';
+export type MomoOperator = 'mtn' | 'moov' | 'celtiis' | 'autre';
 export interface Collect { phone: string; operator: MomoOperator; name: string }
 export interface CotisPayment { id: ID; cotisationId: ID; participantId: ID; period: DStr; amount: number; date: DStr; txId?: ID; note?: string }
 export interface CotisExpense { id: ID; cotisationId: ID; label: string; amount: number; date: DStr; note?: string }

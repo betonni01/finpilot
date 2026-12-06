@@ -14,7 +14,7 @@ import { disableShare, enableShare, loadFollows, publishCotisation, type Follow 
 import { TontineSignMount } from './Validation';
 import { MobilePay } from './Abonnement';
 import { PLANS, usePlan } from '../plan';
-import { OPERATORS, normPhone, prettyPhone, standingOf } from '../engine/standing';
+import { OPERATORS, PHONE_HELP, normPhone, prettyPhone, standingOf } from '../engine/standing';
 import { StandingPill, ToConfirm, answerDeclared, readDeclared, type DeclaredLine } from '../ui/PayShare';
 import type { Cotisation, CotisPayment, Freq, MomoOperator } from '../engine/types';
 
@@ -37,7 +37,7 @@ export default function Cotisations() {
     if (!full) return setForm({});
     const next = PLANS.find((p) => !p.limits.cotisations || p.limits.cotisations > (cap ?? 0)) ?? PLANS[2];
     ui.toast(`Ta formule ${plan.name} permet ${cap} tontine(s) ou cotisation(s). Passe à ${next.name} pour en ajouter.`, 'info');
-    nav('/abonnement');
+    nav(`/abonnement?formule=${next.code}`);
   };
   const wanted = params.get('t');
   const cur = sel ? list.find((c) => c.id === sel) : (list.find((c) => wanted && c.shareId === wanted) ?? list[0]);
@@ -262,7 +262,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
     let collectRow: Cotisation['collect'] = null;
     if (collect.phone.trim()) {
       const phone = normPhone(collect.phone);
-      if (!phone) return ui.toast('Numéro Mobile Money invalide : 10 chiffres, par exemple 01 97 00 00 00.', 'err');
+      if (!phone) return ui.toast(PHONE_HELP, 'err');
       if (!collect.name.trim()) return ui.toast('Indique au nom de qui est le numéro qui encaisse.', 'err');
       collectRow = { phone, operator: collect.operator, name: collect.name.trim() };
     }

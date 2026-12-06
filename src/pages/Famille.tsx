@@ -13,7 +13,7 @@ import {
   parseFamilyLink, readSettings, saveFamilyKey, saveSettings, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState,
 } from '../sync/family';
 import { beninDay, leftToday, limitFor, overLimit, potOf, tampered } from '../engine/familyPot';
-import { OPERATORS, normPhone, prettyPhone } from '../engine/standing';
+import { OPERATORS, PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { PayShareSheet, StandingPill } from '../ui/PayShare';
 import type { MomoOperator } from '../engine/types';
 
@@ -256,7 +256,7 @@ export default function Famille() {
         let collect: FamilySettings['collect'];
         if (phone.trim()) {
           const p = normPhone(phone);
-          if (!p) { ui.toast('Numéro Mobile Money invalide : 10 chiffres, par exemple 01 97 00 00 00.', 'err'); return; }
+          if (!p) { ui.toast(PHONE_HELP, 'err'); return; }
           collect = { holder, name: holderName.trim() || who(holder), operator: op, phone: p };
         }
         await saveSettings(key.key, { ...(settings ?? { currency: cur }), budget: budget ?? 0, currency: cur, share: shareAmt ?? 0, dailyLimit: 0, shareStart: settings?.shareStart ?? today().slice(0, 8) + '01', collect }, undefined, Object.fromEntries(fam.members.map((m) => [m.email, lims[m.email] && lims[m.email]! > 0 ? Math.round(lims[m.email]!) : 0])));

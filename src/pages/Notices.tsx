@@ -34,10 +34,13 @@ export function NoticeBell({ up = false }: { up?: boolean }) {
   }
   return (
     <div className="relative">
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Notifications">
-        <Bell size={18} />
+      <button type="button" onClick={() => setOpen((v) => !v)} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-800 ${unread > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-600 dark:text-slate-300'}`} aria-label={unread > 0 ? `Notifications, ${unread} non lue${unread > 1 ? 's' : ''}` : 'Notifications'}>
+        {/* Une notification non lue : la cloche devient rouge et porte le nombre. */}
+        <span className="relative flex">
+          <Bell size={18} fill={unread > 0 ? 'currentColor' : 'none'} />
+          {unread > 0 && <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-panel">{unread > 9 ? '9+' : unread}</span>}
+        </span>
         <span className="hidden lg:inline">Notifications</span>
-        {unread > 0 && <span className="rounded-full bg-rose-600 px-1.5 text-[10px] font-semibold text-white">{unread}</span>}
       </button>
       {open && up && (
         <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto">

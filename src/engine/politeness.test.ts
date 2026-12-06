@@ -58,6 +58,53 @@ const POLITE: [string, RegExp][] = [
   ['Super', /Parfait|Très bien|D'accord/],
   ['Non merci', /D'accord|Je reste là/],
   ['Je t\'aime', /touche|gentil/],
+  ['Merci pour tout Pito', /plaisir|prie|De rien|remercie/],
+  ['Tu m\'as beaucoup aidé', /plaisir|prie|De rien|remercie/],
+  ['Merci du fond du cœur', /plaisir|prie|De rien|remercie/],
+  ['Que Dieu te garde', /plaisir|prie|De rien|remercie/],
+  ['Bon retour', /^Bonjour Awa/],
+  ['Bonne matinée Pito', /Bonne journée|Au revoir|À bientôt|Bonjour/],
+  ['On est ensemble', /Au revoir|À bientôt|Bonne journée/],
+  ['Bonne continuation', /Au revoir|À bientôt|Bonne journée/],
+  ['Bon vendredi', /Au revoir|À bientôt|Bonne journée/],
+  ['À la prochaine', /Au revoir|À bientôt|Bonne journée/],
+  ['Aide-moi', /Je suis là pour t'aider/],
+  ['Je suis perdu', /Je suis là pour t'aider/],
+  ['Comment ça marche ?', /Je suis là pour t'aider/],
+  ['J\'ai perdu mon père', /condoléances/],
+  ['Ma mère est décédée', /condoléances/],
+  ['On est en deuil', /condoléances/],
+  ['Je suis malade', /Prompt rétablissement/],
+  ['J\'ai le palu', /Prompt rétablissement/],
+  ['Mon enfant est malade', /Prompt rétablissement/],
+  ['Je suis très content', /plaisir|nouvelle|joie/],
+  ['C\'est jour de paie', /plaisir|nouvelle|joie/],
+  ['J\'ai faim', /manger/],
+  ['Il fait chaud', /météo/],
+  ['Il pleut', /météo/],
+  ['Raconte-moi une blague', /😄/],
+  ['Encore une blague', /😄/],
+  ['Dis-moi un proverbe', /«/],
+  ['Encourage-moi', /Courage|décourage|beaucoup/],
+  ['Je n\'arrive pas à économiser', /Courage|décourage|beaucoup/],
+  ['Tu as quel âge ?', /2026/],
+  ['Tu habites où ?', /téléphone/],
+  ['Tu es marié ?', /budget/],
+  ['Tu manges quoi ?', /ne mange pas/],
+  ['Tu parles fon ?', /seulement français/],
+  ['Tu es fâché ?', /Pas du tout/],
+  ['Repose-toi', /Je ne me fatigue jamais/],
+  ['Je reviens', /attends|Je suis là|Re-bonjour/],
+  ['Ça fait longtemps', /revoir/],
+  ['J\'ai peur de ne pas finir le mois', /inquiète/],
+  ['Je m\'ennuie', /point sur ton argent/],
+  ['Toi aussi', /Merci/],
+  ['Félicitations', /Merci/],
+  ['Chante', /chanter/],
+  ['Bonne fête du travail', /Bonne fête/],
+  ['Bonne rentrée', /Bonne fête/],
+  ['Vive le Bénin', /Bonne fête/],
+  ['Tu dors ?', /je suis là/],
 ];
 
 describe('Pito a de bonnes manières', () => {
@@ -76,6 +123,8 @@ describe('Pito a de bonnes manières', () => {
     expect(say('Ça va suffire pour le mois ?').answer).toBeUndefined();
     expect(say('Top 3 de mes dépenses').answer).toBeUndefined();
     expect(say('Combien au maquis ?').rest).toBe('Combien au maquis ?');
+    expect(say('Aide-moi à économiser').answer).toBeUndefined();
+    expect(say('Comment ça marche la tontine ?').answer).toBeUndefined();
   });
 });
 
@@ -96,5 +145,10 @@ describe('au micro, la politesse arrive bien à Pito', () => {
     const heard = cleanTranscript(q);
     expect(heard).not.toBe('');
     expect(parseVoice(heard, ctx).type).toBe('question');
+  });
+  it('une vraie opération reste une opération', () => {
+    expect(parseVoice("j'ai payé 50 mille pour les funérailles de mon oncle", ctx).type).toBe('tx');
+    expect(parseVoice('il fait chaud, eau 200 francs', ctx).type).not.toBe('question');
+    expect(parseVoice('merci, j\'ai payé 500 de zém', ctx).type).toBe('tx');
   });
 });

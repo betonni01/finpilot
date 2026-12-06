@@ -17,7 +17,7 @@ export interface Courtesy {
   lead?: string;
 }
 
-const clean = (s: string) => norm(s).replace(/[?!.,;:…]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+const clean = (s: string) => norm(s).replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[?!.,;:…]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
 
 // Le nom de l'assistant et ses déformations par la reconnaissance vocale, et les petits mots affectueux.
 const NAME = String.raw`(?:pito|pitot|pitaud|piteau|pitou|bito|pitto|petto)`;
@@ -28,26 +28,49 @@ const PLEASE = String.raw`(?:${PLEASE_SOFT}|je t'en prie|je vous en prie|pardon)
 // Formules qu'on enlève au début ou à la fin d'une vraie demande. [catégorie, motif]
 type Kind = 'hello' | 'howareyou' | 'thanks' | 'please' | 'name' | 'sorry' | 'ok' | 'bye';
 const EDGE: [Kind, string][] = [
-  ['hello', String.raw`(?:bonjour|bonsoir|bon matin|bon apres midi|salut|coucou|hello|bjr|bsr|slt|cc|yo|hey|he|eh|bonne arrivee|bienvenue|salam|salamalekoum|salam aleykoum|assalamou alaykoum)`],
+  ['hello', String.raw`(?:bonjour|bonsoir|bon matin|bon apres midi|salut|coucou|hello|bjr|bsr|slt|cc|yo|hey|he|eh|bonne arrivee|bon retour|bonne matinee|bienvenue|wesh|salam|salamalekoum|salam aleykoum|assalamou alaykoum)`],
   ['howareyou', String.raw`(?:(?:ca|sa) va (?:toi|chez toi|la famille|et toi)|(?:ca|sa) va bien (?:toi|et toi)|comment (?:tu vas|vas tu|ca va|allez vous|ca se passe)|tu vas bien|on dit quoi|ca dit quoi|quoi de neuf|la forme|t'es en forme|tu es en forme|comment tu te portes|la famille va bien|et la famille|et le boulot|et le travail|tu as bien dormi|bien dormi|la sante)`],
-  ['thanks', String.raw`(?:merci(?: (?:beaucoup|bien|infiniment|encore|pour tout|pour ton aide|pour l'info|pour la reponse|mille fois|vraiment|hein|oh|o))*|mille mercis|grand merci|un grand merci|je te remercie(?: beaucoup| infiniment)?|je vous remercie|mrc|merci bcp|mci|thanks|thank you|tu es gentil|tu es gentille|t'es gentil|c'est gentil|c'est tres gentil|que dieu te benisse|dieu te benisse|dieu vous benisse)`],
+  ['thanks', String.raw`(?:merci(?: (?:beaucoup|bien|infiniment|encore|pour tout|du fond du coeur|chef|a toi|pour ton aide|pour l'info|pour la reponse|mille fois|vraiment|hein|oh|o))*|mille mercis|grand merci|un grand merci|je te remercie(?: beaucoup| infiniment)?|je vous remercie|mrc|merci bcp|mci|merci chef|merci du fond du coeur|merci pour tout|mes remerciements|je suis reconnaissant|je suis reconnaissante|thanks|thank you|tu m'as (?:beaucoup |bien )?aide|ca m'aide beaucoup|ca m'a aide|tu es un sauveur|tu es mon sauveur|que dieu te garde|dieu te garde|que dieu te le rende|dieu te le rendra|tu es gentil|tu es gentille|t'es gentil|c'est gentil|c'est tres gentil|que dieu te benisse|dieu te benisse|dieu vous benisse)`],
   ['please', PLEASE],
   ['name', VOCATIVE],
   ['sorry', String.raw`(?:excuse moi|excusez moi|desole|desolee|pardon pardon)`],
   ['ok', String.raw`(?:ok|okay|d'accord|dac|daccord|entendu|compris|j'ai compris|bien recu|ah ok|ok ok|ah d'accord)`],
-  ['bye', String.raw`(?:au revoir|a plus(?: tard)?|a toute|a bientot|a demain|a tout a l'heure|bonne nuit|bye(?: bye)?|ciao|tchao|on se voit|on se revoit|bonne journee|bonne soiree|bon apres midi|bon week end|bon weekend|bon dimanche|bonne fin de journee|bonne semaine|bon courage)`],
+  ['bye', String.raw`(?:au revoir|a plus(?: tard)?|a toute|a bientot|a demain|a tout a l'heure|bonne nuit|bye(?: bye)?|ciao|tchao|on se voit|on se revoit|bonne journee|bonne soiree|bon apres midi|bon week end|bon weekend|bon dimanche|bonne fin de journee|bonne semaine|bon courage|a la prochaine|on est ensemble|bonne continuation|bon vent|on se dit a demain|on se parle plus tard|on se reparle|je file|je me sauve|bonne chance|bon lundi|bon mardi|bon mercredi|bon jeudi|bon vendredi|bon samedi|bonne fin de semaine|bon debut de semaine|bonne soiree a toi|bonne journee a toi)`],
 ];
 const EDGE_RE = EDGE.map(([k, p]) => [k, new RegExp(`^(?:${p})\\b\\s*`), new RegExp(`\\s*\\b(?:${p})$`)] as const);
 
 // Messages entiers (après avoir enlevé le nom et « s'il te plaît »).
-type Whole = 'askhow' | 'fine' | 'identity' | 'creator' | 'human' | 'compliment' | 'insult' | 'happy' | 'sad' | 'broke' | 'tired' | 'laugh' | 'wait' | 'here' | 'love' | 'meal' | 'christmas' | 'newyear' | 'feast' | 'birthday' | 'congrats' | 'amen' | 'sorry' | 'night' | 'leave';
+type Whole = 'help' | 'condolences' | 'sick' | 'glad' | 'hungry' | 'weather' | 'joke' | 'proverb' | 'encourage' | 'age' | 'home' | 'married' | 'pitoeat' | 'language' | 'angry' | 'rest' | 'back' | 'longtime' | 'scared' | 'bored' | 'thanksback' | 'sing' | 'feast2' | 'askhow' | 'fine' | 'identity' | 'creator' | 'human' | 'compliment' | 'insult' | 'happy' | 'sad' | 'broke' | 'tired' | 'laugh' | 'wait' | 'here' | 'love' | 'meal' | 'christmas' | 'newyear' | 'feast' | 'birthday' | 'congrats' | 'amen' | 'sorry' | 'night' | 'leave';
 const WHOLE: [Whole, RegExp][] = [
+  ['help', /^(?:aide moi|aidez moi|tu peux m'aider|peux tu m'aider|j'ai besoin d'aide|j'ai besoin de toi|au secours|help|je suis perdu|je suis perdue|je ne comprends pas|je comprends pas|je ne sais pas quoi faire|je sais pas quoi faire|comment ca marche|ca marche comment|comment on fait|je fais comment|par ou commencer|je commence par quoi)$/],
+  ['condolences', /^(?:j'ai (?:un|eu un) deces|il y a (?:eu )?un deces|on a (?:eu )?un deces|on a perdu (?:quelqu'un|un proche)|j'ai perdu (?:mon|ma|un|une) (?:pere|mere|papa|maman|frere|soeur|enfant|fils|fille|oncle|tante|grand pere|grand mere|mari|femme|epouse|cousin|cousine|ami|amie|proche|parent)|(?:mon|ma) (?:pere|mere|papa|maman|frere|soeur|oncle|tante|grand pere|grand mere|mari|femme|cousin|cousine|ami|amie) (?:est )?(?:decede|decedee|mort|morte|parti|partie)|on enterre (?:mon|ma|notre) \S+|je suis en deuil|nous sommes en deuil|on est en deuil)$/],
+  ['sick', /^(?:je suis malade|je suis souffrant|je suis souffrante|j'ai le palu|j'ai le paludisme|j'ai la fievre|j'ai mal a la tete|j'ai mal au ventre|je ne me sens pas bien|(?:mon|ma) (?:enfant|fils|fille|bebe|mari|femme|pere|mere|papa|maman) (?:est )?malade|je suis a l'hopital|je vais a l'hopital)$/],
+  ['glad', /^(?:je suis (?:tres |trop |vraiment )?(?:content|contente|heureux|heureuse|joyeux|joyeuse|ravi|ravie|fier|fiere)|c'est une bonne journee|quelle belle journee|je suis de bonne humeur|tout est bon aujourd'hui|aujourd'hui c'est jour de paie|c'est jour de paie|c'est la paie|le salaire est tombe|le salaire est arrive)$/],
+  ['hungry', /^(?:j'ai faim|j'ai tres faim|j'ai soif|je n'ai pas encore mange|j'ai pas mange)$/],
+  ['weather', /^(?:il fait (?:chaud|froid|beau|tres chaud|trop chaud)|il pleut|il va pleuvoir|quel temps (?:il fait|fait il)|la pluie|c'est la saison des pluies|il fait quel temps|il y a du vent|il fait quel temps demain)$/],
+  ['joke', /^(?:(?:raconte|dis|fais)(?: moi)? une (?:blague|histoire drole)|une blague|une autre blague|encore une blague|fais moi rire|tu connais une blague|blague)$/],
+  ['proverb', /^(?:(?:dis|donne|raconte)(?: moi)? un proverbe|un proverbe|un autre proverbe|une citation|(?:dis|donne)(?: moi)? une citation|une sagesse|dis moi une sagesse)$/],
+  ['encourage', /^(?:(?:encourage|motive)(?: moi)?|donne moi du courage|dis moi quelque chose de gentil|dis moi un mot gentil|remonte moi le moral|j'ai besoin de motivation|je n'y arrive pas|je n'arrive pas a economiser|j'arrive pas a economiser|je n'arrive jamais a economiser)$/],
+  ['age', /^(?:tu as quel age|quel age as tu|quel age tu as|t'as quel age|tu es ne quand|c'est quand ton anniversaire|ton anniversaire c'est quand)$/],
+  ['home', /^(?:tu (?:habites|vis|es) ou|ou (?:est ce que )?tu (?:habites|vis)|tu es d'ou|ou tu es|tu es ou|tu es a cotonou|tu connais cotonou|tu connais le benin|tu connais porto novo|tu connais parakou)$/],
+  ['married', /^(?:tu es (?:marie|mariee|celibataire)|tu as (?:une copine|un copain|une femme|un mari|des enfants)|tu veux te marier|tu veux m'epouser|tu m'aimes|tu es amoureux|tu es amoureuse)$/],
+  ['pitoeat', /^(?:tu manges quoi|tu as mange|tu as deja mange|tu bois quoi|tu dors quand|tu ne dors jamais|tu te reposes quand|tu ne te fatigues pas|tu es fatigue)$/],
+  ['language', /^(?:tu parles (?:fon|goun|yoruba|yoruba|mina|dendi|bariba|ditammari|adja|anglais|english|haoussa|peul)|tu comprends (?:le )?(?:fon|goun|yoruba|mina|dendi|bariba|anglais)|parle (?:fon|anglais|en fon|en anglais)|tu parles quelle langue|tu parles quelles langues)$/],
+  ['angry', /^(?:tu es fache|tu es fachee|tu m'en veux|tu es en colere|tu boudes|ne te fache pas|fache pas)$/],
+  ['rest', /^(?:repose toi|va te reposer|va dormir|dors|tu peux dormir|tu peux te reposer|merci tu peux te reposer)$/],
+  ['back', /^(?:je reviens|je reviens tout de suite|je reviens vite|je reviens apres|reste la|ne bouge pas|je suis la|je suis revenu|je suis revenue|me revoila|me voici|c'est moi|c'est encore moi)$/],
+  ['longtime', /^(?:ca fait longtemps|ca fait un bail|longtemps|depuis longtemps|on ne se voit plus|tu m'as manque|je suis de retour)$/],
+  ['scared', /^(?:j'ai peur|j'ai peur pour (?:mon argent|le mois|la fin du mois)|je m'inquiete|je suis inquiet pour (?:mon argent|le mois)|j'ai peur de ne pas finir le mois)$/],
+  ['bored', /^(?:je m'ennuie|je m'ennuie un peu|je n'ai rien a faire|je suis la a rien faire|on fait quoi|on fait quoi maintenant)$/],
+  ['thanksback', /^(?:felicitations|bravo a toi|toi aussi|a toi aussi|pareillement|de meme|toi de meme|merci a toi aussi|merci toi aussi|bonne chance a toi|bon courage a toi)$/],
+  ['sing', /^(?:chante|chante moi (?:une )?(?:chanson|quelque chose)|tu sais chanter|danse|tu sais danser)$/],
+  ['feast2', /^(?:bonne fete du travail|bonne fete du 1er mai|bonne fete du premier mai|bonne fete de la femme|bonne journee de la femme|bonne fete des femmes|bonne saint valentin|joyeuse saint valentin|bonne rentree(?: scolaire)?|bonne fete de maouloud|bon maouloud|bonne fete du 1er aout|bonne fete du 1 aout|bonne fete nationale|vive le benin|bonne fete des enfants|bonne toussaint|bonne pentecote|bonne assomption|bonne fete de l'aid|bonne fete du mouton)$/],
   ['askhow', /^(?:est ce que )?(?:ca|sa) va(?: bien)?$/],
   ['fine', /^(?:ok|okay|super|parfait|top|cool|genial|tres bien|c'est bon|cest bon|ca marche|ah bon|oui oui|nickel|impeccable|c'est note|note|bien)$/],
   ['identity', /^(?:comment (?:tu t'appelles|t'appelles tu|tu t appelles|tu t'appelle|on t'appelle)|c'est quoi ton (?:nom|prenom)|quel est ton nom|ton nom c'est quoi|tu t'appelles comment|tu t'appelle comment|t'es qui|c'est qui (?:pito|toi)|qui (?:est|c'est) pito|tu es pito)$/],
   ['creator', /^(?:qui t'a (?:cree|creee|fait|fabrique|invente|concu|programme)|qui est ton (?:createur|patron|pere|papa)|tu viens d'ou|tu es de quel pays|tu es (?:beninois|beninoise|d'ou))$/],
   ['human', /^(?:tu es (?:un |une )?(?:humain|humaine|personne|vrai|vraie|robot|machine|homme|femme|garcon|fille)|t'es (?:un |une )?(?:humain|robot|homme|femme)|tu es vivant|tu es reel|tu existes)$/],
-  ['love', /^(?:je t'aime|je t'adore|j'aime (?:bien )?(?:cette (?:app|application)|finpilot|pito|ton travail)|je t'aime bien|tu me plais|on est ensemble)$/],
+  ['love', /^(?:je t'aime|je t'adore|j'aime (?:bien )?(?:cette (?:app|application)|finpilot|pito|ton travail)|je t'aime bien|tu me plais)$/],
   ['compliment', /^(?:(?:tu es|t'es|vous etes) (?:tres |trop |vraiment |super )?(?:fort|forte|intelligent|intelligente|genial|geniale|super|top|le meilleur|la meilleure|bon|bonne|formidable|incroyable|rapide|efficace|serieux|un champion|une championne|cool|sympa|malin|maline)|bravo|bien joue|bon travail|beau travail|chapeau|excellent|tu geres|c'est (?:tres )?(?:bien|top|super|genial|parfait|formidable|excellent) ca|merci tu es (?:fort|top|genial))$/],
   ['insult', /^(?:(?:tu es|t'es|vous etes) (?:vraiment |trop |tres )?(?:nul|nulle|bete|idiot|idiote|con|conne|stupide|inutile|lent|lente|mauvais|mauvaise|naze|debile|fou|folle|sourd|sourde)|tu (?:ne )?comprends rien|tu comprends pas|tu sers a rien|tu ne sers a rien|tu ne sais rien|tu sais rien|ferme la|tais toi|ta gueule|imbecile|idiot|nul|tu m'enerves|tu me fatigues|tu m'enerve|tu me saoules)$/],
   ['happy', /^(?:(?:moi )?(?:ca|sa) va(?: bien| tres bien| bien merci| merci| un peu| un peu un peu| doucement| tranquille| super)?|(?:je vais|moi je vais) (?:bien|tres bien)(?: merci)?|on rend grace(?: a dieu)?|on rend gloire a dieu|dieu merci|grace a dieu|on est la|on est la seulement|tout va bien|ca roule|tranquille|pas mal|on gere|on se bat|on fait avec|la famille va bien|tout le monde va bien|bien et toi|ca va et toi|tres bien et toi|bien merci et toi|ca va merci et toi)$/],
@@ -67,6 +90,21 @@ const WHOLE: [Whole, RegExp][] = [
   ['sorry', /^(?:excuse moi|excusez moi|desole|desolee|pardon|je suis desole|je suis desolee|je me suis trompe|je me suis trompee|c'est ma faute|oups|oops|pardon je me suis trompe)$/],
   ['night', /^(?:bonne nuit|dors bien|fais de beaux reves|a demain matin)$/],
   ['leave', /^(?:c'est tout|c'est fini|c'est tout pour aujourd'hui|je m'en vais|je dois y aller|je te laisse|je pars|rien|rien du tout|non merci|non c'est bon|ca ira|ca suffit|laisse tomber|laisse|stop|arrete)$/],
+];
+
+const JOKES = [
+  'Pourquoi le porte-monnaie est toujours fatigué ? Parce qu\'il travaille du 1er au 5 du mois, et qu\'il se repose le reste du temps ! 😄',
+  'Mon salaire et moi, on est comme deux amis : on se voit une fois par mois, et il repart très vite ! 😄',
+  'Le zém m\'a dit : « Je t\'emmène où tu veux. » Mon porte-monnaie a répondu : « Pas trop loin, hein ! » 😄',
+  'À la fin du mois, mon compte MoMo et moi, on ne se parle plus : il n\'a plus rien à me dire ! 😄',
+  'Pourquoi les tontines sont-elles si fortes ? Parce que chacun pousse un peu, et à la fin quelqu\'un gagne tout ! 😄',
+];
+const PROVERBS = [
+  '« Petit à petit, l\'oiseau fait son nid. » Même une petite épargne chaque semaine finit par compter.',
+  '« Les petits ruisseaux font les grandes rivières. » Mettre un peu de côté souvent vaut mieux que beaucoup une seule fois.',
+  '« Il ne faut pas vendre la peau de l\'ours avant de l\'avoir tué. » Ne dépense pas un argent que tu n\'as pas encore reçu.',
+  '« Mieux vaut prévenir que guérir. » L\'épargne d\'aujourd\'hui te protège des coups durs de demain.',
+  '« Qui veut aller loin ménage sa monture. » Ne dépense pas tout au début du mois.',
 ];
 
 let turn = 0;
@@ -184,6 +222,29 @@ function byeAnswer(n: string, t: ReturnType<typeof timeOfDay>): Answer {
 function whole(k: Whole, n: string, t: ReturnType<typeof timeOfDay>, seen: Set<Kind>, asked = false): Answer {
   const info = (text: string, suggestions?: string[]): Answer => ({ text: [text], level: 'info', ...(suggestions ? { suggestions } : {}) });
   switch (k) {
+    case 'help': return { text: [`Je suis là pour t'aider${n} ! Pose-moi une question simple sur ton argent, par exemple « combien j'ai dépensé ce mois » ou « je peux dépenser combien par jour ». Tu peux aussi me dicter une dépense : « j'ai payé 500 F de zém ».`, 'Pour une question sur l\'application, va dans le menu, **Aide et contact** : tu y trouveras les réponses courantes et notre WhatsApp.'], level: 'info', suggestions: IDEAS, actions: [{ label: 'Aide et contact', to: '/aide' }] };
+    case 'condolences': return info(`Toutes mes condoléances${n}. Que la terre lui soit légère, et beaucoup de courage à toi et à ta famille. 🙏 Quand tu en auras la force, tu pourras noter les frais des funérailles : je t'aiderai à voir où tu en es.`);
+    case 'sick': return info(`Prompt rétablissement${n} ! Prends bien soin de toi et des tiens. 🙏 Si tu as payé des médicaments ou l'hôpital, tu pourras les noter dans Santé quand tu iras mieux.`);
+    case 'glad': return info(pick([`Ça me fait plaisir de te savoir content${n} ! 😊 Profite bien.`, 'Super nouvelle ! 🎉 Et si c\'est la paie, pense à mettre un peu de côté dès maintenant.', `Quelle joie${n} ! Garde ce bon moral.`]), ['Où je peux couper pour économiser ?', 'Je peux dépenser combien par jour ?']);
+    case 'hungry': return info(pick(['Va vite manger alors ! 🍲 Et si tu prends au maquis, pense à le noter.', 'Il faut bien manger pour avoir des forces ! N\'oublie pas de noter ton repas.']));
+    case 'weather': return info('Je ne connais pas la météo : je n\'ai pas accès à Internet, je ne vois que tes comptes. Mais quel que soit le temps, je suis là pour ton argent ! ☀️🌧️');
+    case 'joke': return info(pick(JOKES));
+    case 'proverb': return info(pick(PROVERBS));
+    case 'encourage': return info(pick([`Courage${n} ! Chaque petite somme mise de côté compte. Même 500 F par jour, ça fait 15 000 F à la fin du mois.`, `Tu fais déjà beaucoup en suivant ton argent${n}. Avance petit à petit : l'important, c'est d'être régulier.`, 'Ne te décourage pas ! Commence par une seule catégorie à réduire ce mois, je t\'aide à la trouver.']), ['Où je peux couper pour économiser ?', 'Je peux dépenser combien par jour ?']);
+    case 'age': return info('Je suis tout jeune : je suis né avec FinPilot en 2026 ! Mais j\'apprends vite. 😄');
+    case 'home': return info('J\'habite dans ton téléphone ! 📱 Je suis fait pour le Bénin : je connais le zém, le maquis, la SBEE, la SONEB, MTN MoMo, Moov Money et Celtiis Cash.');
+    case 'married': return info('Haha, mon seul amour, c\'est ton budget ! 😄 Je suis là pour t\'aider à bien gérer ton argent.');
+    case 'pitoeat': return info('Je ne mange pas et je ne dors jamais : je suis toujours prêt quand tu ouvres l\'application ! 😄');
+    case 'language': return info('Pour l\'instant, je parle seulement français. J\'espère apprendre bientôt les langues du Bénin, comme le fon. 🙂');
+    case 'angry': return info('Pas du tout, je ne me fâche jamais ! 😊 Je suis toujours content de t\'aider.');
+    case 'rest': return info('Merci, c\'est gentil ! Je ne me fatigue jamais. Je reste là quand tu as besoin.');
+    case 'back': return info(pick([`D'accord${n}, je t'attends !`, `Je suis là${n}, je ne bouge pas.`, `Re-bonjour${n} ! Que puis-je faire pour toi ?`]));
+    case 'longtime': return info(`Ça fait plaisir de te revoir${n} ! 😊 Tu as des dépenses à noter depuis la dernière fois ?`, IDEAS);
+    case 'scared': return info(`Ne t'inquiète pas${n}, on va regarder ça ensemble. Demande-moi « est-ce que je vais finir le mois ? » et je te dis où tu en es.`, ['Est-ce que je vais finir le mois ?', 'Je peux dépenser combien par jour ?', 'Où je peux couper pour économiser ?']);
+    case 'bored': return info('On peut faire le point sur ton argent ! Par exemple, regarder où part ton argent ce mois-ci.', ["Combien j'ai dépensé ce mois ?", 'Quelle est ma plus grosse dépense ?', 'Raconte-moi une blague']);
+    case 'thanksback': return info(pick(['Merci beaucoup ! 🙂', `Merci${n}, c'est gentil !`]));
+    case 'sing': return info('Je ne sais ni chanter ni danser, désolé ! 😄 Mais je compte très bien. Une question sur ton argent ?');
+    case 'feast2': return info(`Bonne fête${n} ! 🎉 Profite bien de ce jour, et garde un œil sur les dépenses.`);
     // « Ça va ? » est une question ; « ça va » tout court répond à la nôtre. Après « bonjour », c'est une question.
     case 'askhow': return asked || seen.has('hello') ? onlyPolite(new Set<Kind>(['howareyou']), n, t) : whole('happy', n, t, seen);
     case 'fine': return onlyPolite(new Set<Kind>(['ok']), n, t);

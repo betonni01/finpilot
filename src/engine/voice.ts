@@ -3,6 +3,7 @@
  * Le texte vient de la reconnaissance vocale ; le résultat est une intention que l'interface fait confirmer.
  */
 import { addDays, daysInMonth, MONTHS_FR, parts, type DStr } from './date';
+import { courtesy } from './politeness';
 import { toMinor } from './money';
 import type { Cotisation, Account, Category, Debt } from './types';
 
@@ -327,6 +328,9 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   // Navigation
   const nav = t.match(/^(?:ouvre|ouvrir|affiche|afficher|montre|montre moi|va|vas|aller|aller a|aller sur|emmene moi|je veux voir|fais moi voir|retourne|retour|reviens)\b(.*)$/);
   if (nav) { for (const [re, to, label] of PAGES) if (re.test(nav[1])) return { type: 'nav', to, label }; }
+
+  // Politesse et petits mots (« merci Pito », « j'ai perdu mon père », « bonne fête ») : pour l'assistant, sauf s'il y a un montant.
+  if (!amt && courtesy(original).answer) return { type: 'question', text: original };
 
   // Question : laissée à l'assistant. Une opération déjà faite (« j'ai payé… ») reste une opération.
   const recorded = /\b(?:j'ai |je )?(?:paye|payee|achete|achetee|recu|recus|touche|gagne|encaisse|depense|depenses|rembourse|prete|emprunte|retire|retrait|transfere|transfert|pris|mis|envoye|cotise|donne|mange|vendu|depose|achat|facture|perdu|frais)\b/.test(t);

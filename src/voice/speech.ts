@@ -3,10 +3,16 @@ import { db } from '../db/db';
 import { cleanTranscript } from '../engine/voice';
 
 export type Engine = 'auto' | 'browser' | 'local';
-export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean }
-export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'auto', model: 'onnx-community/whisper-tiny', allowRemoteModel: true, speak: true, rate: 1.05, vocalConfirm: true, continuous: false };
+export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean;
+  /** l'app écoute son nom (« Pito ») tant qu'elle est ouverte à l'écran */ wake: boolean }
+export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'auto', model: 'onnx-community/whisper-tiny', allowRemoteModel: true, speak: true, rate: 1.05, vocalConfirm: true, continuous: false, wake: false };
+/** Nom de l'assistant. */
+export const ASSISTANT_NAME = 'Pito';
 export async function getVoicePrefs(): Promise<VoicePrefs> { return { ...DEFAULT_VOICE, ...((await db.meta.get('voice')) as Partial<VoicePrefs> | undefined) }; }
-export async function setVoicePrefs(p: Partial<VoicePrefs>) { await db.meta.put({ ...(await getVoicePrefs()), ...p }); }
+export async function setVoicePrefs(p: Partial<VoicePrefs>) {
+  await db.meta.put({ ...(await getVoicePrefs()), ...p });
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('finpilot-voice-prefs'));
+}
 
 declare const __SINGLE__: boolean;
 // ------------------------------------------------------------------ reconnaissance du navigateur
@@ -67,6 +73,61 @@ function listenBrowser(h: ListenHandlers): Listener {
     stop: () => { clearTimeout(giveUp); try { r.stop(); } catch { finish(); } },
     abort: () => { done = true; clearTimeout(quiet); clearTimeout(giveUp); try { r.abort(); } catch { /* déjà arrêté */ } },
   };
+}
+
+// ------------------------------------------------------------------ réveil par le nom
+/** Façons dont la dictée écrit « Pito ». */
+const WAKE = /\b(?:pito|pitot|pitto|pitau|pitaud|piteau|pitos|pitou|pitho|pithot|bito|bitot|petto)\b/;
+const normW = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}' ]/gu, ' ').replace(/\s+/g, ' ').trim();
+/** Si la phrase contient le nom de l'assistant : ce qui est dit après (« Pito, ouvre mon argent » → « ouvre mon argent »), sinon null. */
+export function wakeAfter(heard: string): string | null {
+  const t = normW(heard);
+  const m = t.match(WAKE);
+  if (!m) return null;
+  return heard.trim().split(/\s+/).slice(t.slice(0, m.index).split(' ').filter(Boolean).length + 1).join(' ').replace(/^[\s,.!?:;-]+/, '').trim();
+}
+export const wakeSupported = () => browserSttSupported();
+/**
+ * Écoute en continu jusqu'à entendre le nom de l'assistant, puis appelle onWake avec la suite de la phrase.
+ * Utilise la reconnaissance du navigateur (Internet) : un modèle hors ligne qui tourne sans arrêt viderait la batterie.
+ */
+export function listenForWake(onWake: (after: string) => void, onFatal: (msg: string) => void): Listener {
+  const C = SRClass();
+  let stopped = false, fails = 0;
+  let r: SR = null;
+  let restart: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    if (stopped || !C) return;
+    r = new C();
+    r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
+    let woke: string | null = null;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const fire = () => { if (stopped || woke === null) return; stopped = true; clearTimeout(settle); try { r.abort(); } catch { /* */ } onWake(woke); };
+    r.onresult = (e: SR) => {
+      fails = 0;
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        for (let k = 0; k < Math.min(3, res.length ?? 1); k++) {
+          const a = wakeAfter(String(res[k]?.transcript ?? ''));
+          if (a === null) continue;
+          woke = a.length > (woke?.length ?? -1) ? a : woke;
+          if (res.isFinal) { fire(); return; }
+          break;
+        }
+      }
+      // Le nom est entendu : on laisse finir la phrase (« Pito, ouvre mon argent ») avant d'ouvrir.
+      if (woke !== null) { clearTimeout(settle); settle = setTimeout(fire, 1100); }
+    };
+    r.onerror = (e: SR) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { stopped = true; onFatal(ERRORS[e.error]); return; }
+      if (e.error === 'network') fails++;
+    };
+    r.onend = () => { if (woke !== null) { fire(); return; } if (!stopped) restart = setTimeout(run, fails > 2 ? 15000 : 300); };
+    try { r.start(); } catch { if (!stopped) restart = setTimeout(run, 2000); }
+  };
+  run();
+  const end = () => { stopped = true; clearTimeout(restart); try { r?.abort(); } catch { /* déjà arrêté */ } };
+  return { stop: end, abort: end };
 }
 
 // ------------------------------------------------------------------ Whisper sur l'appareil

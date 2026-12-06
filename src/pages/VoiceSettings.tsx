@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Mic, Download, Volume2, ShieldCheck, Globe, Cpu } from 'lucide-react';
 import { Badge, Button, Card, Field, Progress, Select, Toggle, useUI, cx } from '../ui/ui';
-import { browserSttSupported, frenchVoices, getVoicePrefs, isLocalModelCached, loadLocalModel, localSttSupported, onModelProgress, setVoicePrefs, speak, ttsSupported, type Engine, type VoicePrefs } from '../voice/speech';
+import { ASSISTANT_NAME, wakeSupported, browserSttSupported, frenchVoices, getVoicePrefs, isLocalModelCached, loadLocalModel, localSttSupported, onModelProgress, setVoicePrefs, speak, ttsSupported, type Engine, type VoicePrefs } from '../voice/speech';
 import { useVoice } from '../voice/VoiceAssistant';
 
 const MODELS: { value: VoicePrefs['model']; label: string; hint: string }[] = [
@@ -81,6 +81,10 @@ export function VoiceSettings() {
       </Card>
       <Card title="Comportement">
         <div className="space-y-3 text-sm">
+          <Toggle checked={p.wake} onChange={(v) => set({ wake: v })} label={`Appeler l'assistant par son nom : dis « ${ASSISTANT_NAME} »`} />
+          {p.wake && <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">{wakeSupported()
+            ? `Quand l'app est ouverte à l'écran, dis « ${ASSISTANT_NAME} » : il répond « Oui, demande-moi » et t'écoute. Tu peux aussi tout dire d'un coup : « ${ASSISTANT_NAME}, combien j'ai dépensé ce mois ». L'écoute s'arrête dès que l'app passe en arrière-plan. Elle passe par la reconnaissance du navigateur (Internet) et use un peu plus la batterie. Sur certains Android, un petit bip peut sonner quand l'écoute se relance.`
+            : `Ce navigateur ne sait pas écouter en continu. Utilise Chrome (Android) ou Safari (iPhone), ou touche le micro.`}</p>}
           <Toggle checked={p.vocalConfirm} onChange={(v) => set({ vocalConfirm: v })} label="Confirmer à la voix (« oui » / « non ») avant d'enregistrer" />
           <Toggle checked={p.continuous} onChange={(v) => set({ continuous: v })} label="Rester à l'écoute après chaque enregistrement (dicter plusieurs opérations)" />
           <p className="text-xs text-slate-500">Une opération dictée n'est jamais enregistrée sans confirmation : à la voix, ou avec le bouton « Confirmer ».</p>

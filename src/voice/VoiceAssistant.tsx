@@ -13,7 +13,8 @@ import { convertBetween, createDebt, deleteTx, executeOccurrence, newTx, recordD
 import { pendingOccurrences } from '../engine/recurrence';
 import { addDays } from '../engine/date';
 import { uid } from '../db/db';
-import { getVoicePrefs, listen, micSupported, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs } from './speech';
+import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, micSupported, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type VoicePrefs } from './speech';
+import { activeProfile } from '../db/profiles';
 import type { Budget, Goal, Rule, Tx } from '../engine/types';
 
 const Ctx = createContext<{ open: (text?: string) => void; supported: boolean }>({ open: () => {}, supported: false });
@@ -22,8 +23,24 @@ export const useVoice = () => useContext(Ctx);
 type Phase = 'idle' | 'listening' | 'processing' | 'confirm' | 'answer' | 'error';
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
-  const [openState, setOpen] = useState<{ n: number; text?: string } | null>(null);
+  const [openState, setOpen] = useState<{ n: number; text?: string; woke?: boolean } | null>(null);
   const open = useCallback((text?: string) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text })), []);
+  // Réveil par le nom : l'app écoute « Pito » seulement quand elle est à l'écran et que l'assistant est fermé.
+  const [wake, setWake] = useState(false);
+  const [visible, setVisible] = useState(typeof document === 'undefined' || document.visibilityState === 'visible');
+  useEffect(() => {
+    const read = () => getVoicePrefs().then((p) => setWake(p.enabled && p.wake && wakeSupported())).catch(() => {});
+    const vis = () => setVisible(document.visibilityState === 'visible');
+    read();
+    window.addEventListener('finpilot-voice-prefs', read);
+    document.addEventListener('visibilitychange', vis);
+    return () => { window.removeEventListener('finpilot-voice-prefs', read); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  useEffect(() => {
+    if (!wake || !visible || openState) return;
+    const l = listenForWake((after) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text: after.length > 2 ? after : undefined, woke: true })), () => setWake(false));
+    return () => l.abort();
+  }, [wake, visible, openState]);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if ((e.key === 'v' || e.key === 'V') && !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]') && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); open(); } };
     window.addEventListener('keydown', h);
@@ -32,14 +49,14 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ open, supported: micSupported() }}>
       {children}
-      {openState && <VoiceSheet key={openState.n} initialText={openState.text} onClose={() => setOpen(null)} />}
+      {openState && <VoiceSheet key={openState.n} initialText={openState.text} woke={openState.woke} onClose={() => setOpen(null)} />}
     </Ctx.Provider>
   );
 }
 
 export function MicButton({ className, size = 20, label }: { className?: string; size?: number; label?: string }) {
   const { open } = useVoice();
-  return <button onClick={() => open()} className={className} aria-label="Assistant vocal" title="Assistant vocal (V)"><Mic size={size} />{label}</button>;
+  return <button onClick={() => open()} className={className} aria-label={`${ASSISTANT_NAME}, l'assistant vocal`} title={`${ASSISTANT_NAME}, l'assistant vocal (V)`}><Mic size={size} />{label}</button>;
 }
 
 interface Pending {
@@ -49,7 +66,7 @@ interface Pending {
   /** budget existant à mettre à jour */ budget?: Budget;
 }
 
-function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText?: string }) {
+function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initialText?: string; woke?: boolean }) {
   const { s, L, main } = useData();
   const ctxRef = useRef({ accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref });
   ctxRef.current = { accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref };
@@ -60,6 +77,8 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
   const [phase, setPhase] = useState<Phase>('idle');
   const [text, setText] = useState('');
   const [partial, setPartial] = useState('');
+  const [greeting, setGreeting] = useState('');
+  const wokeIdle = useRef(!!woke && !initialText);
   const [level, setLevel] = useState(0);
   const [err, setErr] = useState('');
   const [answer, setAnswer] = useState<Answer | null>(null);
@@ -129,6 +148,8 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
         onError: (m) => {
           if (!m) return;
           setLoadPct(null);
+          // Appelé par son nom mais rien demandé ensuite : il se retire sans message d'erreur, comme un assistant de téléphone.
+          if (wokeIdle.current && /rien entendu/i.test(m)) { onClose(); return; }
           if (followUp.current && /rien entendu/i.test(m)) { followUp.current = false; setErr(''); setPhase('idle'); return; }
           if (confirmMode.current && pendingRef.current) { setErr("Je n'ai pas entendu. Dis « oui » ou « non », ou touche Confirmer."); setPhase('confirm'); return; }
           setErr(m); setPhase('error');
@@ -145,6 +166,13 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
   useEffect(() => {
     if (!prefs) return;
     if (initialText) { setText(initialText); handle(initialText); }
+    else if (woke) {
+      // « Pito » : il répond comme un assistant de téléphone, puis écoute la demande.
+      const first = (s.settings.userName || activeProfile().name || '').trim().split(/\s+/)[0];
+      const hello = `Oui${first ? ` ${first}` : ''}, demande-moi.`;
+      setGreeting(hello);
+      (async () => { await say(hello); if (micSupported()) start(); })();
+    }
     else if (micSupported()) start();
     else { setErr("La reconnaissance vocale n'est pas disponible ici : écris ta demande ci-dessous."); setPhase('error'); }
   }, [prefs]); // eslint-disable-line
@@ -214,6 +242,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
   async function handle(raw: string) {
     const t = raw.trim();
     if (!t) return;
+    wokeIdle.current = false;
     setPhase('processing');
     const intent = parseVoice(t, { accounts: s.accounts, categories: s.categories, debts: s.debts, cotisations: s.cotisations, main, ref: L.ref });
     if (intent.type === 'theme') {
@@ -326,7 +355,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
   const listening = phase === 'listening';
   return (
     <>
-      <Modal open={!edit} onClose={() => { listener.current?.abort(); stopSpeaking(); onClose(); }} title={<span className="flex items-center gap-2"><Mic size={18} />Assistant vocal{prefs && <Badge tone="slate">{prefs.engine === 'local' ? 'privé, sur l\'appareil' : prefs.engine === 'browser' ? 'navigateur' : 'automatique'}</Badge>}</span>}>
+      <Modal open={!edit} onClose={() => { listener.current?.abort(); stopSpeaking(); onClose(); }} title={<span className="flex items-center gap-2"><Mic size={18} />{ASSISTANT_NAME}{prefs && <Badge tone="slate">{prefs.engine === 'local' ? 'privé, sur l\'appareil' : prefs.engine === 'browser' ? 'navigateur' : 'automatique'}</Badge>}</span>}>
         <div className="space-y-4">
           <div className="flex flex-col items-center gap-3 py-2">
             <button onClick={() => (listening ? listener.current?.stop() : start(phase === 'confirm'))} disabled={phase === 'processing' || !micSupported()}
@@ -335,7 +364,7 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
               {listening ? <Square size={26} /> : <Mic size={30} />}
             </button>
             <div className="min-h-5 text-center text-sm text-slate-500">
-              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : 'Touche le micro pour parler'}
+              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : greeting || 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : greeting || 'Touche le micro pour parler'}
               {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-500">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}
@@ -372,6 +401,11 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
           </form>
           {phase === 'error' && micSupported() && <div className="flex justify-center"><Button size="sm" variant="soft" icon={<RotateCcw size={14} />} onClick={() => start()}>Réessayer</Button></div>}
           {!pending && !answer && <Examples onPick={(t) => { setText(t); handle(t); }} />}
+          {prefs && !prefs.wake && wakeSupported() && !pending && !answer && (
+            <button type="button" onClick={async () => { await setVoicePrefs({ wake: true }); setPrefs({ ...prefs, wake: true }); ui.toast(`C'est activé : dis « ${ASSISTANT_NAME} » quand l'app est ouverte.`); }} className="w-full rounded-xl bg-brand-50 px-3 py-2.5 text-left text-xs font-semibold text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
+              Astuce : appelle-moi par mon nom, « {ASSISTANT_NAME} », sans toucher l'écran. Touche ici pour l'activer.
+            </button>
+          )}
         </div>
       </Modal>
       <TxForm open={!!edit} onClose={() => { setEdit(null); onClose(); }} initial={edit ?? undefined} />

@@ -62,24 +62,14 @@ export default function Onboarding() {
       <div className="mb-8 text-center">
         <img src={logoFull} alt="FinPilot" className="mx-auto h-20 w-auto dark:rounded-3xl dark:bg-white dark:px-5 dark:py-3" />
         <h1 className="sr-only">FinPilot</h1>
-        {step === -1 && <p className="mt-1 text-sm text-slate-500">Ton argent, tes tontines, tes objectifs.</p>}
+        
       </div>
       {step === -1 && (
-        <div className="space-y-3">
-          {[
-            { icon: <UserPlus size={20} />, t: 'Créer mon compte', d: 'Tes données sur tous tes téléphones', go: () => { setJoinMode(false); setStep(9); } },
-            { icon: <LogIn size={20} />, t: "J'ai déjà un compte", d: 'Je retrouve mes données', go: () => { setJoinMode(true); setStep(9); } },
-          ].map((x) => (
-            <button key={x.t} onClick={x.go} disabled={busy} className="flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-400 dark:bg-slate-900 dark:ring-slate-800">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">{x.icon}</span>
-              <span className="min-w-0 flex-1"><span className="block font-medium">{x.t}</span><span className="block text-sm text-slate-500">{x.d}</span></span>
-              <ChevronRight size={18} className="text-slate-400" />
-            </button>
-          ))}
-          <label className="flex cursor-pointer items-center justify-center gap-1.5 pt-2 text-sm text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"><Upload size={15} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
+        <div className="mx-auto w-full max-w-sm">
+          <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
+          <label className="mt-8 flex cursor-pointer items-center justify-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
         </div>
       )}
-      {step === 9 && (<div className="space-y-3"><ConnectForm join={joinMode} onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} /><Button variant="ghost" onClick={() => setStep(-1)}>Retour</Button></div>)}
       {step === 0 && (
         <Card>
           <div className="space-y-4">

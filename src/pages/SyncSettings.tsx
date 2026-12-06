@@ -62,7 +62,7 @@ export function SyncSettings() {
   );
 }
 
-export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; join?: boolean; onDone?: (r: 'new' | 'joined') => void; title?: string }) {
+export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: SyncConfig; join?: boolean; onDone?: (r: 'new' | 'joined') => void; title?: string; screen?: boolean }) {
   const ui = useUI();
   const [create, setCreate] = useState(!join);
   const [server, setServer] = useState(prev?.server || defaultServer());
@@ -100,14 +100,14 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
     } finally { setBusy(false); }
   }
   if (forgot) return <ForgotPassword server={server} email={login} onBack={() => setForgot(false)} />;
-  return (
-    <Card title={title ?? 'Mon compte FinPilot'}>
-      <form onSubmit={(e) => { e.preventDefault(); void go(); }} className="space-y-3">
-        <Tabs value={create ? 'new' : 'join'} onChange={(v) => { setCreate(v === 'new'); setMismatch(false); }} items={[{ value: 'new', label: 'Créer mon compte' }, { value: 'join', label: "J'ai déjà un compte" }]} />
+  const switchTo = (c: boolean) => { setCreate(c); setMismatch(false); };
+  const form = (
+      <form onSubmit={(e) => { e.preventDefault(); void go(); }} className={screen ? 'space-y-4' : 'space-y-3'}>
+        {!screen && <Tabs value={create ? 'new' : 'join'} onChange={(v) => switchTo(v === 'new')} items={[{ value: 'new', label: 'Créer mon compte' }, { value: 'join', label: "J'ai déjà un compte" }]} />}
         {closed && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Les inscriptions sont fermées pour le moment.</p>}
         {info?.first_user && create && <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-500/10 dark:text-brand-300">Premier compte : il sera administrateur.</p>}
         <Field label="Téléphone ou e-mail"><Input autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="01 97 12 34 56" required /></Field>
-        <Field label="Mot de passe" hint={create ? '8 caractères minimum' : <button type="button" className="text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button>}><SecretInput autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
+        <Field label="Mot de passe" hint={create ? '8 caractères minimum' : <span className="flex justify-end"><button type="button" className="font-semibold text-brand-600 hover:underline" onClick={() => setForgot(true)}>Mot de passe oublié ?</button></span>}><SecretInput autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
         {needInvite && <Field label="Code d'invitation" hint="Demande-le à la personne qui t'a fait découvrir FinPilot."><Input value={invite} onChange={(e) => setInvite(e.target.value.toUpperCase())} placeholder="ex. K7Q2M9XH4P" required className="font-mono tracking-wider" /></Field>}
         {mismatch && (
           <div className="space-y-2 rounded-2xl bg-amber-50 p-3 text-sm dark:bg-amber-500/10">
@@ -123,7 +123,7 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
             </div>
           </div>
         )}
-        <button type="button" className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => setAdvanced((v) => !v)}>{advanced ? 'Masquer' : 'Avancé'}</button>
+        {!screen && <button type="button" className="text-xs font-semibold text-slate-500 hover:underline" onClick={() => setAdvanced((v) => !v)}>{advanced ? 'Masquer' : 'Avancé'}</button>}
         {advanced && (
           <div className="space-y-3 rounded-2xl bg-slate-50 p-3 text-sm dark:bg-white/5">
             <Field label="Adresse du serveur" hint={infoErr ? <span className="text-rose-600">{infoErr}</span> : info ? <span className="text-emerald-600">Serveur joignable</span> : undefined}><Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="https://…" required /></Field>
@@ -137,10 +137,23 @@ export function ConnectForm({ prev, join, onDone, title }: { prev?: SyncConfig; 
             )}
           </div>
         )}
-        <Button variant="primary" className="w-full" disabled={busy || closed} type="submit" icon={<Cloud size={15} />}>{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Me connecter'}</Button>
+        {screen
+          ? <button type="submit" disabled={busy || closed} className="w-full rounded-2xl bg-brand-600 py-3.5 text-base font-bold text-white shadow-lg shadow-brand-900/20 transition active:scale-[.99] disabled:opacity-40">{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Se connecter'}</button>
+          : <Button variant="primary" className="w-full" disabled={busy || closed} type="submit" icon={<Cloud size={15} />}>{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Me connecter'}</Button>}
       </form>
-    </Card>
   );
+  if (screen) return (
+    <div>
+      <h2 className="text-2xl font-extrabold tracking-tight">{create ? 'Créer un compte' : 'Connexion'}</h2>
+      <p className="mt-1 mb-6 text-sm text-slate-500">{create ? 'Gratuit, en moins d\'une minute.' : 'Content de te revoir.'}</p>
+      {form}
+      <p className="mt-6 text-center text-sm text-slate-500">
+        {create ? 'Déjà un compte ? ' : 'Pas encore de compte ? '}
+        <button type="button" className="font-bold text-brand-700 dark:text-brand-300" onClick={() => switchTo(!create)}>{create ? 'Se connecter' : 'Créer un compte'}</button>
+      </p>
+    </div>
+  );
+  return <Card title={title ?? 'Mon compte FinPilot'}>{form}</Card>;
 }
 
 function ForgotPassword({ server, email: e0, onBack }: { server: string; email: string; onBack: () => void }) {

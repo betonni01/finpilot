@@ -17,7 +17,7 @@ import { PLANS, usePlan } from '../plan';
 import { useGuard } from '../ui/PlanGate';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone, standingOf } from '../engine/standing';
 import { StandingPill, ToConfirm, answerDeclared, readDeclared, type DeclaredLine } from '../ui/PayShare';
-import type { Cotisation, CotisPayment, Freq, MomoOperator } from '../engine/types';
+import type { Cotisation, CotisPayment, Freq, MomoOperator, Participant } from '../engine/types';
 
 const TYPES = [{ value: 'tontine', label: 'Tontine' }, { value: 'amis', label: 'Entre amis' }, { value: 'association', label: 'Association' }, { value: 'famille', label: 'Famille' }, { value: 'evenement', label: 'Événement' }, { value: 'projet', label: 'Projet collectif' }, { value: 'autre', label: 'Autre' }];
 
@@ -117,6 +117,17 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
   const allPeriods = periodsOf(c, L.ref);
   return (
     <div className="space-y-4">
+      {(() => {
+        // Avant le 1er versement : rappeler les numéros qui manquent (invitations et rappels en dépendent).
+        const missing = c.participants.filter((p) => p.id !== c.myParticipantId && !p.phone && !/^moi$/i.test(p.name));
+        if (!missing.length || pays.length) return null;
+        return (
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+            <span className="min-w-0 flex-1">Avant le premier versement, ajoute le numéro de {missing.slice(0, 3).map((p) => p.name).join(', ')}{missing.length > 3 ? ` et ${missing.length - 3} autre(s)` : ''}. Ils recevront l'invitation et les rappels.</span>
+            <Button size="sm" onClick={onEdit}>Ajouter les numéros</Button>
+          </div>
+        );
+      })()}
       <ToConfirm lines={toConfirm} names={Object.fromEntries(c.participants.map((p) => [p.id, p.name]))} currency={c.currency} onAnswer={onAnswer} />
       {(mine || c.collect) && (
         <div className="soft rounded-3xl bg-white p-4 dark:bg-panel">
@@ -183,6 +194,18 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
           {c.shareId && c.shareKey ? (
             <>
               <Field label="Lien à envoyer"><Input readOnly value={shareLink(c.shareId, c.shareKey)} onFocus={(e) => e.target.select()} /></Field>
+              {c.participants.some((p) => p.phone && p.id !== c.myParticipantId) && (
+                <ul className="divide-y divide-slate-100 rounded-xl bg-slate-50 px-3 text-sm dark:divide-slate-800 dark:bg-slate-800/50">
+                  {c.participants.filter((p) => p.phone && p.id !== c.myParticipantId).map((p) => (
+                    <li key={p.id} className="flex items-center justify-between gap-2 py-2">
+                      <span className="min-w-0"><span className="block truncate font-medium">{p.name}</span><span className="text-xs text-slate-500">{prettyPhone(p.phone!)}{p.invitedPhone === p.phone ? ' · invitation déposée' : ''}</span></span>
+                      <a className="inline-flex h-9 shrink-0 items-center rounded-xl bg-[#25d366] px-3 text-xs font-bold text-white" target="_blank" rel="noreferrer"
+                        href={`https://wa.me/${p.phone!.replace(/\D/g, '')}?text=${encodeURIComponent(`Bonjour ${p.name}, voici le suivi de la tontine « ${c.name} » sur FinPilot : ${shareLink(c.shareId!, c.shareKey!)}`)}`}>WhatsApp</a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-slate-500">Si un membre a FinPilot avec ce numéro vérifié, il trouve aussi l'invitation dans l'application. Envoie quand même le lien : on ne peut pas savoir qui est inscrit.</p>
               <div className="flex flex-wrap gap-2">
                 <Button onClick={() => navigator.clipboard.writeText(shareLink(c.shareId!, c.shareKey!)).then(() => ui.toast('Lien copié'))}>Copier le lien</Button>
                 <Button variant="ghost" disabled={sharing} onClick={async () => { setSharing(true); setShareErr(''); try { await publishCotisation(c); ui.toast('Suivi mis à jour'); } catch (e) { setShareErr((e as Error).message); } finally { setSharing(false); } }}>Republier</Button>
@@ -242,6 +265,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
   const ui = useUI();
   const [c, setC] = useState<Partial<Cotisation>>({});
   const [names, setNames] = useState('');
+  const [phones, setPhones] = useState<Record<string, string>>({});
   const [mine, setMine] = useState(true);
   const [collect, setCollect] = useState<{ name: string; operator: MomoOperator; phone: string }>({ name: '', operator: 'mtn', phone: '' });
   useEffect(() => {
@@ -249,6 +273,7 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
     setCollect({ name: initial.collect?.name ?? '', operator: initial.collect?.operator ?? 'mtn', phone: initial.collect?.phone ? prettyPhone(initial.collect.phone).replace('+229 ', '') : '' });
     setC({ type: 'tontine', currency: main, freq: 'monthly', startDate: today(), collective: true, archived: false, accountId: o.accounts[0]?.value, ...initial });
     setNames(initial.participants ? initial.participants.map((p) => p.name).join('\n') : 'Moi\n');
+    setPhones(Object.fromEntries((initial.participants ?? []).filter((p) => p.phone).map((p) => [p.name, prettyPhone(p.phone!)])));
     setMine(initial.id ? !!initial.myParticipantId : true);
   }, [initial]); // eslint-disable-line
   const set = (p: Partial<Cotisation>) => setC((x) => ({ ...x, ...p }));
@@ -268,7 +293,14 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
       if (!collect.name.trim()) return ui.toast('Indique au nom de qui est le numéro qui encaisse.', 'err');
       collectRow = { phone, operator: collect.operator, name: collect.name.trim() };
     }
-    const participants = list.map((n, i) => ({ id: old.find((p) => p.name === n)?.id ?? uid(), name: n, order: i + 1 }));
+    const participants: Participant[] = [];
+    for (const [i, n] of list.entries()) {
+      const prev = old.find((p) => p.name === n);
+      const typed = (phones[n] ?? '').trim();
+      const phone = typed && !/^moi$/i.test(n) ? normPhone(typed) : undefined;
+      if (typed && !/^moi$/i.test(n) && !phone) return ui.toast(`Numéro de ${n} : ${PHONE_HELP}`, 'err');
+      participants.push({ id: prev?.id ?? uid(), name: n, order: i + 1, ...(phone ? { phone } : {}), ...(prev?.invitedPhone && prev.invitedPhone === phone ? { invitedPhone: phone } : {}) });
+    }
     const me = mine ? (participants.find((p) => /^moi$/i.test(p.name)) ?? participants[0]) : undefined;
     const row = { id: uid(), createdAt: nowIso(), ...c, participants, myParticipantId: me?.id ?? null, collect: collectRow } as Cotisation;
     await saveCotisation(row, mine && !!c.accountId);
@@ -282,6 +314,18 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
         <div className="grid grid-cols-3 gap-3"><Field label="Montant par participant"><MoneyInput value={c.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={c.currency ?? main} /></Field><Field label="Devise"><Select value={c.currency} onChange={(e) => set({ currency: e.target.value })} options={currencyOptions} /></Field><Field label="Fréquence"><Select value={c.freq} onChange={(e) => set({ freq: e.target.value as Freq })} options={(['once', 'weekly', 'monthly', 'quarterly', 'yearly'] as Freq[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} /></Field></div>
         <div className="grid grid-cols-3 gap-3"><Field label={c.freq === 'once' ? 'Date limite' : 'Premier versement'}><Input type="date" value={c.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value })} /></Field><Field label="Fin"><Input type="date" value={c.endDate ?? ''} onChange={(e) => set({ endDate: e.target.value || null })} /></Field><Field label="Organisateur"><Input value={c.organizer ?? ''} onChange={(e) => set({ organizer: e.target.value })} /></Field></div>
         <Field label="Participants (un par ligne, dans l'ordre des bénéficiaires)" hint={`Écris « Moi » pour ta propre participation.${seats ? ` ${names.split('\n').filter((n) => n.trim()).length}/${seats} membres avec ta formule ${plan.name}.` : ''}`}><Textarea rows={5} value={names} onChange={(e) => setNames(e.target.value)} /></Field>
+        {names.split('\n').some((n) => n.trim() && !/^moi$/i.test(n.trim())) && (
+          <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+            <div className="text-sm font-semibold">Numéros des membres</div>
+            <p className="text-xs text-slate-500">Facultatif, tu peux les ajouter plus tard. Un membre qui a FinPilot reçoit l'invitation dans l'application ; sinon tu lui envoies le lien. Les numéros restent chez toi, ils ne sont pas montrés aux autres membres.</p>
+            {[...new Set(names.split('\n').map((n) => n.trim()).filter((n) => n && !/^moi$/i.test(n)))].map((n) => (
+              <div key={n} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-2">
+                <span className="truncate text-sm">{n}</span>
+                <Input inputMode="tel" value={phones[n] ?? ''} onChange={(e) => setPhones((x) => ({ ...x, [n]: e.target.value }))} placeholder="01 97 00 00 00" aria-label={`Numéro de ${n}`} />
+              </div>
+            ))}
+          </div>
+        )}
         <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
           <Toggle checked={mine} onChange={setMine} label="Je participe : ajouter ma part à mes paiements prévus" />
           {mine && <Field label="Compte débité pour ma part"><Select value={c.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>}

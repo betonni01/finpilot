@@ -50,6 +50,8 @@ export interface Debt {
   initialAmount: number; currency: string; createdAt: DStr; dueDate?: DStr | null;
   rate?: number; priority: 1 | 2 | 3; notes?: string; archived: boolean; docIds?: ID[];
   shareId?: string; shareKey?: string;
+  /** numéro de l'autre personne (facultatif, jamais publié) et numéro déjà invité */
+  phone?: string; invitedPhone?: string;
   /** Corrections importantes (montant, devise, personne, dates, taux), jamais effacées : l'autre partie les voit. */
   corrections?: DebtCorrection[];
 }
@@ -62,7 +64,13 @@ export interface Goal {
 }
 export interface GoalMove { id: ID; goalId: ID; date: DStr; amount: number; note?: string; txId?: ID; createdAt: string }
 
-export interface Participant { id: ID; name: string; order?: number }
+export interface Participant {
+  id: ID; name: string; order?: number;
+  /** numéro du membre (+229…), facultatif ; jamais publié dans le suivi */
+  phone?: string;
+  /** numéro auquel l'invitation a déjà été déposée (pour ne pas la renvoyer) */
+  invitedPhone?: string;
+}
 export interface Cotisation {
   id: ID; name: string; type: 'tontine' | 'association' | 'famille' | 'evenement' | 'projet' | 'amis' | 'autre';
   organizer?: string; amount: number; currency: string; freq: Freq; startDate: DStr; endDate?: DStr | null;
@@ -132,6 +140,8 @@ export interface Settings {
   budgetAlerts: number[]; variableMode: 'auto' | 'manual' | 'off'; manualDailyVariable?: number;
   lastBackupAt?: string | null; onboarded: boolean; userName?: string; horizonDays: number;
   notifications: boolean; reminderDays: number;
+  /** clés de la boîte d'invitations (la privée ne quitte jamais les données chiffrées) */
+  mailboxKey?: { pub: JsonWebKey; priv: JsonWebKey };
 }
 
 export interface AuditEntry { id?: number; at: string; entity: string; entityId: string; action: 'create' | 'update' | 'delete'; summary: string; before?: unknown; after?: unknown }

@@ -298,8 +298,11 @@ export function DebtSignMount({ d }: { d: Debt }) {
       <Field label="Lien à envoyer"><Input readOnly value={shareLink(d.shareId, d.shareKey)} onFocus={(e) => e.target.select()} /></Field>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => navigator.clipboard.writeText(shareLink(d.shareId!, d.shareKey!)).then(() => ui.toast('Lien copié'))}>Copier le lien</Button>
+        <a className="inline-flex h-11 items-center rounded-xl bg-[#25d366] px-4 text-sm font-bold text-white" target="_blank" rel="noreferrer"
+          href={`https://wa.me/${(d.phone ?? '').replace(/\D/g, '')}?text=${encodeURIComponent(`Bonjour ${d.person}, voici le suivi de notre dette sur FinPilot : ${shareLink(d.shareId!, d.shareKey!)}`)}`}>WhatsApp</a>
         <Button variant="ghost" disabled={busy} onClick={async () => { setBusy(true); try { await disableDebtShare(d); setRemote(null); ui.toast('Suivi coupé'); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); } }}>Couper le suivi</Button>
       </div>
+      {d.phone && <p className="text-xs text-slate-500">{d.invitedPhone === d.phone ? 'Invitation déposée pour ce numéro. ' : ''}Si {d.person} a FinPilot avec ce numéro vérifié, l'invitation l'attend dans l'application. Envoie quand même le lien.</p>}
       {moveErr && <p className="text-sm text-rose-600">{moveErr}</p>}
       {err && <p className="text-sm text-rose-600">{err}</p>}
       {remote && (

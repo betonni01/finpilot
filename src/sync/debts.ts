@@ -17,6 +17,7 @@ export async function publishDebt(d: Debt, opts?: { notify?: boolean; title?: st
   const owner_seat = d.direction === 'dette' ? 'debtor' : 'creditor';
   await api(`/shares/${d.shareId}/`, { method: 'PUT', body: JSON.stringify({ payload, owner_seat }) });
   emitSharePublished(d.shareId);
+  await inviteDebtor(d.id).catch(() => {});
   if (opts?.notify) {
     await notifyBoard(d.shareId, {
       title: opts.title ?? 'Dette à vérifier',
@@ -24,6 +25,20 @@ export async function publishDebt(d: Debt, opts?: { notify?: boolean; title?: st
       path: '/dettes',
     }).catch(() => {});
   }
+}
+
+/** L'autre personne de la dette reçoit une invitation si on a son numéro (jamais de « numéro inscrit » affiché). */
+export async function inviteDebtor(debtId: string) {
+  const d = await db.debts.get(debtId);
+  if (!d?.shareId || !d.shareKey || !d.phone || d.phone === d.invitedPhone) return false;
+  const { inviteByPhone } = await import('./mailbox');
+  const from = (await db.settings.get('main'))?.userName ?? '';
+  // Si je dois l'argent, l'autre est le créancier ; si on me doit, l'autre est le débiteur.
+  const seat = d.direction === 'dette' ? 'creditor' : 'debtor';
+  await inviteByPhone(d.phone, { kind: 'debt', id: d.shareId, key: d.shareKey, seat, title: d.label || 'Dette entre vous', from });
+  const fresh = (await db.debts.get(debtId)) ?? d;
+  await save('debts', { ...fresh, invitedPhone: d.phone }, 'Invitation envoyée');
+  return true;
 }
 
 export async function enableDebtShare(d: Debt) {

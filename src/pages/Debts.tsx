@@ -16,6 +16,7 @@ import { parseShareRef } from '../engine/tontineShare';
 import { loadFollows, type Follow } from '../sync/tontine';
 import { DebtSignMount } from './Validation';
 import { exportRows } from '../ui/exporters';
+import { PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { useGuard } from '../ui/PlanGate';
 import type { Debt, Rule } from '../engine/types';
 
@@ -107,7 +108,8 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
   const [acc, setAcc] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [reason, setReason] = useState('');
-  useEffect(() => { if (initial) { setD({ currency: main, createdAt: today(), priority: 2, archived: false, ...initial }); setCash(false); setAcc(o.accounts[0]?.value ?? ''); setFile(null); setReason(''); } }, [initial]); // eslint-disable-line
+  const [phone, setPhone] = useState('');
+  useEffect(() => { if (initial) { setD({ currency: main, createdAt: today(), priority: 2, archived: false, ...initial }); setCash(false); setAcc(o.accounts[0]?.value ?? ''); setFile(null); setReason(''); setPhone(initial.phone ? prettyPhone(initial.phone) : ''); } }, [initial]); // eslint-disable-line
   const set = (p: Partial<Debt>) => setD((x) => ({ ...x, ...p }));
   const dette = d.direction === 'dette';
   // Une correction importante (montant, personne, dates, taux) d'une dette existante demande un motif, gardé dans l'historique.
@@ -116,7 +118,9 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
   async function submit() {
     if (!d.person?.trim() || !d.initialAmount) return ui.toast('Personne et montant requis', 'err');
     if (changes.length && reason.trim().length < 3) return ui.toast('Indique le motif de la correction : il sera visible dans l\'historique.', 'err');
-    let row = { id: uid(), ...d, person: d.person.trim() } as Debt;
+    const tel = phone.trim() ? normPhone(phone) : undefined;
+    if (phone.trim() && !tel) return ui.toast(PHONE_HELP, 'err');
+    let row = { id: uid(), ...d, person: d.person.trim(), phone: tel } as Debt;
     if (old) row = withCorrections(old, row, reason);
     if (file) row.docIds = [...(row.docIds ?? []), (await addDoc(file, dette ? 'Reconnaissances de dette' : 'Preuves de prêt', { type: 'debt', id: row.id })).id];
     if (old) {
@@ -145,6 +149,7 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
           <Field label={dette ? 'Créancier' : 'Personne concernée'}><Input value={d.person ?? ''} onChange={(e) => set({ person: e.target.value })} autoFocus /></Field>
           <Field label="Objet"><Input value={d.label ?? ''} onChange={(e) => set({ label: e.target.value })} placeholder="ex. avance loyer" /></Field>
         </div>
+        <Field label={`Numéro de ${d.person?.trim() || 'cette personne'} (facultatif)`} hint="Avec le suivi partagé, elle reçoit l'invitation dans FinPilot si elle l'utilise. Sinon, tu lui envoies le lien."><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Montant initial"><MoneyInput value={d.initialAmount ?? null} onChange={(v) => set({ initialAmount: v ?? 0 })} currency={d.currency ?? main} /></Field>
           <Field label="Devise"><Select value={d.currency} onChange={(e) => set({ currency: e.target.value })} options={currencyOptions} /></Field>

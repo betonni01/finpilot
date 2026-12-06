@@ -39,6 +39,7 @@ export async function publishCotisation(c: Cotisation, opts?: { notify?: boolean
   const payload = sealView(c.shareKey, toView(c, payments, expenses));
   const res = await api(`/shares/${c.shareId}/`, { method: 'PUT', body: JSON.stringify({ payload, owner_seat: 'organizer' }) }) as { updated_at: string };
   emitSharePublished(c.shareId);
+  await inviteMembers(c.id).catch(() => {});
   if (opts?.notify) {
     await notifyBoard(c.shareId, {
       title: 'Tontine à vérifier',
@@ -47,6 +48,28 @@ export async function publishCotisation(c: Cotisation, opts?: { notify?: boolean
     }).catch(() => {});
   }
   return res;
+}
+
+/** Dépose une invitation chiffrée pour chaque membre qui a un numéro et ne l'a pas encore reçue.
+ *  On ne sait jamais si le numéro est inscrit : le lien reste à envoyer soi-même (WhatsApp, SMS). */
+export async function inviteMembers(cotisationId: string) {
+  const c = await db.cotisations.get(cotisationId);
+  if (!c?.shareId || !c.shareKey) return 0;
+  const todo = c.participants.filter((p) => p.phone && p.phone !== p.invitedPhone && p.id !== c.myParticipantId);
+  if (!todo.length) return 0;
+  const { inviteByPhone } = await import('./mailbox');
+  const from = (await db.settings.get('main'))?.userName ?? '';
+  const done = new Set<string>();
+  for (const p of todo) {
+    try {
+      await inviteByPhone(p.phone!, { kind: 'tontine', id: c.shareId, key: c.shareKey, seat: p.id, title: c.name, from });
+      done.add(p.id);
+    } catch { /* on réessaiera à la prochaine publication */ }
+  }
+  if (!done.size) return 0;
+  const fresh = (await db.cotisations.get(cotisationId)) ?? c;
+  await save('cotisations', { ...fresh, participants: fresh.participants.map((p) => done.has(p.id) ? { ...p, invitedPhone: p.phone } : p) }, 'Invitations envoyées aux membres');
+  return done.size;
 }
 
 export async function enableShare(c: Cotisation) {

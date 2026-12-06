@@ -345,9 +345,19 @@ def _notify(user, kind, ctx, channels=None, force=False):
                 msg.status, msg.attempts, msg.error = "failed", 1, str(exc)[:300]
             msg.save()
         elif channel == "sms":
-            # Aucun fournisseur SMS n'est appelé sans clé. Le message reste en file, visible du support.
-            msg.status = "queued"
-            msg.save(update_fields=["status"])
+            from .sms import SmsError, redact, send_sms, sms_enabled
+            # Le code ne reste jamais en base : le support voit seulement « Code FINPILOT : •••••• ».
+            msg.body = redact(body)
+            if prof and prof.phone and sms_enabled():
+                try:
+                    send_sms(prof.phone, body)
+                    msg.status, msg.sent_at, msg.attempts = "sent", timezone.now(), 1
+                except SmsError as exc:
+                    msg.status, msg.attempts, msg.error = "failed", 1, str(exc)[:300]
+            else:
+                # Pas de fournisseur réglé : rien ne part, le message reste en file (visible du support, sans le code).
+                msg.status = "queued"
+            msg.save()
 
 
 def notify(user, kind, ctx, channels=None, force=False):

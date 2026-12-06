@@ -45,6 +45,7 @@ const Analyses = lazy(() => import('./pages/Analyses'));
 const Documents = lazy(() => import('./pages/Documents'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const Assistant = lazy(() => import('./pages/Assistant'));
+const Invitations = lazy(() => import('./pages/Invitations'));
 const Journal = lazy(() => import('./pages/Journal'));
 const Aide = lazy(() => import('./pages/Aide'));
 const Suivi = lazy(() => import('./pages/Suivi'));
@@ -244,6 +245,7 @@ function Shell() {
               <Route path="/abonnement" element={<Abonnement />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
+              <Route path="/invitations" element={<Invitations />} />
               <Route path="*" element={<Home />} />
             </Routes>
             </div>

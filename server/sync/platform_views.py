@@ -1,5 +1,6 @@
 """API utilisateur (abonnement, paiement, sécurité) et back-office /api/pilotage/."""
 import csv
+from datetime import timedelta
 import hmac
 import hashlib
 import io
@@ -350,8 +351,12 @@ def auth_profile(request):
     prof = profile_of(request.user)
     if request.method == "PATCH":
         if "phone" in request.data:
-            phone = "".join(ch for ch in str(request.data.get("phone", "")) if ch.isdigit() or ch == "+")[:24]
-            if phone and phone != prof.phone:
+            from .identity import is_phone, normalize_login
+            raw = str(request.data.get("phone", "")).strip()
+            phone = normalize_login(raw) if raw else ""
+            if phone and not is_phone(phone):
+                return _err("Numéro invalide. Écris-le avec l'indicatif du pays, par exemple +229 01 97 12 34 56.")
+            if phone != prof.phone:
                 prof.phone = phone
                 prof.phone_verified_at = None
                 prof.notify_sms = False
@@ -389,19 +394,33 @@ def verify_email_confirm(request):
     return Response(account_public(request.user))
 
 
+# Codes SMS : au plus 5 par heure et par compte, 8 par jour vers un même numéro (chaque SMS coûte).
+SMS_PER_HOUR, SMS_PER_NUMBER_DAY = 5, 8
+
+
 @api_view(["POST"])
 def verify_phone(request):
+    from .identity import is_phone
+    from .sms import sms_enabled
     prof = profile_of(request.user)
+    if not prof.phone and is_phone(request.user.username):
+        prof.phone = request.user.username  # compte créé avec son numéro
+        prof.save(update_fields=["phone"])
     if not prof.phone:
         return _err("Enregistre d'abord un numéro.")
+    now = timezone.now()
+    from .platform_models import VerifyCode
+    if VerifyCode.objects.filter(user=request.user, purpose="phone", created_at__gte=now - timedelta(hours=1)).count() >= SMS_PER_HOUR:
+        return _err("Trop de codes demandés. Réessaie dans une heure.", 429)
+    tail = mask_phone(prof.phone)
+    if OutboundMessage.objects.filter(channel="sms", kind="security", destination=tail, created_at__gte=now - timedelta(days=1)).count() >= SMS_PER_NUMBER_DAY:
+        return _err("Trop de codes envoyés à ce numéro aujourd'hui. Réessaie demain.", 429)
     code = issue_code(request.user, "phone", digits=6)
-    notify(request.user, "security", {"message": f"Code FINPILOT : {code}"}, ("sms",), force=True)
     # Le SMS de vérification part même si la préférence SMS est encore coupée.
-    msg = OutboundMessage.objects.filter(user=request.user, channel="sms").order_by("-id").first()
-    if msg:
-        msg.body = f"Code FINPILOT : {code}"
-        msg.save(update_fields=["body"])
-    out = {"sent": True, "phone": mask_phone(prof.phone)}
+    notify(request.user, "security", {"message": f"Code FINPILOT : {code}. Ne le donne à personne."}, ("sms",), force=True)
+    out = {"sent": sms_enabled(), "phone": tail}
+    if not sms_enabled():
+        out["detail"] = "L'envoi de SMS n'est pas encore ouvert. La vérification du numéro arrive bientôt."
     if dev_codes():
         out["dev_code"] = code
     return Response(out)
@@ -412,6 +431,8 @@ def verify_phone_confirm(request):
     if not take_code(request.user, "phone", request.data.get("code", "")):
         return _err("Code invalide ou expiré.")
     prof = profile_of(request.user)
+    # Un numéro vérifié appartient à un seul compte : le dernier qui prouve le recevoir le garde.
+    type(prof).objects.filter(phone=prof.phone, phone_verified_at__isnull=False).exclude(pk=prof.pk).update(phone_verified_at=None, notify_sms=False)
     prof.phone_verified_at = timezone.now()
     prof.save(update_fields=["phone_verified_at"])
     return Response(account_public(request.user))

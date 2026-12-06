@@ -165,3 +165,19 @@ class LegacyPassword(models.Model):
 
 # Modèles commerciaux et d'administration. Le coffre chiffré n'est pas lu ici.
 from .platform_models import *  # noqa: E402,F401,F403
+
+
+class AccountKey(models.Model):
+    """Clé publique « boîte aux lettres » d'un compte : les autres l'utilisent pour lui chiffrer une invitation.
+    La clé privée reste dans les données chiffrées du compte, jamais ici."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="account_key")
+    public = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class InboxItem(models.Model):
+    """Invitation chiffrée pour un compte (tontine ou dette). Le serveur ne sait ni qui l'envoie à quel tableau, ni ce qu'elle dit."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="inbox")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    sealed = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)

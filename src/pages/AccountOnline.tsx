@@ -25,7 +25,7 @@ export default function AccountOnline() {
   if (off) return <Card title="Compte en ligne"><p className="text-sm text-slate-500">Connecte-toi dans Synchronisation pour vérifier ton adresse, ton numéro et tes sessions.</p></Card>;
   if (!p) return null;
   const savePhone = async () => { try { setP(await api('/auth/profile/', { method: 'PATCH', body: JSON.stringify({ phone, country: p.country }) })); ui.toast('Coordonnées enregistrées'); } catch (e) { ui.toast((e as Error).message, 'err'); } };
-  const send = async (path: string) => { try { const r = await api(path, { method: 'POST', body: '{}' }); ui.toast(r.dev_code ? `Code d'essai : ${r.dev_code}` : 'Code envoyé', 'info'); } catch (e) { ui.toast((e as Error).message, 'err'); } };
+  const send = async (path: string) => { try { const r = await api(path, { method: 'POST', body: '{}' }); ui.toast(r.dev_code ? `Code d'essai : ${r.dev_code}` : r.sent === false && r.detail ? r.detail : 'Code envoyé', 'info'); } catch (e) { ui.toast((e as Error).message, 'err'); } };
   const confirm = async (path: string) => { try { setP(await api(path, { method: 'POST', body: JSON.stringify({ code }) })); setCode(''); ui.toast('Vérifié'); } catch (e) { ui.toast((e as Error).message, 'err'); } };
   return (
     <div className="grid gap-4 lg:grid-cols-2">

@@ -27,6 +27,7 @@ export function NoticeBell({ up = false }: { up?: boolean }) {
     await markNotice(n.id).catch(() => {});
     setRows((list) => list.map((r) => r.id === n.id ? { ...r, readAt: r.readAt ?? new Date().toISOString() } : r));
     setOpen(false);
+    if (n.path !== '/dettes' && n.path !== '/cotisations') { nav(n.path); return; }
     const follows = await loadFollows(n.path === '/dettes' ? 'debt-follows' : 'tontine-follows').catch(() => []);
     const hit = follows.find((f) => f.id === n.boardId);
     if (hit) nav(`/suivi/${hit.id}/${hit.key}`);

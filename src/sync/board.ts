@@ -75,7 +75,10 @@ export async function notifyBoard(id: string, note: { title: string; body: strin
   await api(`/shares/${id}/notify/`, { method: 'POST', body: JSON.stringify(note) });
 }
 
+let keyDone = false;
 export async function listNotices(): Promise<Notice[]> {
+  // Une fois par session : la boîte d'invitations du compte a sa clé publique sur le serveur.
+  if (!keyDone) { keyDone = true; import('./mailbox').then((m) => m.publishMailboxKey()).catch(() => { keyDone = false; }); }
   const r = await api('/notices/') as { notices: { id: number; board_id: string; title: string; body: string; path: string; created_at: string; read_at: string | null }[] };
   return r.notices.map((n) => ({ id: n.id, boardId: n.board_id, title: n.title, body: n.body, path: n.path, createdAt: n.created_at, readAt: n.read_at }));
 }

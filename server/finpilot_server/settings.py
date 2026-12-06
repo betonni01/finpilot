@@ -79,7 +79,9 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "rest_framework.views.exception_handler",
     # Nombre de relais devant l'API (Render : 2, Cloudflare puis Render ; Docker avec Caddy : 1).
     # L'adresse du client est lue à cette position en partant de la fin de X-Forwarded-For, que le client ne peut pas falsifier.
-    "NUM_PROXIES": int(os.environ.get("FINPILOT_PROXIES", "0")),
+    # Render ajoute la variable RENDER : sans FINPILOT_PROXIES, on prend 2 relais (Cloudflare puis Render),
+    # sinon toutes les connexions sembleraient venir de la même adresse (limites d'essais partagées).
+    "NUM_PROXIES": int(os.environ.get("FINPILOT_PROXIES", "2" if os.environ.get("RENDER") else "0")),
 }
 
 SIMPLE_JWT = {

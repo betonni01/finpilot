@@ -189,8 +189,11 @@ def entries(request):
             return _err("Données invalides.")
         kind = str(request.data.get("kind", ""))
         spend = request.data.get("spend", 0)
+        if not kind:
+            # Ancienne version de l'application (avant le plafond par membre) : on explique quoi faire.
+            return _err("Une nouvelle version de FinPilot est disponible. Ferme complètement l'application puis rouvre-la, et ajoute la ligne de nouveau.", 426)
         if kind not in KINDS:
-            return _err("Type de ligne invalide. Mets l'application à jour.")
+            return _err("Type de ligne invalide.")
         if isinstance(spend, bool) or not isinstance(spend, int) or spend < 0 or spend > MAX_SPEND or (kind == "depense") != (spend > 0):
             return _err("Montant invalide.")
         with transaction.atomic():

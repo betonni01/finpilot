@@ -5,8 +5,8 @@ import { ASSISTANT_NAME, wakeSupported, browserSttSupported, frenchVoices, voice
 import { useVoice } from '../voice/VoiceAssistant';
 
 const MODELS: { value: VoicePrefs['model']; label: string; hint: string }[] = [
-  { value: 'onnx-community/whisper-tiny', label: 'Léger (tiny)', hint: 'environ 40 Mo, rapide, moins précis' },
-  { value: 'onnx-community/whisper-base', label: 'Équilibré (base)', hint: 'environ 80 Mo, recommandé' },
+  { value: 'onnx-community/whisper-tiny', label: 'Léger (tiny)', hint: 'environ 40 Mo, rapide : conseillé, choisi par défaut' },
+  { value: 'onnx-community/whisper-base', label: 'Équilibré (base)', hint: 'environ 80 Mo, plus précis, pour un téléphone récent' },
   { value: 'onnx-community/whisper-small', label: 'Précis (small)', hint: 'environ 250 Mo, lent sur téléphone' },
 ];
 

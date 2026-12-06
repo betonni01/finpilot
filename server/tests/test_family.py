@@ -118,7 +118,8 @@ def test_daily_limit_enforced_by_server():
     assert r.status_code == 200 and r.data["limits"] == {"enfant@x.fr": 10000}
     line = lambda kind, spend: {"payload": "QUJD", "kind": kind, "spend": spend}
     # ligne sans type ni montant cohérent : refusée
-    assert kid.post("/api/family/entries/", {"payload": "QUJD"}, format="json").status_code == 400
+    old = kid.post("/api/family/entries/", {"payload": "QUJD"}, format="json")  # ancienne version de l'app
+    assert old.status_code == 426 and "nouvelle version" in old.data["detail"]
     assert kid.post("/api/family/entries/", line("depense", 0), format="json").status_code == 400
     assert kid.post("/api/family/entries/", line("apport", 500), format="json").status_code == 400
     assert kid.post("/api/family/entries/", line("depense", 7000), format="json").status_code == 201

@@ -2,7 +2,7 @@
 import { addDays } from './date';
 import { occurrenceDates } from './recurrence';
 import { b64, openBytes, randomBytes, sealText, unb64 } from '../db/secure';
-import type { Cotisation, CotisExpense, CotisPayment, Freq } from './types';
+import type { Collect, Cotisation, CotisExpense, CotisPayment, Freq } from './types';
 
 export interface TontineView {
   name: string;
@@ -17,6 +17,9 @@ export interface TontineView {
   payments: { participantId: string; period: string; amount: number; date: string }[];
   expenses: { label: string; amount: number; date: string }[];
   publishedAt: string;
+  /** numéro qui encaisse (paiement direct) */
+  collect?: Collect | null;
+  allowPartial?: boolean;
 }
 
 export function b64url(u: Uint8Array): string {
@@ -39,6 +42,7 @@ export function toView(c: Cotisation, payments: CotisPayment[], expenses: CotisE
     payments: payments.filter((p) => p.cotisationId === c.id).map((p) => ({ participantId: p.participantId, period: p.period, amount: p.amount, date: p.date })),
     expenses: expenses.filter((e) => e.cotisationId === c.id).map((e) => ({ label: e.label, amount: e.amount, date: e.date })),
     publishedAt: new Date().toISOString(),
+    collect: c.collect ?? null, allowPartial: c.allowPartial !== false,
   };
 }
 

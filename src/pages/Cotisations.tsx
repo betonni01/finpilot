@@ -14,7 +14,9 @@ import { disableShare, enableShare, loadFollows, publishCotisation, type Follow 
 import { TontineSignMount } from './Validation';
 import { MobilePay } from './Abonnement';
 import { PLANS, usePlan } from '../plan';
-import type { Cotisation, CotisPayment, Freq } from '../engine/types';
+import { OPERATORS, normPhone, prettyPhone, standingOf } from '../engine/standing';
+import { StandingPill, ToConfirm, answerDeclared, readDeclared, type DeclaredLine } from '../ui/PayShare';
+import type { Cotisation, CotisPayment, Freq, MomoOperator } from '../engine/types';
 
 const TYPES = [{ value: 'tontine', label: 'Tontine' }, { value: 'amis', label: 'Entre amis' }, { value: 'association', label: 'Association' }, { value: 'famille', label: 'Famille' }, { value: 'evenement', label: 'Événement' }, { value: 'projet', label: 'Projet collectif' }, { value: 'autre', label: 'Autre' }];
 
@@ -86,12 +88,49 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
   const myPending = myRule ? pendingOccurrences([myRule], s.occurrences, L.ref, addDays(L.ref, 31), 365, L.ref)[0] : undefined;
   const [share, setShare] = useState(false);
   const [shareErr, setShareErr] = useState('');
+  // Paiements directs déclarés par les membres sur le suivi partagé : l'organisateur confirme la réception.
+  const [declared, setDeclared] = useState<DeclaredLine[]>([]);
+  const loadDeclared = () => { if (c.shareId && c.shareKey) readDeclared(c.shareId, c.shareKey).then(setDeclared).catch(() => {}); };
+  useEffect(loadDeclared, [c.shareId, c.shareKey]); // eslint-disable-line
+  const recorded = (l: DeclaredLine) => pays.some((p) => p.participantId === l.pid && p.period === l.period && p.note?.includes(l.payer.signedAt));
+  const toConfirm = declared.filter((l) => !l.answer && !recorded(l));
+  async function onAnswer(l: DeclaredLine, ok: boolean) {
+    try {
+      if (ok) {
+        await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: l.pid, period: l.period, amount: l.d.amount, date: l.d.at.slice(0, 10), note: `Mobile Money direct${l.d.momoRef ? ` réf. ${l.d.momoRef}` : ''} · ${l.payer.signedAt}` } as CotisPayment, `Versement reçu de ${c.participants.find((p) => p.id === l.pid)?.name ?? 'un membre'}`);
+        await answerDeclared(c.shareId!, c.shareKey!, l, true);
+        await publishCotisation(c).catch(() => {});
+        ui.toast('Versement confirmé. Le membre est prévenu.');
+      } else {
+        await answerDeclared(c.shareId!, c.shareKey!, l, false);
+        ui.toast('Le membre est prévenu que tu ne l\'as pas reçu.', 'info');
+      }
+      loadDeclared();
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  }
+  const mine = c.myParticipantId ? standingOf(c, pays, c.myParticipantId, L.ref) : null;
   const [sharing, setSharing] = useState(false);
   const order = [...c.participants].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   const beneficiary = (i: number) => (c.type === 'tontine' && order.length ? order[i % order.length] : null);
   const allPeriods = periodsOf(c, L.ref);
   return (
     <div className="space-y-4">
+      <ToConfirm lines={toConfirm} names={Object.fromEntries(c.participants.map((p) => [p.id, p.name]))} currency={c.currency} onAnswer={onAnswer} />
+      {(mine || c.collect) && (
+        <div className="soft rounded-3xl bg-white p-4 dark:bg-panel">
+          {mine && (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-1"><div className="text-xs font-semibold text-slate-500">Ma part</div><div className="num text-2xl font-extrabold">{fmt(mine.next?.amount ?? c.amount, c.currency)}</div>{mine.next && <div className="text-xs text-slate-500">échéance du {fmtDate(mine.next.period, 'long')}</div>}</div>
+              <StandingPill s={mine} currency={c.currency} />
+              {myRule && myPending
+                ? <Button variant="primary" className="w-full sm:w-auto" onClick={() => setExec(true)}>Payer ma part</Button>
+                : <Button variant="soft" className="w-full sm:w-auto" onClick={() => c.myParticipantId && mine.next && setCell({ pid: c.myParticipantId, period: mine.next.period })}>Noter mon versement</Button>}
+            </div>
+          )}
+          {c.collect && <div className={cx('flex items-start gap-2 text-xs text-slate-500', mine && 'mt-3 border-t border-slate-100 pt-3 dark:border-white/5')}><span className="mt-0.5 h-3 w-3 shrink-0 rounded-full" style={{ background: OPERATORS[c.collect.operator].color }} /><span>Les parts sont envoyées à <b className="text-slate-700 dark:text-slate-200">{c.collect.name}</b> · {OPERATORS[c.collect.operator].label} · <span className="num whitespace-nowrap">{prettyPhone(c.collect.phone)}</span></span></div>}
+        </div>
+      )}
+      {!c.collect && <button onClick={onEdit} className="w-full rounded-2xl bg-brand-50 px-4 py-3 text-left text-sm font-semibold text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">Ajoute le numéro Mobile Money qui encaisse les parts : les membres pourront payer directement depuis le suivi.</button>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Total collecté" value={fmt(collected, c.currency)} hint={`attendu à ce jour ${fmt(expected, c.currency)}`} />
         <Stat label="Dépenses de la caisse" value={fmt(spent, c.currency)} />
@@ -99,14 +138,14 @@ function Detail({ c, onEdit }: { c: Cotisation; onEdit: () => void }) {
         <Stat label="Participants en retard" value={String(late.length)} tone={late.length ? 'bad' : 'good'} hint={late.length ? `${fmt(sum(late.map((l) => l.owed)), c.currency)} dus` : 'tout le monde est à jour'} />
       </div>
       <Card title={c.name} subtitle={`${c.organizer ? `Organisé par ${c.organizer} · ` : ''}${c.participants.length} participants · ${fmt(c.amount, c.currency)} ${c.freq !== 'once' ? FREQ_LABEL[c.freq].toLowerCase() : '(ponctuelle)'} · depuis le ${fmtDate(c.startDate)}`}
-        action={<>{myPending && <Button size="sm" variant="soft" onClick={() => setExec(true)}>Payer ma part ({fmtDate(myPending.date, 'day')})</Button>}<Button size="sm" variant="ghost" icon={<Share2 size={14} />} onClick={() => { setShareErr(''); setShare(true); }}>Suivi</Button><Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button></>} pad={false}>
+        action={<><Button size="sm" variant="ghost" icon={<Share2 size={14} />} onClick={() => { setShareErr(''); setShare(true); }}>Suivi</Button><Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={onEdit}>Modifier</Button></>} pad={false}>
         <div className="scroll-thin overflow-x-auto px-4 pb-4 sm:px-5">
           <table className="w-full text-sm">
             <thead><tr className="text-xs text-slate-500"><th className="py-2 pr-3 text-left font-medium">Participant</th>{periods.map((p) => <th key={p} className="px-1.5 py-2 text-center font-medium">{c.freq === 'once' ? 'Versement' : fmtDate(p, 'day').replace(/^\S+\s/, '')}</th>)}<th className="py-2 pl-3 text-right font-medium">Total</th></tr></thead>
             <tbody>
               {order.map((p) => (
                 <tr key={p.id} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="whitespace-nowrap py-2 pr-3 font-medium">{p.name}{p.id === c.myParticipantId && <Badge tone="blue" className="ml-1">moi</Badge>}</td>
+                  <td className="whitespace-nowrap py-2 pr-3 font-medium"><div>{p.name}{p.id === c.myParticipantId && <Badge tone="blue" className="ml-1">moi</Badge>}</div><StandingPill s={standingOf(c, pays, p.id, L.ref)} currency={c.currency} className="mt-1 px-2 py-0.5 text-[10px]" /></td>
                   {periods.map((d) => {
                     const v = paidFor(p.id, d);
                     const st = v >= c.amount ? 'ok' : v > 0 ? 'part' : d < L.ref ? 'late' : 'todo';
@@ -202,8 +241,10 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
   const [c, setC] = useState<Partial<Cotisation>>({});
   const [names, setNames] = useState('');
   const [mine, setMine] = useState(true);
+  const [collect, setCollect] = useState<{ name: string; operator: MomoOperator; phone: string }>({ name: '', operator: 'mtn', phone: '' });
   useEffect(() => {
     if (!initial) return;
+    setCollect({ name: initial.collect?.name ?? '', operator: initial.collect?.operator ?? 'mtn', phone: initial.collect?.phone ? prettyPhone(initial.collect.phone).replace('+229 ', '') : '' });
     setC({ type: 'tontine', currency: main, freq: 'monthly', startDate: today(), collective: true, archived: false, accountId: o.accounts[0]?.value, ...initial });
     setNames(initial.participants ? initial.participants.map((p) => p.name).join('\n') : 'Moi\n');
     setMine(initial.id ? !!initial.myParticipantId : true);
@@ -218,9 +259,16 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
       const next = PLANS.find((p) => !p.limits.participants || p.limits.participants > seats) ?? PLANS[2];
       return ui.toast(`Ta formule ${plan.name} permet ${seats} membres par tontine. Avec ${next.name}, ${next.limits.participants ? `jusqu'à ${next.limits.participants}` : 'sans limite'}.`, 'err');
     }
+    let collectRow: Cotisation['collect'] = null;
+    if (collect.phone.trim()) {
+      const phone = normPhone(collect.phone);
+      if (!phone) return ui.toast('Numéro Mobile Money invalide : 10 chiffres, par exemple 01 97 00 00 00.', 'err');
+      if (!collect.name.trim()) return ui.toast('Indique au nom de qui est le numéro qui encaisse.', 'err');
+      collectRow = { phone, operator: collect.operator, name: collect.name.trim() };
+    }
     const participants = list.map((n, i) => ({ id: old.find((p) => p.name === n)?.id ?? uid(), name: n, order: i + 1 }));
     const me = mine ? (participants.find((p) => /^moi$/i.test(p.name)) ?? participants[0]) : undefined;
-    const row = { id: uid(), createdAt: nowIso(), ...c, participants, myParticipantId: me?.id ?? null } as Cotisation;
+    const row = { id: uid(), createdAt: nowIso(), ...c, participants, myParticipantId: me?.id ?? null, collect: collectRow } as Cotisation;
     await saveCotisation(row, mine && !!c.accountId);
     if (row.shareId && row.shareKey) await publishCotisation(row).catch(() => ui.toast('Enregistré. Le suivi en ligne n\'a pas pu être mis à jour.', 'err'));
     ui.toast('Cotisation enregistrée.'); onClose();
@@ -235,6 +283,15 @@ function CotisForm({ initial, onClose }: { initial: Partial<Cotisation> | null; 
         <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
           <Toggle checked={mine} onChange={setMine} label="Je participe : ajouter ma part à mes engagements" />
           {mine && <Field label="Compte débité pour ma part"><Select value={c.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>}
+        </div>
+        <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+          <div className="text-sm font-semibold">Numéro qui encaisse les parts</div>
+          <p className="text-xs text-slate-500">Les membres envoient leur part directement sur ce numéro Mobile Money. FinPilot ne touche pas l'argent : il note les paiements et prévient celui qui encaisse.</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Au nom de"><Input value={collect.name} onChange={(e) => setCollect({ ...collect, name: e.target.value })} placeholder="ex. Awa (organisatrice)" /></Field>
+            <Field label="Réseau"><Select value={collect.operator} onChange={(e) => setCollect({ ...collect, operator: e.target.value as MomoOperator })} options={Object.entries(OPERATORS).map(([value, o]) => ({ value, label: o.label }))} /></Field>
+          </div>
+          <Field label="Numéro"><Input inputMode="tel" value={collect.phone} onChange={(e) => setCollect({ ...collect, phone: e.target.value })} placeholder="01 97 00 00 00" /></Field>
         </div>
         <Toggle checked={c.allowPartial !== false} onChange={(v) => set({ allowPartial: v })} label="Autoriser un paiement partiel de la part" />
         <Field label="Notes"><Textarea rows={2} value={c.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} /></Field>

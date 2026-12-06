@@ -2,12 +2,14 @@
 import { api } from './sync';
 
 export interface Sig {
-  kind: 'payment' | 'month' | 'repayment';
+  kind: 'payment' | 'month' | 'repayment' | 'declared';
   ref: string;
   role: 'payer' | 'organizer' | 'debtor' | 'creditor';
   email: string;
   digest: string;
   signedAt: string;
+  /** détail chiffré avec la clé du lien */
+  sealed?: string | null;
 }
 export interface Claim { seat: string; email: string }
 export interface BoardInfo {
@@ -49,11 +51,11 @@ export async function readBoard(id: string): Promise<BoardInfo> {
 }
 
 export async function listSignatures(id: string): Promise<Sig[]> {
-  const r = await api(`/shares/${id}/signatures/`) as { signatures: { kind: Sig['kind']; ref: string; role: Sig['role']; email: string; digest: string; signed_at: string }[] };
-  return r.signatures.map((s) => ({ kind: s.kind, ref: s.ref, role: s.role, email: s.email, digest: s.digest, signedAt: s.signed_at }));
+  const r = await api(`/shares/${id}/signatures/`) as { signatures: { kind: Sig['kind']; ref: string; role: Sig['role']; email: string; digest: string; signed_at: string; sealed?: string | null }[] };
+  return r.signatures.map((s) => ({ kind: s.kind, ref: s.ref, role: s.role, email: s.email, digest: s.digest, signedAt: s.signed_at, sealed: s.sealed ?? null }));
 }
 
-export async function signLine(id: string, body: { kind: Sig['kind']; ref: string; role: Sig['role']; digest: string }) {
+export async function signLine(id: string, body: { kind: Sig['kind']; ref: string; role: Sig['role']; digest: string; sealed?: string }) {
   await api(`/shares/${id}/signatures/`, { method: 'POST', body: JSON.stringify(body) });
 }
 
@@ -80,4 +82,14 @@ export async function listNotices(): Promise<Notice[]> {
 
 export async function markNotice(id: number) {
   await api(`/notices/${id}/read/`, { method: 'POST', body: '{}' });
+}
+
+// ------------------------------------------------------------------ paiement direct déclaré
+/** Ce que le membre déclare avoir envoyé au numéro de la cotisation (chiffré avec la clé du lien). */
+export interface Declared { amount: number; operator: string; momoRef?: string; at: string; name?: string }
+export interface DeclaredAnswer { ok: boolean; at: string }
+export const declRef = (pid: string, period: string) => `${pid}|${period}|d`;
+export function parseDeclRef(ref: string): { pid: string; period: string } | null {
+  const m = ref.match(/^([^|]+)\|(\d{4}-\d{2}-\d{2})\|d$/);
+  return m ? { pid: m[1], period: m[2] } : null;
 }

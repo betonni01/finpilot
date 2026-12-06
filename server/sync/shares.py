@@ -14,7 +14,8 @@ REF_RE = re.compile(r"^[A-Za-z0-9_|:-]{1,160}$")
 DIGEST_RE = re.compile(r"^[a-f0-9]{64}$")
 MAX_PAYLOAD = 150_000
 OWNER_SEATS = {"organizer", "debtor", "creditor"}
-KINDS = {"payment", "month", "repayment"}
+KINDS = {"payment", "month", "repayment", "declared"}
+MAX_SEALED = 4000
 ROLES = {"payer", "organizer", "debtor", "creditor"}
 PATHS = {"/cotisations", "/dettes"}
 
@@ -36,7 +37,7 @@ def _board(pk):
 def _as_sig(row: BoardSignature):
     return {
         "kind": row.kind, "ref": row.ref, "role": row.role,
-        "email": row.signer.email, "digest": row.digest, "signed_at": row.signed_at,
+        "email": row.signer.email, "digest": row.digest, "signed_at": row.signed_at, "sealed": row.sealed or None,
     }
 
 
@@ -129,6 +130,12 @@ def signatures(request, pk):
         return Response({"detail": "Signature invalide."}, status=400)
     if kind == "repayment" and role not in ("debtor", "creditor"):
         return Response({"detail": "Signature invalide."}, status=400)
+    # Paiement direct déclaré par le membre (« |d » en fin de ligne), puis réponse de l'organisateur.
+    if (kind == "declared") != ref.endswith("|d") or (kind == "declared" and role not in ("payer", "organizer")):
+        return Response({"detail": "Signature invalide."}, status=400)
+    sealed = request.data.get("sealed") or ""
+    if not isinstance(sealed, str) or len(sealed) > MAX_SEALED or (sealed and not re.fullmatch(r"[A-Za-z0-9+/=]+", sealed)):
+        return Response({"detail": "Détail invalide."}, status=400)
     if not _can_sign(request.user, row, role, ref):
         return Response({"detail": "Tu ne peux pas signer à cette place."}, status=403)
     existing = BoardSignature.objects.filter(board=row, ref=ref, role=role).first()
@@ -137,12 +144,19 @@ def signatures(request, pk):
     if existing:
         existing.digest = digest
         existing.kind = kind
-        existing.save(update_fields=["digest", "kind", "signed_at"])
+        existing.sealed = sealed
+        existing.save(update_fields=["digest", "kind", "sealed", "signed_at"])
         saved = existing
     else:
-        saved = BoardSignature.objects.create(board=row, kind=kind, ref=ref, role=role, signer=request.user, digest=digest)
+        saved = BoardSignature.objects.create(board=row, kind=kind, ref=ref, role=role, signer=request.user, digest=digest, sealed=sealed)
     path = "/dettes" if row.owner_seat in ("debtor", "creditor") else "/cotisations"
-    if request.user.id != row.owner_id:
+    if kind == "declared" and role == "payer":
+        _notice(row.owner, row.id, "Paiement à vérifier", "Un membre dit avoir payé sa part. Vérifie ton Mobile Money, puis confirme dans la cotisation.", path)
+    elif kind == "declared":
+        seat = ref.split("|", 1)[0]
+        for c in BoardClaim.objects.filter(board=row, seat=seat).select_related("user"):
+            _notice(c.user, row.id, "Réponse de l'organisateur", "L'organisateur a répondu à ton paiement. Ouvre le suivi pour voir.", path)
+    elif request.user.id != row.owner_id:
         _notice(row.owner, row.id, "Signature reçue", "Une personne a signé. Ouvre le suivi pour valider à ton tour.", path)
     elif kind == "month":
         users = get_user_model().objects.filter(id__in=_audience(row, row.owner_id))

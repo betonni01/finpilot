@@ -8,6 +8,8 @@ import { fetchShare, forgetFollow } from '../sync/tontine';
 import { ApiError } from '../sync/sync';
 import { Badge, Button, Card, Money, PageHeader, Skeleton, Stat } from '../ui/ui';
 import { DebtSigns, TontineSigns } from './Validation';
+import { OPERATORS, prettyPhone, standingOf } from '../engine/standing';
+import { DeclaredBadge, PayShareSheet, StandingPill, declarePayment, readDeclared, type DeclaredLine } from '../ui/PayShare';
 
 type Loaded = Awaited<ReturnType<typeof fetchShare>>;
 
@@ -16,10 +18,11 @@ export default function Suivi() {
   const [board, setBoard] = useState<Loaded | null>(null);
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(true);
+  const [tick, setTick] = useState(0);
 
   async function load() {
     setLoading(true); setErr('');
-    try { setBoard(await fetchShare(id, key)); }
+    try { setBoard(await fetchShare(id, key)); setTick((t) => t + 1); }
     catch (e) {
       setBoard(null);
       setErr(e instanceof ApiError && e.status === 401
@@ -40,6 +43,7 @@ export default function Suivi() {
       {loading && !board && !err && <Skeleton rows={4} />}
       {board?.kind === 'tontine' && (
         <>
+          <MyShare key={tick} boardId={id} shareKey={key} view={board.view} mySeat={board.mySeat} />
           <Board view={board.view} updated={board.updatedAt} onForget={async () => { await forgetFollow(id); setBoard(null); setErr('Retiré de tes suivis. Le lien reste valable si tu le rouvres.'); }} />
           <TontineSigns boardId={id} view={board.view} owner={board.owner} mySeat={board.mySeat} claims={board.claims} />
         </>
@@ -87,7 +91,7 @@ export function Board({ view, updated, onForget }: { view: TontineView; updated?
             <tbody>
               {order.map((p) => (
                 <tr key={p.id} className="border-t border-slate-100 dark:border-slate-800">
-                  <td className="whitespace-nowrap py-2 pr-3 font-medium">{p.name}</td>
+                  <td className="whitespace-nowrap py-2 pr-3 font-medium"><div>{p.name}</div><StandingPill s={standingOf(view, view.payments, p.id, ref)} currency={view.currency} className="mt-1 px-2 py-0.5 text-[10px]" /></td>
                   {periods.map((d) => {
                     const v = paidFor(p.id, d);
                     const st = v >= view.amount ? 'ok' : v > 0 ? 'part' : d < ref ? 'late' : 'todo';
@@ -102,6 +106,40 @@ export function Board({ view, updated, onForget }: { view: TontineView; updated?
         </div>
       </Card>
       {!!view.expenses.length && <Card title="Dépenses de la caisse"><ul className="space-y-1 text-sm">{view.expenses.map((e, i) => <li key={i} className="flex justify-between"><span>{fmtDate(e.date)} · {e.label}</span><Money v={e.amount} cur={view.currency} /></li>)}</ul></Card>}
+    </div>
+  );
+}
+
+/** Le membre voit où il en est et paie sa part directement au numéro de la cotisation. */
+function MyShare({ boardId, shareKey, view, mySeat }: { boardId: string; shareKey: string; view: TontineView; mySeat: string | null }) {
+  const ref = today();
+  const [pay, setPay] = useState(false);
+  const [lines, setLines] = useState<DeclaredLine[]>([]);
+  const load = () => { readDeclared(boardId, shareKey).then(setLines).catch(() => {}); };
+  useEffect(load, [boardId, shareKey]); // eslint-disable-line
+  if (!mySeat) {
+    return <Card><p className="text-sm">Pour payer ta part et voir où tu en es, indique d'abord qui tu es dans la liste plus bas (« C'est moi »).</p></Card>;
+  }
+  const me = view.participants.find((p) => p.id === mySeat);
+  const s = standingOf(view, view.payments, mySeat, ref);
+  const mine = lines.filter((l) => l.pid === mySeat).sort((a, b) => (a.payer.signedAt < b.payer.signedAt ? 1 : -1));
+  const waiting = s.next ? mine.find((l) => l.period === s.next!.period && (!l.answer || l.answer.ok)) : undefined;
+  return (
+    <div className="soft rounded-3xl bg-white p-5 dark:bg-panel">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><div className="text-xs font-semibold text-slate-500">{me?.name ?? 'Ma part'}</div><div className="num text-3xl font-extrabold">{s.next ? fmt(s.next.amount, view.currency) : fmt(view.amount, view.currency)}</div>{s.next && <div className="text-xs text-slate-500">échéance du {fmtDate(s.next.period, 'long')}{s.latePeriods.length > 1 ? ` · ${s.latePeriods.length} échéances en retard` : ''}</div>}</div>
+        <StandingPill s={s} currency={view.currency} />
+      </div>
+      {mine[0] && <div className="mt-3"><DeclaredBadge line={mine[0]} /></div>}
+      {view.collect
+        ? <>
+            {s.next && !waiting && <Button variant="primary" className="mt-4 h-12 w-full" onClick={() => setPay(true)}>Payer ma part · {fmt(s.next.amount, view.currency)}</Button>}
+            {waiting && !waiting.answer && <p className="mt-3 text-sm text-slate-500">Ton paiement du {fmtDate(waiting.d.at.slice(0, 10))} attend la confirmation de {view.collect.name}.</p>}
+            <p className="mt-3 flex items-start gap-2 text-xs text-slate-500"><span className="mt-0.5 h-3 w-3 shrink-0 rounded-full" style={{ background: OPERATORS[view.collect.operator].color }} /><span>Les parts vont à <b className="text-slate-700 dark:text-slate-200">{view.collect.name}</b> · {OPERATORS[view.collect.operator].label} · <span className="num whitespace-nowrap">{prettyPhone(view.collect.phone)}</span></span></p>
+            {s.next && <PayShareSheet open={pay} onClose={() => setPay(false)} collect={view.collect} amount={s.next.amount} currency={view.currency} period={s.next.period} allowPartial={view.allowPartial}
+              onDeclare={async ({ amount, momoRef }) => { await declarePayment(boardId, shareKey, mySeat, s.next!.period, { amount, operator: view.collect!.operator, momoRef, at: new Date().toISOString(), name: me?.name }); load(); }} />}
+          </>
+        : <p className="mt-3 text-sm text-slate-500">L'organisateur n'a pas encore indiqué de numéro pour encaisser les parts. Demande-lui de l'ajouter.</p>}
     </div>
   );
 }

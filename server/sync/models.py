@@ -120,6 +120,8 @@ class BoardSignature(models.Model):
     role = models.CharField(max_length=16)
     signer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="board_signatures")
     digest = models.CharField(max_length=64)
+    # Détail chiffré avec la clé du lien (montant, opérateur, référence Mobile Money) : illisible pour le serveur.
+    sealed = models.TextField(blank=True, default="")
     signed_at = models.DateTimeField(auto_now=True)
 
     class Meta:

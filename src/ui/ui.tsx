@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type ButtonHTMLAttributes } from 'react';
 import { X, AlertTriangle, CheckCircle2, Info, AlertOctagon, Eye, EyeOff } from 'lucide-react';
 import { fmt, parseAmount, toMajor, toMinor, CURRENCIES } from '../engine/money';
@@ -186,7 +187,8 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
     return () => window.removeEventListener('keydown', h);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Rendue au niveau de la page : un écran animé (.anim-page) ne doit pas enfermer la fiche sous la barre du bas.
+  return createPortal(
     <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
       <div className={cx('anim-sheet flex max-h-[92vh] w-full flex-col rounded-t-[1.75rem] bg-white shadow-2xl dark:bg-panel dark:ring-1 dark:ring-white/10 sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="relative flex items-center justify-between px-5 pb-2 pt-5">
@@ -197,7 +199,8 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

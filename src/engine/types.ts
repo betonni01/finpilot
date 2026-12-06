@@ -65,11 +65,15 @@ export interface Cotisation {
   organizer?: string; amount: number; currency: string; freq: Freq; startDate: DStr; endDate?: DStr | null;
   participants: Participant[]; myParticipantId?: ID | null; accountId?: ID | null;
   collective: boolean; target?: number; notes?: string; archived: boolean; createdAt: string;
+  /** numéro Mobile Money qui encaisse les parts (paiement direct, FinPilot ne touche pas l'argent) */
+  collect?: Collect | null;
   /** false : le paiement Mobile Money doit couvrir toute la part */
   allowPartial?: boolean;
   /** suivi en lecture seule pour les autres comptes ; la clé ne quitte pas le coffre */
   shareId?: string; shareKey?: string;
 }
+export type MomoOperator = 'mtn' | 'moov' | 'celtiis';
+export interface Collect { phone: string; operator: MomoOperator; name: string }
 export interface CotisPayment { id: ID; cotisationId: ID; participantId: ID; period: DStr; amount: number; date: DStr; txId?: ID; note?: string }
 export interface CotisExpense { id: ID; cotisationId: ID; label: string; amount: number; date: DStr; note?: string }
 

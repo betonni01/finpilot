@@ -80,3 +80,27 @@ def test_both_sides_of_a_debt_can_sign(open_reg):
     got = other.get(f"/api/shares/{board}/signatures/")
     assert got.status_code == 200 and len(got.data["signatures"]) == 2
     assert other.post(f"/api/shares/{board}/notify/", {"title": "Dette à vérifier", "body": "Un remboursement a été enregistré.", "path": "/dettes"}, format="json").status_code == 403
+
+
+@pytest.mark.django_db
+def test_member_declares_a_direct_payment_and_organizer_answers(open_reg):
+    owner = auth_user(mail())
+    member = auth_user(mail())
+    board = sid()
+    assert owner.put(f"/api/shares/{board}/", {"payload": "Y2lwaGVy", "owner_seat": "organizer"}, format="json").status_code == 200
+    assert member.post(f"/api/shares/{board}/claim/", {"seat": "awa"}, format="json").status_code == 200
+    url = f"/api/shares/{board}/signatures/"
+    # Une déclaration se termine par « |d » ; le détail est chiffré, le serveur refuse du texte en clair.
+    assert member.post(url, {"kind": "declared", "ref": "awa|2026-12-01", "role": "payer", "digest": DIGEST}, format="json").status_code == 400
+    assert member.post(url, {"kind": "payment", "ref": "awa|2026-12-01|d", "role": "payer", "digest": DIGEST}, format="json").status_code == 400
+    assert member.post(url, {"kind": "declared", "ref": "awa|2026-12-01|d", "role": "payer", "digest": DIGEST, "sealed": "5000 F MTN"}, format="json").status_code == 400
+    assert member.post(url, {"kind": "declared", "ref": "bob|2026-12-01|d", "role": "payer", "digest": DIGEST, "sealed": "Y2lwaGVy"}, format="json").status_code == 403
+    ok = member.post(url, {"kind": "declared", "ref": "awa|2026-12-01|d", "role": "payer", "digest": DIGEST, "sealed": "Y2lwaGVy"}, format="json")
+    assert ok.status_code == 200 and ok.data["sealed"] == "Y2lwaGVy"
+    assert any(n["title"] == "Paiement à vérifier" for n in owner.get("/api/notices/").data["notices"])
+    assert member.post(url, {"kind": "declared", "ref": "awa|2026-12-01|d", "role": "organizer", "digest": DIGEST}, format="json").status_code == 403
+    answer = owner.post(url, {"kind": "declared", "ref": "awa|2026-12-01|d", "role": "organizer", "digest": DIGEST, "sealed": "cmVmdXNl"}, format="json")
+    assert answer.status_code == 200
+    assert any(n["title"] == "Réponse de l'organisateur" for n in member.get("/api/notices/").data["notices"])
+    sigs = member.get(url).data["signatures"]
+    assert {(s["kind"], s["role"]) for s in sigs} == {("declared", "payer"), ("declared", "organizer")}

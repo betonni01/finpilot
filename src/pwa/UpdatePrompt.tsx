@@ -41,9 +41,11 @@ export function UpdatePrompt() {
   }, []);
   if (!ready) return null;
   return (
-    <div className="fixed inset-x-3 bottom-3 z-[80] mx-auto flex max-w-sm items-center gap-3 rounded-2xl bg-emerald-500 p-3 text-slate-950 shadow-lg" style={{ marginBottom: 'env(safe-area-inset-bottom)' }}>
+    // En haut de l'écran : en bas, ce bandeau cachait le bouton Enregistrer des formulaires.
+    <div className="fixed inset-x-3 top-3 z-[80] mx-auto flex max-w-sm items-center gap-2 rounded-2xl bg-emerald-500 p-2.5 pl-3.5 text-slate-950 shadow-lg" style={{ marginTop: 'env(safe-area-inset-top)' }}>
       <p className="min-w-0 flex-1 text-sm font-semibold">Une mise à jour est prête.</p>
       <button type="button" disabled={busy} onClick={() => { setBusy(true); try { localStorage.setItem(SEEN, BUILD); } catch { /* */ } void pendingUpdate?.(true); window.setTimeout(() => location.reload(), 400); }} className="h-10 shrink-0 rounded-xl bg-slate-950 px-3 text-sm font-semibold text-white disabled:opacity-60">{busy ? '…' : 'Mettre à jour'}</button>
+      <button type="button" onClick={() => setReady(false)} aria-label="Plus tard" className="h-10 shrink-0 rounded-xl px-2 text-sm font-semibold text-slate-900/70">Plus tard</button>
     </div>
   );
 }

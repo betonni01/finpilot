@@ -102,7 +102,8 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
     if (isForeign && !(t.origAmount && t.origAmount > 0)) return ui.toast('Indique un montant', 'err');
     if (!t.amount || t.amount <= 0) return ui.toast(isForeign ? `Taux inconnu : indique le montant en ${curShort(cur) === 'F' ? 'FCFA' : cur} sur le compte` : 'Indique un montant', 'err');
     if (!t.accountId) return ui.toast('Choisis un compte', 'err');
-    if (kind === 'transfer' && (!t.toAccountId || t.toAccountId === t.accountId)) return ui.toast('Choisis un compte de destination différent', 'err');
+    if (kind === 'transfer' && !t.toAccountId) return ui.toast('Choisis le compte qui reçoit l\'argent (« Vers le compte »).', 'err');
+    if (kind === 'transfer' && t.toAccountId === t.accountId) return ui.toast('Le compte de départ et celui qui reçoit doivent être différents.', 'err');
     if (kind === 'transfer' && cur !== toCur && !(t.toAmount && t.toAmount > 0)) return ui.toast(fxKnown ? 'Montant reçu invalide' : 'Taux inconnu : indique le montant reçu', 'err');
     if (isDebtKind && !t.debtId) return ui.toast('Associe la dette ou la créance concernée', 'err');
     const label = t.label?.trim() || (kind === 'transfer' ? `Transfert vers ${o.accName(t.toAccountId)}` : o.cat(t.categoryId)?.name ?? KIND_LABEL[kind]);
@@ -149,15 +150,15 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
           </button>
         )}
         {(editing || more || isDebtKind || kind === 'transfer') && <>
-        <Select value={['expense', 'income', 'transfer'].includes(kind) ? '' : kind} onChange={(e) => set({ kind: (e.target.value || 'expense') as TxKind })}
-          options={[{ value: '', label: 'Autres types : dettes et prêts…' }, ...(['debt_borrow', 'debt_repay', 'loan_out', 'loan_back'] as TxKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))]} />
+        {kind !== 'transfer' && <Select value={['expense', 'income', 'transfer'].includes(kind) ? '' : kind} onChange={(e) => set({ kind: (e.target.value || 'expense') as TxKind })}
+          options={[{ value: '', label: 'Autres types : dettes et prêts…' }, ...(['debt_borrow', 'debt_repay', 'loan_out', 'loan_back'] as TxKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))]} />}
         <div className="grid grid-cols-2 gap-3">
           {editing && <Field label={isForeign ? `Montant payé (${curShort(payCur)})` : 'Montant'}><MoneyInput value={entered} onChange={setEntered} currency={payCur} autoFocus /></Field>}
           <Field label="Date"><Input type="date" value={t.date ?? ''} onChange={(e) => set({ date: e.target.value })} /></Field>
           {editing && <Field label="Devise"><Select value={payCur} onChange={(e) => pickCur(e.target.value)} options={payCurrencies(cur)} /></Field>}
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label={kind === 'transfer' ? 'Depuis le compte' : kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'Compte crédité' : 'Compte débité'}><Select value={t.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>
+          <Field label={kind === 'transfer' ? 'Depuis le compte' : kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'Compte crédité' : 'Compte débité'}><Select value={t.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value, ...(e.target.value === t.toAccountId ? { toAccountId: undefined } : {}) })} options={o.accounts} /></Field>
           {kind === 'transfer'
             ? <Field label="Vers le compte"><Select value={t.toAccountId ?? ''} onChange={(e) => set({ toAccountId: e.target.value })} options={[{ value: '', label: 'Choisir…' }, ...o.accounts.filter((a) => a.value !== t.accountId)]} /></Field>
             : isDebtKind
@@ -329,7 +330,7 @@ function AmountPad({ value, currency, kind, onChange, currencies, onCurrency, ve
         <div className="-mt-1 mb-3 flex justify-center">
           <label className="relative inline-flex items-center gap-1 rounded-full bg-slate-100 py-1.5 pl-3 pr-2 text-sm font-semibold text-slate-700 dark:bg-white/5 dark:text-slate-200">
             {verb} {currencies.find((c) => c.value === currency)?.label ?? currency}<ChevronDown size={15} />
-            <select aria-label="Devise" value={currency} onChange={(e) => onCurrency(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+            <select aria-label="Devise" value={currency} onChange={(e) => onCurrency(e.target.value)} className="absolute inset-0 cursor-pointer text-base opacity-0">
               {currencies.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
             </select>
           </label>

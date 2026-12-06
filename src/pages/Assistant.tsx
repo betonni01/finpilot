@@ -53,7 +53,7 @@ export default function Assistant() {
           <div ref={end} />
         </div>
         <form className="flex gap-2 border-t border-slate-100 p-3 dark:border-slate-800" onSubmit={(e) => { e.preventDefault(); send(q); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pose ta question…" className="h-11 min-w-0 flex-1 rounded-xl bg-slate-100 px-4 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pose ta question…" className="h-11 min-w-0 flex-1 rounded-xl bg-slate-100 px-4 text-base focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" />
           <MicButton className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200" size={18} />
           <Button variant="primary" className="h-11 w-11 shrink-0 px-0 sm:w-auto sm:px-4" icon={<Send size={16} />} type="submit" aria-label="Envoyer"><span className="hidden sm:inline">Envoyer</span></Button>
         </form>

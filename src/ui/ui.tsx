@@ -119,7 +119,7 @@ export function Field({ label, children, hint, className }: { label: ReactNode; 
     </label>
   );
 }
-const inputCls = 'h-11 w-full rounded-xl border-0 bg-white px-3.5 text-[15px] ring-1 ring-slate-900/10 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-white/5 dark:ring-white/10';
+const inputCls = 'h-11 w-full rounded-xl border-0 bg-white px-3.5 text-base ring-1 ring-slate-900/10 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-white/5 dark:ring-white/10';
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) { return <input {...p} className={cx(inputCls, p.className)} />; }
 /** Mot de passe ou phrase : visible pendant la saisie, avec un bouton pour masquer. */
 export function SecretInput({ className, shown = true, ...p }: InputHTMLAttributes<HTMLInputElement> & { shown?: boolean }) {
@@ -190,13 +190,17 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   // Rendue au niveau de la page : un écran animé (.anim-page) ne doit pas enfermer la fiche sous la barre du bas.
   return createPortal(
     <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
-      <div className={cx('anim-sheet flex max-h-[92vh] w-full flex-col rounded-t-[1.75rem] bg-white shadow-2xl dark:bg-panel dark:ring-1 dark:ring-white/10 sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+      <div className={cx('anim-sheet flex max-h-[92dvh] w-full flex-col rounded-t-[1.75rem] bg-white shadow-2xl dark:bg-panel dark:ring-1 dark:ring-white/10 sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="relative flex items-center justify-between px-5 pb-2 pt-5">
           <span className="absolute left-1/2 top-2 h-1.5 w-10 -translate-x-1/2 rounded-full bg-slate-200 sm:hidden dark:bg-white/15" aria-hidden="true" />
           <h2 className="text-lg font-extrabold tracking-tight">{title}</h2>
           <button onClick={onClose} className="rounded-full bg-slate-100 p-2 text-slate-500 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15" aria-label="Fermer"><X size={18} /></button>
         </div>
-        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-4" onFocus={(e) => {
+          // Quand le clavier s'ouvre, garder le champ visible au-dessus de lui.
+          const t = e.target as HTMLElement;
+          if (t.matches('input, select, textarea')) window.setTimeout(() => t.scrollIntoView({ block: 'nearest' }), 300);
+        }}>{children}</div>
         {footer && <div className="flex justify-end gap-2 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">{footer}</div>}
       </div>
     </div>,

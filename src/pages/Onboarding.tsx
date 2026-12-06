@@ -104,7 +104,7 @@ export default function Onboarding() {
               <div key={i} className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-900/5 dark:bg-white/5 dark:ring-white/10">
                 <div className="flex items-center gap-3">
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{ICON[a.type] ?? <Wallet size={18} />}</span>
-                  <input value={a.name} onChange={(e) => setAcc(i, { name: e.target.value })} placeholder="Nom du compte" className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold outline-none placeholder:text-slate-400" />
+                  <input value={a.name} onChange={(e) => setAcc(i, { name: e.target.value })} placeholder="Nom du compte" className="min-w-0 flex-1 bg-transparent text-base font-semibold outline-none placeholder:text-slate-400" />
                   {accs.length > 1 && <button className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95" onClick={() => setAccs(accs.filter((_, j) => j !== i))} aria-label="Retirer ce compte"><X size={18} /></button>}
                 </div>
                 <div className="mt-3 grid grid-cols-[1fr_6rem] gap-2">

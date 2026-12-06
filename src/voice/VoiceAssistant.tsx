@@ -395,7 +395,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
           )}
 
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); listener.current?.abort(); handle(text); }}>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="…ou écris ta demande" className="h-10 flex-1 rounded-lg bg-slate-100 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" />
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="…ou écris ta demande" className="h-10 flex-1 rounded-lg bg-slate-100 px-3 text-base focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" />
             <Button type="submit" icon={<Send size={15} />} aria-label="Envoyer" />
             <Button type="button" variant="ghost" icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} onClick={() => { setMuted(!muted); stopSpeaking(); }} aria-label={muted ? 'Activer la voix' : 'Couper la voix'} />
           </form>

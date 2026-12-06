@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type ButtonHTMLAttributes } from 'react';
-import { X, AlertTriangle, CheckCircle2, Info, AlertOctagon } from 'lucide-react';
+import { X, AlertTriangle, CheckCircle2, Info, AlertOctagon, Eye, EyeOff } from 'lucide-react';
 import { fmt, parseAmount, toMajor, toMinor, CURRENCIES } from '../engine/money';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -121,12 +121,12 @@ export function Field({ label, children, hint, className }: { label: ReactNode; 
 const inputCls = 'h-11 w-full rounded-xl border-0 bg-white px-3.5 text-[15px] ring-1 ring-slate-900/10 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-white/5 dark:ring-white/10';
 export function Input(p: InputHTMLAttributes<HTMLInputElement>) { return <input {...p} className={cx(inputCls, p.className)} />; }
 /** Mot de passe ou phrase : visible pendant la saisie, avec un bouton pour masquer. */
-export function SecretInput({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
-  const [show, setShow] = useState(true);
+export function SecretInput({ className, shown = true, ...p }: InputHTMLAttributes<HTMLInputElement> & { shown?: boolean }) {
+  const [show, setShow] = useState(shown);
   return (
     <div className="relative">
-      <input {...p} type={show ? 'text' : 'password'} autoCapitalize="off" autoCorrect="off" spellCheck={false} className={cx(inputCls, 'pr-20', className)} />
-      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white" aria-pressed={show}>{show ? 'Masquer' : 'Afficher'}</button>
+      <input {...p} type={show ? 'text' : 'password'} autoCapitalize="off" autoCorrect="off" spellCheck={false} className={cx(inputCls, 'pr-12', className)} />
+      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => setShow((v) => !v)} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-white" aria-pressed={show} aria-label={show ? 'Masquer' : 'Afficher'}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
     </div>
   );
 }

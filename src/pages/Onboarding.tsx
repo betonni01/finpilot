@@ -71,9 +71,9 @@ export default function Onboarding() {
         <h1 className="relative mt-9 text-[2rem] font-extrabold leading-[1.1] tracking-tight">Ton argent,<br />enfin clair.</h1>
         <p className="relative mt-3 text-[15px] text-white/85">Budget, tontines et épargne au même endroit.</p>
       </div>
-      <div className="relative -mt-8 flex-1 rounded-t-[2rem] bg-white px-6 pb-10 pt-7 dark:bg-panel">
+      <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-8 pt-7 dark:bg-panel">
         <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
-        <label className="mt-6 flex cursor-pointer items-center justify-center gap-1.5 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
+        <label className="mt-auto flex cursor-pointer items-center justify-center pt-8 gap-1.5 text-xs text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
       </div>
     </div>
   );

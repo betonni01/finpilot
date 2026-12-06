@@ -4,6 +4,7 @@ import { answerApp } from './appguide';
 import { askMore, followUp, spendCtx, type AskCtx } from './askMore';
 import { capabilities, outOfScope, staleNote } from './limits';
 import { askRich, smallTalk } from './askRich';
+import { fixLocalWords } from './voice';
 import { payoffPlan, requiredMonthly } from './debts';
 import { project, simulatePurchase, type Level } from './projection';
 import type { Ledger } from './ledger';
@@ -48,6 +49,7 @@ export const QUESTION_IDEAS = [
 
 /** Langage SMS et fautes courantes : « cb g dépensé pr le zem », « kombien jai », « jpeux ». */
 export function smsToFrench(text: string): string {
+  text = fixLocalWords(text);
   const map: [RegExp, string][] = [
     [/\b(?:cb|cbn|cbien|cmb|cmbien|cmbn|combie|combin|kombien|konbien|conbien)\b/gi, 'combien'],
     [/\bg\b(?= (?:d[eé]pens|pay|achet|re[cç]u|touch|gagn|claqu|cotis|mis|pris|combien|encore|d[eé]j[aà]|fait|bien|pas))/gi, "j'ai"],

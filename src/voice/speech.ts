@@ -18,7 +18,7 @@ export const localSttSupported = () => !__SINGLE__ && typeof Worker !== 'undefin
 export const micSupported = () => browserSttSupported() || localSttSupported();
 
 export interface Listener { stop(): void; abort(): void }
-export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; onProgress?: (pct: number, file?: string) => void }
+export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; onProgress?: (pct: number, file?: string) => void }
 
 const ERRORS: Record<string, string> = {
   'not-allowed': "Accès au micro refusé : autorise-le dans les réglages du navigateur.", 'service-not-allowed': "Reconnaissance vocale indisponible dans ce navigateur.",
@@ -30,16 +30,23 @@ function listenBrowser(h: ListenHandlers): Listener {
   const C = SRClass();
   const r = new C();
   // Continu : Chrome coupe souvent la phrase au premier silence si continuous est faux, et perd le dernier résultat.
-  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = true;
+  // Plusieurs propositions : si la première n'a pas de sens (« zen 500 »), une autre peut en avoir (« zém 500 »).
+  r.maxAlternatives = 3;
   let final = '', interim = '', done = false;
+  let segments: string[][] = [];
   let quiet: ReturnType<typeof setTimeout> | undefined;
-  const finish = () => { if (done) return; done = true; clearTimeout(quiet); h.onState?.('idle'); const t = cleanTranscript((final + ' ' + interim).trim()); if (t) h.onFinal(t); else h.onError(ERRORS['no-speech']); };
+  const finish = () => { if (done) return; done = true; clearTimeout(quiet); h.onState?.('idle'); const t = cleanTranscript((final + ' ' + interim).trim()); if (!t) { h.onError(ERRORS['no-speech']); return; } const alts = segments.length === 1 && !interim.trim() ? segments[0].map(cleanTranscript).filter(Boolean) : []; h.onFinal(t, alts.length > 1 ? [t, ...alts.filter((a) => a !== t)] : undefined); };
   const arm = () => { clearTimeout(quiet); quiet = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 1300); };
   r.onresult = (e: SR) => {
     interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const t = e.results[i][0].transcript as string;
-      if (e.results[i].isFinal) final = (final + ' ' + t).trim(); else interim += t;
+      if (e.results[i].isFinal) {
+        final = (final + ' ' + t).trim();
+        const res = e.results[i];
+        segments.push(Array.from({ length: Math.min(3, res.length ?? 1) }, (_, k) => String(res[k]?.transcript ?? '')));
+      } else interim += t;
     }
     h.onPartial?.((final + ' ' + interim).trim());
     arm();
@@ -63,6 +70,17 @@ function listenBrowser(h: ListenHandlers): Listener {
 }
 
 // ------------------------------------------------------------------ Whisper sur l'appareil
+const OFFLINE_NO_MODEL = "Sans Internet, la voix a besoin du modèle hors ligne, qui n'est pas encore sur ce téléphone. Quand tu as du Wi-Fi : Paramètres › Voix › Télécharger (environ 40 Mo). En attendant, tape ta phrase.";
+/** Erreurs techniques du modèle vocal, dites simplement. */
+function friendlyModelError(err: unknown): string {
+  const m = String((err as Error)?.message ?? err);
+  if (/Could not locate|Failed to fetch|NetworkError|network|fetch|ERR_INTERNET|Load failed/i.test(m)) {
+    return typeof navigator !== 'undefined' && navigator.onLine === false ? OFFLINE_NO_MODEL : 'Je n\'arrive pas à télécharger le modèle vocal. Vérifie ta connexion, puis réessaie.';
+  }
+  if (/memory|allocation|out of memory|OOM|RangeError/i.test(m)) return 'Ton téléphone manque de mémoire pour la voix hors ligne. Choisis « Léger » dans Paramètres › Voix, ou utilise la voix avec Internet.';
+  if (/trop de temps/.test(m)) return m;
+  return 'La reconnaissance vocale a eu un problème. Réessaie, ou tape ta phrase.';
+}
 let worker: Worker | null = null;
 let ready: Promise<void> | null = null;
 let readyModel = '';
@@ -116,8 +134,10 @@ function listenLocal(h: ListenHandlers, prefs: VoicePrefs): Listener {
   const stop = () => { if (stopped) return; stopped = true; if (rec && rec.state !== 'inactive') rec.stop(); else cleanup(); };
   (async () => {
     try {
+      // Sans Internet, le modèle doit déjà être sur le téléphone : on le dit avant de faire parler pour rien.
+      if (typeof navigator !== 'undefined' && navigator.onLine === false && !(await isLocalModelCached(prefs.model))) { h.onState?.('idle'); h.onError(OFFLINE_NO_MODEL); return; }
       const loading = loadLocalModel(prefs.model, prefs.allowRemoteModel);
-      loading.catch((err) => { if (aborted) return; aborted = true; stop(); h.onState?.('idle'); h.onError((err as Error).message); });
+      loading.catch((err) => { if (aborted) return; aborted = true; stop(); h.onState?.('idle'); h.onError(friendlyModelError(err)); });
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
       const audioCtx = new AudioContext();
       ctx = audioCtx;
@@ -151,7 +171,7 @@ function listenLocal(h: ListenHandlers, prefs: VoicePrefs): Listener {
           h.onState?.('idle');
           const t = cleanTranscript(text);
           if (t) h.onFinal(t); else h.onError("Je n'ai rien compris. Réessaie en parlant un peu plus fort.");
-        } catch (err) { h.onState?.('idle'); h.onError((err as Error).message); }
+        } catch (err) { h.onState?.('idle'); h.onError(friendlyModelError(err)); }
       };
       rec.start(250);
       h.onState?.('listening');

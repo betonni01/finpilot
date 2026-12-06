@@ -231,12 +231,38 @@ export function parseConfirm(text: string): boolean | null {
 
 /** Whisper invente souvent une phrase sur un silence ou un bruit. On la jette. */
 const JUNK = /sous[- ]titr|amara\.org|merci d'avoir regard|thanks for watching|thank you for watching|\[musique\]|\(musique\)|♪|transcription automatique|sous-titrage/i;
+/**
+ * Mots béninois que la dictée du téléphone écrit mal : « zème » → zém, « S B E E » → SBEE, « mauve money » → Moov Money.
+ * Appliqué à ce qui est entendu et à ce qui est tapé.
+ */
+const HEARD: [RegExp, string][] = [
+  [/\bz[eéè]mi ?dj?ans?\b|\bz[eéè]mi ?jans?\b/gi, 'zémidjan'],
+  [/\bz[eéèê]mm?e?s?\b|\bz[eéè]me?'s\b|\bzaime\b/gi, 'zém'],
+  [/\bs\.? ?b\.? ?e\.? ?e\.?(?=\s|$|[,.?!])|\bs\.? ?b\.? ?2\b|\besb[eé]e?(?=\s|$|[,.?!])|\bsbe\b/gi, 'SBEE'],
+  [/\bso ?n[eéè]bb?e?\b|\bsonn?[eéè]b\b/gi, 'SONEB'],
+  [/\bdan[s]? ?tok?pa\b|\bdanto?pa\b/gi, 'Dantokpa'],
+  [/\bsel ?tis+\b|\bcel ?tis\b|\bceltics?\b|\bceltiz\b|\bseltis+\b/gi, 'Celtiis'],
+  // les noms exacts des services : « Moov Money », « MTN MoMo », « Celtiis Cash »
+  [/\b(?:mauve|move|mouv|moove|mov|moov) ?money\b/gi, 'Moov Money'],
+  [/\bceltiis cash\b|\bcelti?s ?cash\b|\bseltis+ ?cash\b/gi, 'Celtiis Cash'],
+  [/\bmtn mo[ -]?mo\b|\bmtn momo\b/gi, 'MTN MoMo'],
+  [/\bmo[ -]?mo\b|\bmômo(?=\s|$|[,.?!])|\bmomô(?=\s|$|[,.?!])/gi, 'MoMo'],
+  [/\bm\.? ?t\.? ?n\.?(?=\s|$|[,.?!])|\bemt[eé]+ ?[eè]nn?e\b/gi, 'MTN'],
+  [/\bk[eé]k[eé]non?\b/gi, 'kékéno'], [/\bmaquie\b|\bmakis?\b/gi, 'maquis'],
+  [/\bmilles\b/gi, 'mille'], [/\bf\.? ?c\.? ?f\.? ?a\b/gi, 'FCFA'],
+];
+export function fixLocalWords(text: string): string {
+  let t = text;
+  for (const [re, to] of HEARD) t = t.replace(re, to);
+  return t;
+}
+
 export function cleanTranscript(raw: string): string {
   const t = raw.replace(/\s+/g, ' ').replace(/^[\s.…,;:!?-]+|[\s.…,;:!?-]+$/g, '').trim();
   if (!t) return '';
   if (/^(you|thank you|thanks|bye|music|applause|sous-titres?)\.?$/i.test(t)) return '';
   if (JUNK.test(t) && t.length < 90) return '';
-  return t.replace(/\s*(sous[- ]titres?|merci d'avoir regard[ée]?)[^.]*\.?/gi, '').trim();
+  return fixLocalWords(t.replace(/\s*(sous[- ]titres?|merci d'avoir regard[ée]?)[^.]*\.?/gi, '').trim());
 }
 
 const ECHO_STOP = new Set('et ou de des du la le les un une au aux en je tu il me te se mon ma mes que qui ne pas plus sur pour dans ce sa son ses est avec par on nous vous donc alors aussi tout tous toute'.split(' '));
@@ -265,7 +291,7 @@ export function stripEcho(heard: string, spoken: string): string | null {
 
 // ------------------------------------------------------------------ analyse principale
 export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
-  const original = raw.trim();
+  const original = fixLocalWords(raw.trim());
   const t = digitize(original).replace(/[?!]/g, ' ').replace(/\s+/g, ' ').trim();
   const amt = extractAmount(t, ctx.main);
   const money = (cur: string, v: number) => toMinor(v, cur);
@@ -364,4 +390,26 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   if (!amt && /^(?:ajoute|ajouter|note|noter|enregistre|enregistrer|j'ai (?:depense|paye|achete|recu))/.test(t)) return { type: 'incomplete', text: original, missing: 'le montant' };
 
   return { type: 'question', text: original };
+}
+
+/**
+ * Le téléphone propose parfois plusieurs façons d'avoir entendu la phrase. On garde la première,
+ * sauf si elle n'a pas de sens (montant manquant, ou rien de reconnu) et qu'une autre en a un.
+ */
+export function pickHeard(cands: string[], ctx: VoiceContext): string {
+  const list = cands.map((c) => c.trim()).filter(Boolean);
+  if (list.length < 2) return list[0] ?? '';
+  const asks = /^(?:est ce|est-ce|combien|quand|quel|quelle|puis|peux|comment|pourquoi|qu'est|c'est quoi|dis|donne|ou |où )/i;
+  const score = (c: string) => {
+    const i = parseVoice(c, ctx);
+    if (i.type === 'tx' || i.type === 'transfer' || i.type === 'debt') return i.type === 'tx' && !i.categoryId ? 2 : 3;
+    if (i.type === 'nav' || i.type === 'simulate') return 2;
+    if (i.type === 'question') return asks.test(norm(c)) ? 2.5 : 0.5;
+    return 0;
+  };
+  const first = score(list[0]);
+  if (first >= 2) return list[0];
+  let best = list[0], bestScore = first;
+  for (const c of list.slice(1)) { const sc = score(c); if (sc > bestScore + 0.5) { best = c; bestScore = sc; } }
+  return best;
 }

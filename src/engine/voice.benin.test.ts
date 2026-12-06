@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVoice, type VoiceContext } from './voice';
+import { fixLocalWords, parseVoice, pickHeard, type VoiceContext } from './voice';
 import { DEFAULT_CATEGORIES } from '../db/db';
 
 // Phrases telles qu'on les dit au Bénin (zém, SBEE, tontine, MoMo…) et telles que les rendent les transcriptions.
@@ -148,5 +148,26 @@ describe('assistant vocal : phrases du quotidien au Bénin', () => {
     expect(got.startsWith(k), got).toBe(true);
     if (a) expect(got, got).toContain(' ' + a);
     if (c) expect(c.split('|').some((x) => got.includes(x)), got).toBe(true);
+  });
+});
+
+describe('mots locaux mal écrits par la dictée du téléphone', () => {
+  const F: [string, string][] = [
+    ['Zème 500', 'zém 500'], ['facture S B E E 9000', 'facture SBEE 9000'], ['facture esbé 9000', 'facture SBEE 9000'],
+    ['Recharge celtis 1000', 'Recharge Celtiis 1000'], ['20 mille sur mauve money', '20 mille sur Moov Money'], ['sur moov money', 'sur Moov Money'], ['celtis cash 500', 'Celtiis Cash 500'], ['mtn momo', 'MTN MoMo'],
+    ['retrait de 5000 sur mo mo', 'retrait de 5000 sur MoMo'], ['marché dans tokpa 12000', 'marché Dantokpa 12000'],
+    ['facture sonèbe 4000', 'facture SONEB 4000'], ['M T N 500', 'MTN 500'], ['zémidjan 300', 'zémidjan 300'], ['cinq milles', 'cinq mille'],
+  ];
+  it.each(F)('%s', (heard, fixed) => expect(fixLocalWords(heard)).toBe(fixed));
+  it('le sens est retrouvé', () => {
+    expect((parseVoice('Zème 500', ctx) as any).categoryId).toBe('deplacements');
+    expect((parseVoice('facture S B E E 9000', ctx) as any).categoryId).toBe('electricite');
+    expect((parseVoice('maman m\'a envoyé 20 mille sur mauve money', ctx) as any).accountId).toBe('moov');
+  });
+  it('garde la proposition qui a du sens', () => {
+    expect(pickHeard(['zen 500', 'zém 500'], ctx)).toBe('zém 500');
+    expect(pickHeard(["j'ai payé", "j'ai payé 2000 de pain"], ctx)).toBe("j'ai payé 2000 de pain");
+    expect(pickHeard(["combien j'ai dépensé ce mois", "combien j'ai dépensé ce mois 2000"], ctx)).toBe("combien j'ai dépensé ce mois");
+    expect(pickHeard(['zém 500', 'zen 500'], ctx)).toBe('zém 500');
   });
 });

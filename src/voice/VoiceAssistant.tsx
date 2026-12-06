@@ -5,7 +5,7 @@ import { useData } from '../state';
 import { Button, Modal, cx, useUI, Badge } from '../ui/ui';
 import { TxForm } from '../ui/forms';
 import { ask, linesToSpeak, type Answer } from '../engine/assistant';
-import { parseConfirm, parseVoice, stripEcho, type VoiceIntent } from '../engine/voice';
+import { parseConfirm, parseVoice, pickHeard, stripEcho, type VoiceIntent } from '../engine/voice';
 import { findDuplicate } from '../engine/insights';
 import { fmt } from '../engine/money';
 import { fmtDate } from '../engine/date';
@@ -44,6 +44,9 @@ interface Pending { intent: Extract<VoiceIntent, { type: 'tx' | 'debt' | 'transf
 
 function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText?: string }) {
   const { s, L, main } = useData();
+  const ctxRef = useRef({ accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref });
+  ctxRef.current = { accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref };
+  const voiceCtx = () => ctxRef.current;
   const ui = useUI();
   const nav = useNavigate();
   const [prefs, setPrefs] = useState<VoicePrefs | null>(null);
@@ -102,8 +105,10 @@ function VoiceSheet({ onClose, initialText }: { onClose: () => void; initialText
           if (st === 'listening') { setPhase('listening'); setHint(''); setLoadPct(null); }
         },
         onLevel: setLevel,
-        onFinal: (t) => {
+        onFinal: (heard, alternatives) => {
           setPartial(''); setLoadPct(null);
+          // Le téléphone a hésité : on garde la proposition qui a du sens (sauf pendant un « oui / non »).
+          const t = alternatives && !confirmMode.current ? pickHeard(alternatives, voiceCtx()) : heard;
           const fresh = stripEcho(t, spokenRef.current);
           if (!fresh) {
             if (echoes.current++ < 1) { followUp.current = true; startRef.current(confirmMode.current); }

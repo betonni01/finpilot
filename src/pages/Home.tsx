@@ -53,7 +53,7 @@ export default function Home() {
         <div>
           <section className="glow -mx-2 rounded-[2rem] px-2 pb-2 pt-7 text-center lg:pt-10">
             <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">Tu peux dépenser</div>
-            <div className={cx('num mt-2 text-[clamp(2.6rem,12vw,4.5rem)] font-extrabold leading-none tracking-tighter', tone === 'bad' && 'text-rose-600 dark:text-rose-400')}>{M(empty ? 0 : a.value)}</div>
+            <div className={cx('num mt-2 text-[clamp(2.6rem,12vw,4.5rem)] font-extrabold leading-none tracking-tighter', tone === 'bad' && 'text-rose-600 dark:text-rose-400')}>{(() => { const t = M(empty ? 0 : a.value); const m = t.match(/^(.*?\d)\s*([^\d]+)$/u); return m ? <>{m[1]}<span className="ml-2 align-baseline text-[0.38em] font-bold tracking-normal text-slate-500 dark:text-slate-400">{m[2].trim()}</span></> : t; })()}</div>
             {empty ? (
               <button onClick={() => nav('/argent?v=comptes')} className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-gold-50 px-3 py-1 text-sm font-semibold text-gold-700 dark:bg-gold-500/15 dark:text-gold-300">Indique tes soldes pour commencer</button>
             ) : (

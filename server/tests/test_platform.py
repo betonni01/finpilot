@@ -223,3 +223,22 @@ def test_benin_plans_and_tontine_cap():
     assert sixth.status_code == 400
     same = user.post("/api/payments/", {"kind": "tontine", "amount": 3000, "currency": "XOF", "country": "BJ", "method": "sandbox", "phone": "+22901971234", "group_ref": "t-1"}, format="json")
     assert same.status_code == 201
+
+
+@pytest.mark.django_db
+def test_welcome_month_for_existing_users():
+    import importlib
+    from django.apps import apps as django_apps
+    from sync.platform_ops import access_for
+    from sync.platform_ops import ensure_catalog
+    gift = importlib.import_module("sync.migrations.0012_welcome_month")
+    ensure_catalog()
+    from django.contrib.auth import get_user_model
+    User = get_user_model()
+    old = User.objects.create_user(username="ancien@x.fr", email="ancien@x.fr", password="x")
+    boss = User.objects.create_user(username="chef@x.fr", email="chef@x.fr", password="x", is_staff=True)
+    gift.forward(django_apps, None)
+    gift.forward(django_apps, None)  # sans effet la deuxième fois
+    assert access_for(old)["plan"] == "essentiel"
+    assert access_for(boss)["plan"] == "decouverte"
+    assert old.subscriptions.count() == 1 and old.notices.count() == 1

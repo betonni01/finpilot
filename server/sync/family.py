@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from .platform_models import Family, FamilyEntry, FamilyMember, Plan, Subscription
 
 MAX_PEOPLE = 5
+MAX_ENTRIES = 5000
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 PAYLOAD_RE = re.compile(r"^[A-Za-z0-9+/=\s]{1,20000}$")
 
@@ -147,6 +148,8 @@ def entries(request):
         payload = str(request.data.get("payload", ""))
         if not PAYLOAD_RE.match(payload):
             return _err("Données invalides.")
+        if FamilyEntry.objects.filter(family=fam).count() >= MAX_ENTRIES:
+            return _err("Le budget commun est plein. Supprime les anciennes lignes pour en ajouter.", 409)
         e = FamilyEntry.objects.create(family=fam, author=user, payload=payload)
         return Response({"id": e.id, "author": user.email, "payload": e.payload, "created_at": e.created_at}, status=201)
     rows = FamilyEntry.objects.select_related("author").filter(family=fam).order_by("-id")[:1000]

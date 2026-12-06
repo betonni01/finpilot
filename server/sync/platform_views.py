@@ -29,7 +29,7 @@ from .platform_ops import (
     gate_login, instructions, issue_code, mask_phone, member_of, mfa_token_for, mfa_token_ok, new_totp_secret,
     note_login_failure, note_login_success,
     notify, open_account_request, price_for, profile_of, provider_public, public_tx, report_rows,
-    new_reference, otpauth_uri, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, token_portal, totp_ok,
+    new_reference, otpauth_uri, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, test_payments_allowed, token_portal, totp_ok,
 )
 from .secrets import hint, open_secret, seal
 from .throttles import AuthThrottle
@@ -127,6 +127,8 @@ def billing_catalog(request):
             plans.append({"code": plan.code, "name": plan.name, "description": plan.description, "trial_days": plan.trial_days, "grace_days": plan.grace_days, "features": plan.features, "limits": plan.limits, "prices": prices})
     methods = []
     for m in PayMethod.objects.select_related("provider").filter(country_id=country, active=True, provider__active=True):
+        if m.provider.mode == "test" and not test_payments_allowed(request.user):
+            continue
         methods.append({"code": m.code, "label": m.label, "provider": m.provider.code, "mode": m.provider.mode})
     countries = [{"code": c.code, "name": c.name, "currency": c.currency, "dial": c.dial, "languages": c.languages} for c in Country.objects.filter(active=True)]
     return Response({"country": country, "countries": countries, "plans": plans, "methods": methods})
@@ -187,7 +189,7 @@ def payment_return(request, ref):
     to = str(request.query_params.get("to", ""))
     page = "abonnement" if not tx or tx.kind == "subscription" else "cotisations"
     if app_url_ok(to):
-        return HttpResponseRedirect(f"{to.rstrip('/')}/#/{page}?paiement={ref}")
+        return HttpResponseRedirect(f"{to.rstrip('/')}/#/{page}" + (f"?paiement={tx.reference}" if tx else ""))
     return HttpResponse("Paiement reçu. Tu peux revenir dans FINPILOT.", content_type="text/plain; charset=utf-8")
 
 
@@ -272,7 +274,7 @@ def payment_simulate(request, ref):
     tx = MoneyTx.objects.select_related("provider").filter(reference=ref, user=request.user).first()
     if not tx:
         return _err("Introuvable.", 404)
-    if not tx.provider_id or tx.provider.mode != "test":
+    if not tx.provider_id or tx.provider.mode != "test" or not test_payments_allowed(request.user):
         return _err("La simulation n'existe qu'en mode test.", 403)
     if tx.status not in ("pending", "declared"):
         return Response(public_tx(tx))
@@ -487,8 +489,18 @@ def _user_brief(u):
         "email_verified": bool(prof and prof.email_verified_at), "phone_verified": bool(prof and prof.phone_verified_at),
         "phone": mask_phone(prof.phone) if prof else "",
         "plan": sub.plan.code if sub else "", "subscription_status": sub.status if sub else "",
+        "plan_name": sub.plan.name if sub else "", "family_plan": _family_plan_name(u, sub),
         "expires_at": sub.current_period_end if sub else None,
     }
+
+
+def _family_plan_name(u, sub) -> str:
+    """Formule prêtée par une famille, quand la personne n'a pas la sienne."""
+    if sub and sub.status in ("active", "trialing", "grace") and "family" in (sub.plan.features or []):
+        return ""
+    from .family import sponsor_plan
+    lent = sponsor_plan(u)
+    return lent.name if lent else ""
 
 
 @api_view(["GET"])

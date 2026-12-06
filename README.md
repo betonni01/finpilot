@@ -27,8 +27,7 @@ Construire puis publier les deux sites :
 
 ```bash
 # l'adresse de l'API est figée dans l'application au moment de la construction
-VITE_FINPILOT_API=<adresse de l'API Render> npm run build
-VITE_FINPILOT_API=<adresse de l'API Render> npx vite build --mode admin
+VITE_FINPILOT_API=<adresse de l'API Render> npm run build:all
 npx firebase deploy --only hosting
 ```
 

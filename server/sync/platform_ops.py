@@ -521,6 +521,11 @@ def refresh_states(user=None):
                 notify(sub.user, "expiry", {"plan": sub.plan.name, "until": sub.current_period_end.date().isoformat()})
 
 
+def test_payments_allowed(user) -> bool:
+    """Un paiement en mode test active une formule sans argent : jamais pour le public en production."""
+    return bool(getattr(settings, "FINPILOT_TEST_PAYMENTS", False) or (user and user.is_staff))
+
+
 def access_for(user) -> dict:
     ensure_catalog()
     sub = current_subscription(user)
@@ -607,7 +612,9 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
     if not method:
         return None, "Ce moyen de paiement n'est pas disponible dans ce pays."
     provider = method.provider
-    if provider.mode == "live" and not provider.webhook_enc:
+    if provider.mode == "test" and not test_payments_allowed(user):
+        return None, "Ce moyen de paiement n'est pas disponible dans ce pays."
+    if provider.mode == "live" and not provider.webhook_enc and provider.code != "fedapay":
         return None, "Ce prestataire n'a pas de notification signée. Le paiement en production est refusé."
     access = access_for(user)
     if kind != "subscription" and not access["features"].get("mobile_money"):
@@ -891,8 +898,9 @@ def dashboard(params):
     if stuck:
         alerts.append({"kind": "payments", "title": f"{stuck} paiement(s) bloqué(s)", "severity": "warn"})
     days = []
-    cursor = start.date()
-    last = end.date()
+    # Jours comptés dans le fuseau du serveur, comme TruncDate plus bas (sinon un paiement à 23 h 55 UTC tombe hors courbe).
+    cursor = timezone.localtime(start).date()
+    last = timezone.localtime(end).date()
     while cursor <= last and len(days) < 90:
         days.append(cursor.isoformat())
         cursor += timedelta(days=1)

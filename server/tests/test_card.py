@@ -27,10 +27,11 @@ def fedapay(monkeypatch):
     def fake(provider, method, path, body=None):
         state["calls"].append((method, path, body))
         if method == "POST" and path == "/transactions":
+            state.setdefault("amount", body["amount"])
             return {"v1/transaction": {"id": 4242, "status": "pending"}}
         if path.endswith("/token"):
             return {"token": "tok", "url": "https://sandbox-process.fedapay.com/tok"}
-        return {"v1/transaction": {"id": 4242, "status": state["status"]}}
+        return {"v1/transaction": {"id": 4242, "status": state["status"], "amount": state.get("amount"), "currency": {"iso": "XOF"}}}
     monkeypatch.setattr(card, "_call", fake)
     return state
 
@@ -67,3 +68,27 @@ def test_card_return_activates(fedapay, settings):
     assert user.get("/api/billing/me/").data["subscription"]["plan"] == "essentiel"
     evil = APIClient().get(f"/api/payments/{ref}/return/?to=https://pirate.example/")
     assert evil.status_code == 200
+
+
+@pytest.mark.django_db
+def test_card_wrong_amount_is_not_activated(fedapay):
+    reg("admin@x.fr")
+    user = reg("triche@x.fr")
+    fedapay["amount"] = 1
+    r = user.post("/api/billing/subscribe/", {"plan": "pro", "cycle": "monthly", "country": "BJ", "method": "card"}, format="json")
+    ref = r.data["payment"]["reference"]
+    fedapay["status"] = "approved"
+    assert user.get(f"/api/payments/{ref}/").data["status"] == "pending"
+    assert user.get("/api/billing/me/").data["access"]["plan"] == "decouverte"
+
+
+@pytest.mark.django_db
+def test_test_payments_closed_to_public(settings):
+    settings.FINPILOT_TEST_PAYMENTS = False
+    ensure_catalog()
+    reg("admin@x.fr")
+    user = reg("public@x.fr")
+    methods = user.get("/api/billing/catalog/?country=BJ").data["methods"]
+    assert not any(m["code"] == "sandbox" for m in methods)
+    r = user.post("/api/billing/subscribe/", {"plan": "famille", "cycle": "monthly", "country": "BJ", "method": "sandbox", "phone": "+22901971234"}, format="json")
+    assert r.status_code == 400

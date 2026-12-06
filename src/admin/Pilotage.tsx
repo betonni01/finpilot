@@ -143,7 +143,7 @@ function Utilisateurs() {
   return (
     <div className="space-y-4">
       <div className="flex gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button onClick={load}>Chercher</Button></div>
-      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '-'}</td><td className={td}>{u.plan || '-'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
+      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '-'}</td><td className={td}>{u.family_plan ? <>{u.family_plan} <span className="text-xs text-slate-500">(famille)</span></> : u.plan_name || u.plan || '-'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
       {one && <Card title={one.email} subtitle={`Inscrit ${when(one.date_joined)} · dernière connexion ${when(one.last_login)} · téléphone ${one.phone || '-'}`}>
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
         <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -274,7 +274,7 @@ function Paiements() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Les lignes « group » appartiennent aux tontines. Elles sont séparées du chiffre d'affaires FINPILOT.</p>
-      <div className="flex gap-2"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v || 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
+      <div className="flex gap-2"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v ? fr(v) : 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
       <Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']} className="mt-2">{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}>{fr(p.status)}{p.disputed ? ' · litige' : ''}</td><td className={td + ' whitespace-nowrap'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>
     </div>
   );
@@ -511,8 +511,9 @@ function Parametres() {
 
 function Rapports() {
   const kinds = ['activity', 'signups', 'subscriptions', 'revenue', 'payments', 'refunds', 'fees', 'countries', 'features', 'cancellations'];
+  const names: Record<string, string> = { activity: 'Activité', signups: 'Inscriptions', subscriptions: 'Abonnements', revenue: "Chiffre d'affaires", payments: 'Paiements', refunds: 'Remboursements', fees: 'Frais', countries: 'Pays', features: 'Fonctions', cancellations: 'Résiliations' };
   const ui = useUI();
-  return <div className="flex flex-wrap gap-2">{kinds.map((k) => <span key={k} className="flex gap-1"><Button onClick={async () => { try { await downloadReport(k); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{k} CSV</Button><Button variant="ghost" onClick={() => downloadReport(k, true).catch((e) => ui.toast((e as Error).message, 'err'))}>Excel</Button></span>)}</div>;
+  return <div className="flex flex-wrap gap-2">{kinds.map((k) => <span key={k} className="flex gap-1"><Button onClick={async () => { try { await downloadReport(k); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{names[k] ?? k} · CSV</Button><Button variant="ghost" onClick={() => downloadReport(k, true).catch((e) => ui.toast((e as Error).message, 'err'))}>Excel</Button></span>)}</div>;
 }
 
 function Sauvegardes() {

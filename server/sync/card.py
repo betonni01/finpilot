@@ -86,7 +86,20 @@ def refresh(tx: MoneyTx) -> MoneyTx:
         return tx
     data = _unwrap(_call(tx.provider, "GET", f"/transactions/{tx.provider_ref}"))
     mapped = STATUS.get(str(data.get("status", "")).lower())
+    if mapped == "succeeded" and not _same_amount(tx, data):
+        # Montant ou devise différents de ce qui était demandé : on n'active rien, l'équipe vérifie.
+        return tx
     if mapped and mapped != "refunded":
         settle(tx, mapped, provider_ref=tx.provider_ref)
         tx.refresh_from_db()
     return tx
+
+
+def _same_amount(tx: MoneyTx, data: dict) -> bool:
+    cur = data.get("currency")
+    iso = cur.get("iso") if isinstance(cur, dict) else None
+    try:
+        amount_ok = int(float(data.get("amount"))) == int(tx.amount)
+    except (TypeError, ValueError):
+        return False
+    return amount_ok and (iso is None or str(iso).upper() == tx.currency.upper())

@@ -94,6 +94,8 @@ CORS_ALLOW_HEADERS = list(default_headers) + ["x-finpilot-mfa"]
 FINPILOT_REGISTRATION = os.environ.get("FINPILOT_REGISTRATION", "open").lower()
 FINPILOT_QUOTA_MB = int(os.environ.get("FINPILOT_QUOTA_MB", "250"))
 FINPILOT_PUBLIC_URL = os.environ.get("FINPILOT_PUBLIC_URL", "")
+# Paiements en mode test (bouton « Confirmer le paiement test ») : ouverts en développement, réservés à l'équipe en production.
+FINPILOT_TEST_PAYMENTS = os.environ.get("FINPILOT_TEST_PAYMENTS", "1" if DEBUG else "0") == "1"
 
 # Courriel (facultatif) : pour envoyer les codes de réinitialisation de mot de passe
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")

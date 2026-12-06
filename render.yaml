@@ -44,3 +44,165 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+
+  # Tâches planifiées (service « Cron Job » de Render, payant : environ 1 $ par mois chacune).
+  # Elles reprennent les réglages de l'API ci-dessus.
+  - type: cron
+    name: finpilot-rappels
+    runtime: python
+    plan: starter
+    region: frankfurt
+    rootDir: server
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py send_reminders
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: DJANGO_SECRET_KEY
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: DATABASE_URL
+      - key: VAPID_PUBLIC_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: VAPID_PUBLIC_KEY
+      - key: VAPID_PRIVATE_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: VAPID_PRIVATE_KEY
+      - key: VAPID_SUBJECT
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: VAPID_SUBJECT
+      - key: FINPILOT_PUBLIC_URL
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: FINPILOT_PUBLIC_URL
+      - key: EMAIL_HOST
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_HOST
+      - key: EMAIL_PORT
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_PORT
+      - key: EMAIL_HOST_USER
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_HOST_USER
+      - key: EMAIL_HOST_PASSWORD
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_HOST_PASSWORD
+      - key: EMAIL_USE_TLS
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_USE_TLS
+      - key: DEFAULT_FROM_EMAIL
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: DEFAULT_FROM_EMAIL
+      - key: RESEND_API_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: RESEND_API_KEY
+
+  - type: cron
+    name: finpilot-abonnements
+    runtime: python
+    plan: starter
+    region: frankfurt
+    rootDir: server
+    schedule: "0 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py platform_tick
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: DJANGO_SECRET_KEY
+      - key: DATABASE_URL
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: DATABASE_URL
+      - key: VAPID_PUBLIC_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: VAPID_PUBLIC_KEY
+      - key: VAPID_PRIVATE_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: VAPID_PRIVATE_KEY
+      - key: VAPID_SUBJECT
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: VAPID_SUBJECT
+      - key: FINPILOT_PUBLIC_URL
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: FINPILOT_PUBLIC_URL
+      - key: EMAIL_HOST
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_HOST
+      - key: EMAIL_PORT
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_PORT
+      - key: EMAIL_HOST_USER
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_HOST_USER
+      - key: EMAIL_HOST_PASSWORD
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_HOST_PASSWORD
+      - key: EMAIL_USE_TLS
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: EMAIL_USE_TLS
+      - key: DEFAULT_FROM_EMAIL
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: DEFAULT_FROM_EMAIL
+      - key: RESEND_API_KEY
+        fromService:
+          type: web
+          name: finpilot-api
+          envVarKey: RESEND_API_KEY

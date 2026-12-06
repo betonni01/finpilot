@@ -11,7 +11,7 @@ type Price = { cycle: string; amount: number; currency: string };
 type Plan = { code: string; name: string; description: string; trial_days: number; grace_days: number; prices: Price[]; limits: Record<string, number> };
 type Method = { code: string; label: string; mode: string };
 type Pay = { reference: string; status: string; amount: number; currency: string; kind: string; fund: string; label: string; created_at: string; test_mode?: boolean; receipt?: string | null };
-type Sub = { plan: string; plan_name: string; status: string; cycle: string; expires_at: string | null; grace_until: string | null; price_amount: number; currency: string; cancel_at_period_end: boolean } | null;
+type Sub = { plan: string; plan_name: string; status: string; cycle: string; expires_at: string | null; grace_until: string | null; price_amount: number; currency: string; cancel_at_period_end: boolean; source?: string } | null;
 
 const STATUS: Record<string, string> = { active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', pending: 'En attente', succeeded: 'Confirmé', failed: 'Échoué', declared: 'Déclaré', refunded: 'Remboursé' };
 const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '-');
@@ -85,6 +85,7 @@ export default function Abonnement() {
   const [server, setServer] = useState<Plan[]>([]);
   const [methods, setMethods] = useState<Method[]>([]);
   const [sub, setSub] = useState<Sub>(null);
+  const [granted, setGranted] = useState<string | null>(null);
   const [pays, setPays] = useState<Pay[]>([]);
   const [phone, setPhone] = useState('');
   const [method, setMethod] = useState('');
@@ -101,7 +102,7 @@ export default function Abonnement() {
     const [cat, me] = await Promise.all([api(`/billing/catalog/?country=${c}`), api('/billing/me/')]);
     setCountries(cat.countries); setServer(cat.plans); setMethods(cat.methods);
     setMethod((m) => (cat.methods.some((x: Method) => x.code === m) ? m : cat.methods[0]?.code ?? ''));
-    setSub(me.subscription); setPays(me.payments.filter((p: Pay) => p.kind === 'subscription' || p.fund === 'platform'));
+    setSub(me.subscription); setGranted(me.access?.plan ?? null); setPays(me.payments.filter((p: Pay) => p.kind === 'subscription' || p.fund === 'platform'));
     if (me.profile?.phone) setPhone((v) => v || me.profile.phone);
     refreshPlan().catch(() => {});
   };
@@ -130,7 +131,10 @@ export default function Abonnement() {
     return { amount: cycle === 'yearly' ? lp.year : lp.month, currency: 'XOF' };
   };
   const money = (a: { amount: number; currency: string }) => (a.currency === 'EUR' ? fmt(a.amount, 'EUR') : `${F(a.amount)} F`);
-  const current = sub && ['active', 'trialing', 'grace'].includes(sub.status) ? sub.plan : plan.code;
+  const own = sub && ['active', 'trialing', 'grace'].includes(sub.status) ? sub.plan : null;
+  // La formule réellement ouverte (le serveur tient compte de la famille qui prête la sienne).
+  const current = granted ?? own ?? plan.code;
+  const fromFamily = !!granted && granted !== (own ?? 'decouverte');
   const picked = pick ? planInfo(pick) : null;
   const canTrial = (code: string) => (server.find((x) => x.code === code)?.trial_days ?? planInfo(code).trial) > 0 && current === 'decouverte' && !pays.length;
   const dial = countries.find((c) => c.code === country)?.dial ?? '+229';
@@ -168,7 +172,7 @@ export default function Abonnement() {
         <div className="min-w-0 flex-1">
           <div className="font-bold">{planInfo(current).name}</div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
-            {sub && sub.status !== 'cancelled' && sub.plan !== 'decouverte'
+            {fromFamily ? 'Offerte par ta famille' : sub?.source === 'grant' && sub.status === 'active' && sub.plan !== 'decouverte' ? `Offerte jusqu'au ${when(sub.expires_at)}, sans rien payer` : sub && sub.status !== 'cancelled' && sub.plan !== 'decouverte'
               ? `${STATUS[sub.status] ?? sub.status}${sub.expires_at ? ` jusqu'au ${when(sub.expires_at)}` : ''}${sub.grace_until && sub.status === 'grace' ? `, grâce jusqu'au ${when(sub.grace_until)}` : ''}${sub.cancel_at_period_end ? ' · résiliation à l\'échéance' : ''}`
               : 'Gratuit, sans limite de durée'}
           </div>

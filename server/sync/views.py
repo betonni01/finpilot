@@ -30,7 +30,7 @@ class LoginView(TokenObtainPairView):
     throttle_classes = [AuthThrottle]
 
     def post(self, request, *args, **kwargs):
-        from .platform_ops import gate_login, note_login_failure, note_login_success
+        from .platform_ops import client_ip, gate_login, note_login_failure, note_login_success
         from .identity import normalize_login
         username = normalize_login(str(request.data.get("username") or request.data.get("email") or ""))
         if hasattr(request.data, "_mutable"):
@@ -39,7 +39,7 @@ class LoginView(TokenObtainPairView):
             request.data["username"] = username
         except (TypeError, AttributeError):
             pass
-        blocked = gate_login(username) if username else ""
+        blocked = gate_login(username, client_ip(request)) if username else ""
         if blocked:
             return Response({"detail": blocked}, status=429)
         from rest_framework.exceptions import APIException
@@ -186,8 +186,8 @@ def reset_data(request):
 
 @api_view(["POST"])
 def logout_all(request):
-    for t in OutstandingToken.objects.filter(user=request.user):
-        BlacklistedToken.objects.get_or_create(token=t)
+    from .accounts import revoke_sessions
+    revoke_sessions(request.user)
     return Response({"ok": True})
 
 
@@ -229,6 +229,21 @@ def vapid_key(request):
     return Response({"public_key": settings.VAPID_PUBLIC_KEY})
 
 
+# Services de notification des navigateurs. Le serveur n'envoie des notifications qu'à eux : sinon un compte pourrait
+# lui faire appeler n'importe quelle adresse (y compris des adresses internes de l'hébergeur).
+PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com", "notify.windows.com", "push.apple.com")
+
+
+def _push_host_ok(endpoint: str) -> bool:
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(endpoint)
+    except ValueError:
+        return False
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and not u.port and any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
+
+
 @api_view(["POST", "DELETE"])
 def subscribe(request):
     sub = request.data.get("subscription") or {}
@@ -237,7 +252,7 @@ def subscribe(request):
         PushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
         return Response({"ok": True})
     keys = sub.get("keys") or {}
-    if not endpoint.startswith("https://") or not keys.get("p256dh") or not keys.get("auth"):
+    if not _push_host_ok(endpoint) or not keys.get("p256dh") or not keys.get("auth") or len(endpoint) > 1000:
         return Response({"detail": "Abonnement invalide."}, status=400)
     PushSubscription.objects.update_or_create(endpoint=endpoint, defaults={"user": request.user, "p256dh": keys["p256dh"], "auth": keys["auth"], "device": str(request.data.get("device", ""))[:64]})
     return Response({"ok": True}, status=201)

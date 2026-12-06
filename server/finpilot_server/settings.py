@@ -70,9 +70,10 @@ USE_TZ = True
 DATA_UPLOAD_MAX_MEMORY_SIZE = int(os.environ.get("FINPILOT_MAX_REQUEST_MB", "40")) * 1024 * 1024
 
 REST_FRAMEWORK = {
-    "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
+    "DEFAULT_AUTHENTICATION_CLASSES": ["sync.auth.SessionAwareJWTAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["sync.auth.SafeJSONParser", "rest_framework.parsers.FormParser", "rest_framework.parsers.MultiPartParser"],
     "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("FINPILOT_AUTH_RATE", "10/min"), "user": "600/min"},
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.UserRateThrottle"],
     "EXCEPTION_HANDLER": "rest_framework.views.exception_handler",

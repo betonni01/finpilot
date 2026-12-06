@@ -34,8 +34,11 @@ def quota_bytes():
 
 
 def revoke_sessions(user):
+    """Ferme toutes les sessions : les jetons de renouvellement sont bannis et les jetons d'accès déjà émis refusés aussitôt."""
     for t in OutstandingToken.objects.filter(user=user):
         BlacklistedToken.objects.get_or_create(token=t)
+    from .models import Vault
+    Vault.objects.update_or_create(user=user, defaults={"tokens_after": timezone.now()})
 
 
 def registration_mode():

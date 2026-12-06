@@ -24,6 +24,7 @@ from .platform_models import (
     TicketMessage, UserNote,
 )
 from .platform_ops import (
+    MAX_AMOUNT,
     access_for, account_public, anonymize_user, audit, begin_subscription, client_ip, config,
     current_subscription, dashboard, dev_codes, ensure_catalog, grant_subscription, has_perm,
     gate_login, instructions, issue_code, mask_phone, member_of, mfa_token_for, mfa_token_ok, new_totp_secret,
@@ -70,7 +71,7 @@ def pilot_login(request):
     from .identity import auth_secret, normalize_login
     username = normalize_login(str(request.data.get("username") or request.data.get("email") or ""))
     password = str(request.data.get("password") or "")
-    blocked = gate_login(username) if username else ""
+    blocked = gate_login(username, client_ip(request)) if username else ""
     if blocked:
         return _err(blocked, 429)
     user = User.objects.filter(username=username, is_active=True).first()
@@ -242,6 +243,8 @@ def payment_declare(request):
     try:
         amount = int(request.data.get("amount"))
     except (TypeError, ValueError):
+        return _err("Montant invalide.")
+    if not 0 < amount <= MAX_AMOUNT:
         return _err("Montant invalide.")
     kind = str(request.data.get("kind", "contribution"))
     if kind not in ("tontine", "contribution", "subscription"):

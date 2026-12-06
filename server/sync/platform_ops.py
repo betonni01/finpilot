@@ -413,13 +413,22 @@ def mfa_token_ok(user, token: str) -> bool:
     return uid == str(user.pk)
 
 
-def gate_login(email: str):
+def gate_login(email: str, ip: str = ""):
+    """Bloque un compte après trop d'erreurs. Les erreurs venant d'une seule adresse bloquent cette adresse seulement :
+    un pirate qui connaît un numéro ne peut pas empêcher son propriétaire de se connecter. Au-delà d'un seuil bien plus haut
+    (attaque répartie), le compte n'est plus ouvert que depuis une adresse où il s'est déjà connecté."""
     ensure_catalog()
     cfg = config()
     since = timezone.now() - timedelta(minutes=cfg.lockout_minutes)
-    fails = LoginAttempt.objects.filter(email=email.strip().lower(), ok=False, at__gte=since).count()
-    if fails >= cfg.max_login_attempts:
-        return f"Trop de tentatives. Réessaie dans {cfg.lockout_minutes} minutes."
+    email = email.strip().lower()
+    fails = LoginAttempt.objects.filter(email=email, ok=False, at__gte=since)
+    msg = f"Trop de tentatives. Réessaie dans {cfg.lockout_minutes} minutes."
+    if ip and fails.filter(ip=ip).count() >= cfg.max_login_attempts:
+        return msg
+    if fails.count() >= cfg.max_login_attempts * 5:
+        known = ip and LoginAttempt.objects.filter(email=email, ok=True, ip=ip).exists()
+        if not known:
+            return msg
     return ""
 
 
@@ -570,6 +579,10 @@ def access_for(user) -> dict:
     }
 
 
+# Plus gros montant accepté pour un paiement (100 millions) : au-delà, c'est une erreur ou une attaque.
+MAX_AMOUNT = 100_000_000
+
+
 def new_reference() -> str:
     return "FP" + secrets.token_hex(5).upper()
 
@@ -605,13 +618,13 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
         prev = MoneyTx.objects.filter(user=user, idempotency_key=idempotency).first()
         if prev:
             return prev, ""
+    if not 0 < amount <= MAX_AMOUNT:
+        return None, "Montant invalide."
     if expected is not None:
         if amount > expected:
             return None, "Le montant dépasse la cotisation."
         if amount < expected and not allow_partial:
             return None, "Cette tontine n'accepte pas un paiement partiel."
-        if amount <= 0:
-            return None, "Montant invalide."
     dup = find_duplicate(user, kind, amount, group_ref, currency)
     if dup:
         return None, f"Un paiement identique est déjà {dup.status} ({dup.reference})."
@@ -645,6 +658,19 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
 
 
 def settle(tx: MoneyTx, status: str, provider_ref="", actor=None, reason=""):
+    """Enregistre l'issue d'un paiement. Verrouille la transaction et le compte : deux confirmations simultanées
+    (notification du prestataire et retour du client) ne doivent pas activer deux fois la formule."""
+    from django.contrib.auth import get_user_model
+    with transaction.atomic():
+        if tx.user_id:
+            get_user_model().objects.select_for_update().filter(pk=tx.user_id).first()
+        locked = MoneyTx.objects.select_for_update().get(pk=tx.pk)
+        _settle(locked, status, provider_ref, actor, reason)
+    tx.refresh_from_db()
+    return tx
+
+
+def _settle(tx: MoneyTx, status: str, provider_ref="", actor=None, reason=""):
     if tx.status == "succeeded" and status == "succeeded":
         return tx
     if tx.status in ("succeeded", "refunded") and status != "refunded":

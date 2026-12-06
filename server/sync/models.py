@@ -16,6 +16,8 @@ class Vault(models.Model):
     seq = models.BigIntegerField(default=0)  # compteur de versions propre à l'utilisateur
     usage_bytes = models.BigIntegerField(default=0)  # volume chiffré stocké (quota)
     updated_at = models.DateTimeField(auto_now=True)
+    # Les jetons d'accès émis avant ce moment sont refusés (changement de mot de passe, « déconnecter partout »).
+    tokens_after = models.DateTimeField(null=True, blank=True)
 
 
 class SyncRecord(models.Model):

@@ -226,3 +226,47 @@ def test_client_ip_ignores_forged_forwarded_for(settings, rf):
     assert client_ip(req) == "41.85.1.2"
     settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "NUM_PROXIES": 0}
     assert client_ip(req) == "10.0.0.1"
+
+
+@pytest.mark.django_db
+def test_stranger_cannot_lock_owner_out():
+    """Un pirate qui tape de faux mots de passe depuis son adresse ne bloque pas le vrai propriétaire."""
+    c = APIClient()
+    assert c.post("/api/auth/register/", {"email": "proprio@x.bj", "password": PWD}, format="json", REMOTE_ADDR="41.0.0.1").status_code == 201
+    for _ in range(12):
+        c.post("/api/auth/token/", {"username": "proprio@x.bj", "password": "faux"}, format="json", REMOTE_ADDR="66.6.6.6")
+    from django.core.cache import cache
+    cache.clear()  # limite par adresse (10 par minute) remise à zéro, on teste le verrouillage du compte
+    assert c.post("/api/auth/token/", {"username": "proprio@x.bj", "password": PWD}, format="json", REMOTE_ADDR="66.6.6.6").status_code == 429
+    assert c.post("/api/auth/token/", {"username": "proprio@x.bj", "password": PWD}, format="json", REMOTE_ADDR="41.0.0.1").status_code == 200
+
+
+@pytest.mark.django_db
+def test_stolen_access_token_dies_with_password_change():
+    c = APIClient()
+    acc = c.post("/api/auth/register/", {"email": "jeton@x.bj", "password": PWD}, format="json").data["access"]
+    thief = APIClient()
+    thief.credentials(HTTP_AUTHORIZATION="Bearer " + acc)
+    assert thief.get("/api/sync/pull/").status_code == 200
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + acc)
+    import time
+    time.sleep(1.1)
+    assert c.post("/api/auth/password/", {"old_password": PWD, "new_password": PWD + " neuf"}, format="json").status_code == 200
+    assert thief.get("/api/sync/pull/").status_code == 401
+    fresh = APIClient().post("/api/auth/token/", {"username": "jeton@x.bj", "password": PWD + " neuf"}, format="json").data["access"]
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + fresh)
+    assert c.get("/api/sync/pull/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_bad_email_and_push_endpoint_refused():
+    c = APIClient()
+    assert c.post("/api/auth/register/", {"email": "<script>x</script>@x.bj", "password": PWD}, format="json").status_code == 400
+    acc = c.post("/api/auth/register/", {"email": "push@x.bj", "password": PWD}, format="json").data["access"]
+    c.credentials(HTTP_AUTHORIZATION="Bearer " + acc)
+    keys = {"p256dh": "k", "auth": "a"}
+    for bad in ("https://169.254.169.254/latest/", "https://fcm.googleapis.com.evil.com/x", "http://fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x"):
+        assert c.post("/api/push/subscribe/", {"subscription": {"endpoint": bad, "keys": keys}}, format="json").status_code == 400, bad
+    assert c.post("/api/push/subscribe/", {"subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": keys}}, format="json").status_code == 201
+    assert c.post("/api/payments/declare/", {"amount": -5000, "kind": "subscription"}, format="json").status_code == 400
+    assert c.post("/api/payments/declare/", {"amount": 10 ** 15, "kind": "subscription"}, format="json").status_code == 400

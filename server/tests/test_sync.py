@@ -118,7 +118,7 @@ class TestSync:
 class TestPush:
     def test_reminders_replace_and_send(self):
         c = client_for()
-        c.post("/api/push/subscribe/", {"subscription": {"endpoint": "https://push.example/abc", "keys": {"p256dh": "k", "auth": "a"}}}, format="json")
+        c.post("/api/push/subscribe/", {"subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "k", "auth": "a"}}}, format="json")
         soon = (timezone.now() + timedelta(seconds=1)).isoformat()
         later = (timezone.now() + timedelta(days=2)).isoformat()
         r = c.post("/api/push/reminders/", {"reminders": [{"key": "loyer|2026-12-05", "fire_at": soon, "title": "Échéance"}, {"key": "x", "fire_at": later, "title": "Plus tard"}]}, format="json")
@@ -133,7 +133,7 @@ class TestPush:
 
     def test_expired_subscription_removed(self):
         c = client_for()
-        c.post("/api/push/subscribe/", {"subscription": {"endpoint": "https://push.example/old", "keys": {"p256dh": "k", "auth": "a"}}}, format="json")
+        c.post("/api/push/subscribe/", {"subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/old", "keys": {"p256dh": "k", "auth": "a"}}}, format="json")
         c.post("/api/push/reminders/", {"reminders": [{"key": "k", "fire_at": (timezone.now() + timedelta(seconds=1)).isoformat(), "title": "t"}]}, format="json")
         Reminder.objects.update(fire_at=timezone.now() - timedelta(seconds=1))
         run_once(lambda s, p: False)

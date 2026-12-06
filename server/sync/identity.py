@@ -27,7 +27,16 @@ def normalize_login(value: str) -> str:
 
 
 def is_email(login: str) -> bool:
-    return bool(EMAIL_RE.match(login))
+    """Adresse valide au sens de Django (pas de balises ni de caractères qui pourraient piéger un écran ou un e-mail)."""
+    if not EMAIL_RE.match(login) or len(login) > 200:
+        return False
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+    try:
+        validate_email(login)
+    except ValidationError:
+        return False
+    return True
 
 
 def is_phone(login: str) -> bool:

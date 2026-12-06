@@ -15,6 +15,7 @@ export async function usedCurrencies(): Promise<string[]> {
   for (const p of await db.projects.toArray()) set.add(p.currency);
   for (const c of await db.cotisations.toArray()) set.add(c.currency);
   for (const r of await db.rates.toArray()) set.add(r.currency);
+  await db.txs.each((t) => { if (t.origCurrency) set.add(t.origCurrency); });
   return [...set];
 }
 

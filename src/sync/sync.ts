@@ -68,15 +68,43 @@ async function raw(server: string, path: string, init: RequestInit = {}, token?:
   if (!res.ok) throw new ApiError(data.detail || (res.status === 401 ? 'Session expirée, reconnecte-toi.' : `Erreur serveur (${res.status})`), res.status, data);
   return data;
 }
+/**
+ * Renouvelle le jeton d'accès une seule fois pour toutes les requêtes en cours.
+ * Le serveur invalide un jeton de renouvellement dès qu'il a servi : plusieurs renouvellements
+ * en même temps (écran qui charge 3 choses à la fois, deux onglets) faisaient échouer les suivants
+ * et déconnectaient la personne alors qu'elle était bien connectée.
+ */
+let refreshing: Promise<string> | null = null;
+function renewAccess(used: string): Promise<string> {
+  if (!refreshing) {
+    refreshing = (async () => {
+      const c = await getConfig();
+      if (!c?.refresh) throw new ApiError('Session expirée, reconnecte-toi.', 401);
+      // Une autre requête (ou un autre onglet) a déjà renouvelé la session.
+      if (c.access && c.access !== used) return c.access;
+      try {
+        const t = await raw(c.server, '/auth/token/refresh/', { method: 'POST', body: JSON.stringify({ refresh: c.refresh }) });
+        await setConfig({ access: t.access, refresh: t.refresh ?? c.refresh });
+        return t.access as string;
+      } catch (err) {
+        const now = await getConfig();
+        if (now?.access && now.access !== c.access) return now.access; // renouvelée ailleurs entre-temps
+        if (err instanceof ApiError && (err.status === 401 || err.status === 400)) {
+          await setConfig({ access: undefined, refresh: undefined, lastError: 'Session expirée, reconnecte-toi.' });
+        }
+        throw err; // coupure réseau : on garde la session
+      }
+    })().finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
 export async function api(path: string, init: RequestInit = {}) {
   const c = await getConfig();
   if (!c?.access) throw new ApiError('Non connecté', 401);
   try { return await raw(c.server, path, init, c.access); }
   catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401 || !c.refresh) throw e;
-    const t = await raw(c.server, '/auth/token/refresh/', { method: 'POST', body: JSON.stringify({ refresh: c.refresh }) }).catch(async (err) => { await setConfig({ access: undefined, refresh: undefined, lastError: 'Session expirée, reconnecte-toi.' }); throw err; });
-    await setConfig({ access: t.access, refresh: t.refresh ?? c.refresh });
-    return raw(c.server, path, init, t.access);
+    return raw(c.server, path, init, await renewAccess(c.access));
   }
 }
 

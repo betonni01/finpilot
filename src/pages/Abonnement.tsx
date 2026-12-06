@@ -139,8 +139,13 @@ export default function Abonnement() {
   const canTrial = (code: string) => (server.find((x) => x.code === code)?.trial_days ?? planInfo(code).trial) > 0 && current === 'decouverte' && !pays.length;
   const dial = countries.find((c) => c.code === country)?.dial ?? '+229';
 
-  const open = (code: string) => {
-    if (!online) { ui.toast('Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
+  const open = async (code: string) => {
+    // Le statut de connexion peut ne pas être encore lu quand on touche une formule.
+    const connected = online ?? !!(await getConfig().catch(() => undefined))?.access;
+    if (connected && online === null) { setOnline(true); load().catch(() => {}); }
+    if (!connected) {
+      const known = !!(await getConfig().catch(() => undefined))?.email;
+      ui.toast(known ? 'Ta session en ligne a expiré. Reconnecte-toi une fois pour choisir une formule.' : 'Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
     setPick(code); setPending(null); setDone(false); setHint('');
   };
   const choose = async () => {

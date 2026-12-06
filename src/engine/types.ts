@@ -20,6 +20,8 @@ export interface Tx {
   /** montant positif, unités mineures de la devise du compte */
   amount: number; accountId: ID;
   toAccountId?: ID; toAmount?: number;
+  /** montant tel que payé dans une autre devise que celle du compte (ex. 50 € payés depuis un compte en FCFA) ; `amount` reste le montant débité ou crédité sur le compte */
+  origAmount?: number; origCurrency?: string;
   categoryId?: ID; label: string; payee?: string; method?: string; notes?: string;
   priority?: Priority; taxable?: boolean;
   projectId?: ID; phaseId?: ID; debtId?: ID; cotisationId?: ID; goalId?: ID;

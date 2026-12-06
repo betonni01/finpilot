@@ -5,7 +5,7 @@ import { Button, Field, Input, Modal, MoneyInput, Select, Textarea, Toggle, useU
 import { addDoc, convertBetween, executeOccurrence, newTx, save } from '../db/repo';
 import { nowIso, uid } from '../db/db';
 import { addDays, addMonths, fmtDate, today } from '../engine/date';
-import { dec, fmt, rateOf, toMajor, toMinor } from '../engine/money';
+import { curShort, dec, fmt, payCurrencies, rateOf, toMajor, toMinor } from '../engine/money';
 import { findDuplicate } from '../engine/insights';
 import type { Freq, Rule, RuleKind, Tx, TxKind } from '../engine/types';
 
@@ -27,16 +27,44 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
   const [recurring, setRecurring] = useState(false);
   const [freq, setFreq] = useState<Freq>('monthly');
   const [more, setMore] = useState(false);
+  /** Devise dans laquelle la personne a payé, si ce n'est pas celle du compte (null = celle du compte). */
+  const [foreign, setForeign] = useState<string | null>(null);
+  const manualFx = useRef(false);
   useEffect(() => {
     if (!open) return;
     setMore(!!initial?.id);
     const firstAcc = s.accounts.find((a) => !a.archived && !a.projectId)?.id ?? s.accounts[0]?.id;
     setT({ kind: 'expense', date: today(), accountId: firstAcc, label: '', ...initial });
+    setForeign(initial?.origCurrency && initial.origCurrency !== L.accCur(initial.accountId ?? firstAcc) ? initial.origCurrency : null);
+    manualFx.current = !!initial?.origCurrency;
     setFiles([]); setRecurring(false);
   }, [open]); // eslint-disable-line
   const set = (p: Partial<Tx>) => setT((x) => ({ ...x, ...p }));
   const cur = L.accCur(t.accountId);
   const toCur = L.accCur(t.toAccountId);
+  const payCur = foreign && foreign !== cur ? foreign : cur;
+  const isForeign = payCur !== cur;
+  const payKnown = !isForeign || (Number.isFinite(rateOf(payCur, L.main, s.rates)) && Number.isFinite(rateOf(cur, L.main, s.rates)));
+  const entered = isForeign ? t.origAmount ?? null : t.amount ?? null;
+  const setEntered = (v: number | null) => (isForeign ? set({ origAmount: v ?? 0 }) : set({ amount: v ?? 0 }));
+  const pickCur = (c: string) => {
+    const was = entered ? toMinor(toMajor(entered, payCur), c) : entered;
+    manualFx.current = false;
+    if (c === cur) { setForeign(null); set({ amount: was ?? 0, origAmount: undefined, origCurrency: undefined }); }
+    else { setForeign(c); set({ origAmount: was ?? 0, origCurrency: c, ...(isForeign ? {} : { amount: 0 }) }); }
+  };
+  // Le compte choisi est déjà dans la devise payée : plus de conversion.
+  useEffect(() => {
+    if (open && foreign && foreign === cur) { setForeign(null); set({ amount: t.origAmount || t.amount || 0, origAmount: undefined, origCurrency: undefined }); }
+  }, [cur]); // eslint-disable-line
+  // Montant sur le compte = montant payé converti au taux enregistré (corrigeable à la main).
+  useEffect(() => {
+    if (!open || !isForeign || manualFx.current) return;
+    if (!t.origAmount || !payKnown) { if (!t.origAmount) set({ amount: 0 }); return; }
+    let cancel = false;
+    convertBetween(t.origAmount, payCur, cur).then((v) => { if (!cancel && !manualFx.current && v > 0) set({ amount: v }); });
+    return () => { cancel = true; };
+  }, [open, isForeign, t.origAmount, payCur, cur, payKnown]); // eslint-disable-line
   const kind = (t.kind ?? 'expense') as TxKind;
   const isDebtKind = ['debt_borrow', 'debt_repay', 'loan_out', 'loan_back'].includes(kind);
   const project = s.projects.find((p) => p.id === t.projectId);
@@ -71,7 +99,8 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
   }, [open, kind, editing, t.amount, t.accountId, t.toAccountId, cur, toCur, fxKnown]);
 
   async function submit() {
-    if (!t.amount || t.amount <= 0) return ui.toast('Indique un montant', 'err');
+    if (isForeign && !(t.origAmount && t.origAmount > 0)) return ui.toast('Indique un montant', 'err');
+    if (!t.amount || t.amount <= 0) return ui.toast(isForeign ? `Taux inconnu : indique le montant en ${curShort(cur) === 'F' ? 'FCFA' : cur} sur le compte` : 'Indique un montant', 'err');
     if (!t.accountId) return ui.toast('Choisis un compte', 'err');
     if (kind === 'transfer' && (!t.toAccountId || t.toAccountId === t.accountId)) return ui.toast('Choisis un compte de destination différent', 'err');
     if (kind === 'transfer' && cur !== toCur && !(t.toAmount && t.toAmount > 0)) return ui.toast(fxKnown ? 'Montant reçu invalide' : 'Taux inconnu : indique le montant reçu', 'err');
@@ -80,6 +109,7 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
     const tx: Tx = { ...newTx({ kind, amount: t.amount, accountId: t.accountId }), ...t, label, kind } as Tx;
     if (kind !== 'transfer') { delete tx.toAccountId; delete tx.toAmount; }
     if (kind === 'transfer' && cur === toCur) tx.toAmount = tx.amount;
+    if (isForeign) { tx.origCurrency = payCur; tx.origAmount = t.origAmount; } else { delete tx.origAmount; delete tx.origCurrency; }
     const ids = [...(tx.docIds ?? [])];
     for (const f of files) ids.push((await addDoc(f, kind === 'income' ? 'Revenus' : 'Justificatifs', { type: 'tx', id: tx.id })).id);
     tx.docIds = ids;
@@ -101,7 +131,12 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
             <button key={k} onClick={() => set({ kind: k })} className={cx('rounded-xl py-2.5 text-sm font-bold transition', kind === k ? (k === 'expense' ? 'bg-rose-600 text-white' : k === 'income' ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-sky-600 text-white') : 'text-slate-500 dark:text-slate-400')}>{KIND_LABEL[k]}</button>
           ))}
         </div>
-        {!editing && <AmountPad value={t.amount ?? null} currency={cur} kind={kind} onChange={(v) => set({ amount: v ?? 0 })} />}
+        {!editing && <AmountPad key={payCur} value={entered} currency={payCur} kind={kind} onChange={setEntered} currencies={payCurrencies(cur)} onCurrency={pickCur} verb={kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'Reçu en' : kind === 'transfer' ? 'Envoyé en' : 'Payé en'} />}
+        {isForeign && (
+          <Field label={`Montant sur le compte (${curShort(cur) === 'F' ? 'FCFA' : cur})`} hint={payKnown ? `Calculé au taux enregistré. Corrige-le si ${kind === 'income' ? 'tu as reçu' : 'le compte a été débité de'} un autre montant.` : 'Taux inconnu : indique le montant réellement débité ou reçu sur le compte.'}>
+            <MoneyInput value={t.amount || null} onChange={(v) => { manualFx.current = true; set({ amount: v ?? 0 }); }} currency={cur} />
+          </Field>
+        )}
         {!editing && !isDebtKind && kind !== 'transfer' && (
           <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
             {topCats.map((c) => <button key={c.id} onClick={() => set({ categoryId: t.categoryId === c.id ? undefined : c.id })} className={cx('flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-semibold ring-1 transition', t.categoryId === c.id ? 'bg-slate-900 text-white ring-slate-900 dark:bg-white dark:text-slate-900 dark:ring-white' : 'ring-slate-200 text-slate-600 dark:ring-white/10 dark:text-slate-300')}><span>{c.icon}</span>{c.name}</button>)}
@@ -117,8 +152,9 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
         <Select value={['expense', 'income', 'transfer'].includes(kind) ? '' : kind} onChange={(e) => set({ kind: (e.target.value || 'expense') as TxKind })}
           options={[{ value: '', label: 'Autres types : dettes et prêts…' }, ...(['debt_borrow', 'debt_repay', 'loan_out', 'loan_back'] as TxKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))]} />
         <div className="grid grid-cols-2 gap-3">
-          {editing && <Field label="Montant"><MoneyInput value={t.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={cur} autoFocus /></Field>}
+          {editing && <Field label={isForeign ? `Montant payé (${curShort(payCur)})` : 'Montant'}><MoneyInput value={entered} onChange={setEntered} currency={payCur} autoFocus /></Field>}
           <Field label="Date"><Input type="date" value={t.date ?? ''} onChange={(e) => set({ date: e.target.value })} /></Field>
+          {editing && <Field label="Devise"><Select value={payCur} onChange={(e) => pickCur(e.target.value)} options={payCurrencies(cur)} /></Field>}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label={kind === 'transfer' ? 'Depuis le compte' : kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'Compte crédité' : 'Compte débité'}><Select value={t.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>
@@ -160,7 +196,7 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
           )}
         </div>
         </>}
-        {dup && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Doublon possible : « {dup.label} » du {fmtDate(dup.date)} pour {fmt(dup.amount, cur)} sur ce compte.</div>}
+        {dup && !isForeign && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Doublon possible : « {dup.label} » du {fmtDate(dup.date)} pour {fmt(dup.amount, cur)} sur ce compte.</div>}
       </div>
     </Modal>
   );
@@ -268,7 +304,7 @@ export function ExecuteForm({ open, onClose, rule, date, remaining }: { open: bo
 }
 
 /** Saisie du montant au doigt : gros chiffres, pavé numérique, « 000 » pour le franc CFA. */
-function AmountPad({ value, currency, kind, onChange }: { value: number | null; currency: string; kind: TxKind; onChange: (minor: number | null) => void }) {
+function AmountPad({ value, currency, kind, onChange, currencies, onCurrency, verb = 'Payé en' }: { value: number | null; currency: string; kind: TxKind; onChange: (minor: number | null) => void; currencies?: { value: string; label: string }[]; onCurrency?: (c: string) => void; verb?: string }) {
   const decimals = dec(currency) > 0;
   const [txt, setTxt] = useState(value ? String(toMajor(value, currency)).replace('.', ',') : '');
   const push = (k: string) => {
@@ -287,8 +323,18 @@ function AmountPad({ value, currency, kind, onChange }: { value: number | null; 
   return (
     <div>
       <div className={cx('num py-3 text-center text-5xl font-extrabold tracking-tight', kind === 'income' || kind === 'debt_borrow' || kind === 'loan_back' ? 'text-brand-600 dark:text-brand-400' : kind === 'transfer' ? 'text-sky-600' : 'text-slate-900 dark:text-white')}>
-        {shown}<span className="ml-2 text-lg font-bold text-slate-500">{currency === 'XOF' || currency === 'XAF' ? 'F' : currency}</span>
+        {shown}<span className="ml-2 text-lg font-bold text-slate-500">{curShort(currency)}</span>
       </div>
+      {currencies && onCurrency && (
+        <div className="-mt-1 mb-3 flex justify-center">
+          <label className="relative inline-flex items-center gap-1 rounded-full bg-slate-100 py-1.5 pl-3 pr-2 text-sm font-semibold text-slate-700 dark:bg-white/5 dark:text-slate-200">
+            {verb} {currencies.find((c) => c.value === currency)?.label ?? currency}<ChevronDown size={15} />
+            <select aria-label="Devise" value={currency} onChange={(e) => onCurrency(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0">
+              {currencies.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       <div className="grid grid-cols-3 gap-2">
         {keys.map((k) => (
           <button key={k} type="button" aria-label={k === 'del' ? 'Effacer' : k} onClick={() => push(k)}

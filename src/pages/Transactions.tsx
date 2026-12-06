@@ -181,6 +181,7 @@ export default function Transactions() {
                       </div>
                       <div className="shrink-0 text-right">
                         <Money v={sign === 0 ? t.amount : sign * t.amount} cur={L.accCur(t.accountId)} colored={sign !== 0} className="text-[15px] font-bold" />
+                        {t.origCurrency && t.origAmount ? <div className="text-[11px] text-slate-500">{fmt(t.origAmount, t.origCurrency)}</div> : null}
                         {t.toAmount && t.toAccountId && L.accCur(t.toAccountId) !== L.accCur(t.accountId) && <div className="text-[11px] text-slate-500">→ {fmt(t.toAmount, L.accCur(t.toAccountId))}</div>}
                       </div>
                       <div className="hidden gap-0.5 opacity-0 group-hover:opacity-100 lg:flex">

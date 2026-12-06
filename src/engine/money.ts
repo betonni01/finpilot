@@ -15,6 +15,14 @@ export const CURRENCIES: Record<string, CurrencyInfo> = {
   CNY: { dec: 2, name: 'Yuan' },
 };
 
+/** Nom court affiché à côté d'un montant saisi. */
+export const curShort = (cur: string) => (cur === 'XOF' || cur === 'XAF' ? 'F' : cur === 'EUR' ? '€' : cur === 'USD' ? '$' : cur === 'GBP' ? '£' : cur);
+/** Devises proposées pour une opération : celle du compte d'abord, puis FCFA, euro, dollar et les autres. */
+export function payCurrencies(first: string): { value: string; label: string }[] {
+  const order = [first, 'XOF', 'EUR', 'USD', ...Object.keys(CURRENCIES)].filter((c, i, a) => a.indexOf(c) === i && CURRENCIES[c]);
+  return order.map((c) => ({ value: c, label: c === 'XOF' ? 'FCFA' : c === 'XAF' ? 'FCFA (Afrique centrale)' : `${CURRENCIES[c].name} (${curShort(c)})` }));
+}
+
 export const dec = (cur: string) => CURRENCIES[cur]?.dec ?? 2;
 export const factor = (cur: string) => 10 ** dec(cur);
 export const toMinor = (major: number, cur: string) => Math.round(major * factor(cur));

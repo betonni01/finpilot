@@ -188,8 +188,11 @@ function Shell() {
             </span>
             {isHome
               ? <span className="min-w-0"><span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(L.ref, 'long')}</span><span className="block truncate text-lg font-bold leading-tight">{new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}{userName ? ` ${userName}` : ''}</span></span>
-              : <span className="flex items-center gap-2"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg shadow-sm" /><span className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-800 dark:text-brand-200">Fin</span><span className="text-brand-500 dark:text-brand-400">Pilot</span></span></span>}
+              : null}
           </button>
+          {!isHome && (
+            <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-center gap-2" aria-hidden="true"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg shadow-sm" /><span className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-800 dark:text-brand-200">Fin</span><span className="text-brand-500 dark:text-brand-400">Pilot</span></span></span>
+          )}
           <div className="soft flex shrink-0 items-center rounded-full bg-white p-1 text-slate-600 dark:bg-panel dark:text-slate-300">
             <ThemeToggle className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />
             <MicButton className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />

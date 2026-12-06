@@ -76,7 +76,7 @@ export default defineConfig(({ mode }) => {
                   { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
                 ],
               },
-              workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['ort/**', 'models/**'], maximumFileSizeToCacheInBytes: 6_000_000, importScripts: ['push-sw.js', 'privacy-nav.js'], navigateFallbackDenylist: [/^\/api\//, /\/confidentialite\.html$/, /admin/], runtimeCaching: [{ urlPattern: ({ url }: { url: URL }) => /\/ort\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'finpilot-ort', expiration: { maxEntries: 8 } } }] },
+              workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['ort/**', 'models/**'], maximumFileSizeToCacheInBytes: 6_000_000, importScripts: ['push-sw.js', 'privacy-nav.js'], navigateFallbackDenylist: [/^\/api\//, /\/confidentialite\.html$/, /\/presentation\.html$/, /admin/], runtimeCaching: [{ urlPattern: ({ url }: { url: URL }) => /\/ort\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'finpilot-ort', expiration: { maxEntries: 8 } } }] },
             }),
           ]),
     ],

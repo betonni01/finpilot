@@ -9,7 +9,11 @@ export interface FamilyMember { email: string; status: 'pending' | 'active'; own
 export interface FamilyInfo { id: string; name: string; owner: boolean; owner_email: string; me: string; members: FamilyMember[]; max: number; payload: string; active: boolean }
 export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
 /** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
-export interface FamilySettings { budget: number; currency: string; share?: number; shareStart?: string; collect?: Collect & { holder: string } }
+export interface FamilySettings {
+  budget: number; currency: string; share?: number; shareStart?: string; collect?: Collect & { holder: string };
+  /** plafond de dépense par personne et par jour, fixé par le créateur (0 ou absent = pas de plafond) */
+  dailyLimit?: number;
+}
 /**
  * Ligne du budget commun. Un apport « declared » est un envoi Mobile Money direct que celui qui tient la caisse doit confirmer,
  * avec une ligne « confirm » (ref = id de l'apport).

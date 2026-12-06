@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { potOf } from './familyPot';
+import { leftToday, overLimit, potOf, spentOn } from './familyPot';
 import type { FamilyEntry, FamilySettings } from '../sync/family';
 
 const S: FamilySettings = { budget: 0, currency: 'XOF', share: 5000, shareStart: '2026-11-01', collect: { holder: 'maman', name: 'Maman', operator: 'mtn', phone: '+2290197000000' } };
@@ -32,5 +32,20 @@ describe('caisse commune', () => {
     expect(v.standings.get('awa')?.state).toBe('ok');
     expect(v.standings.get('koffi')?.state).toBe('late');
     expect(v.standings.get('koffi')?.owed).toBe(5000);
+  });
+  it('plafond par personne et par jour, compté sur l\'heure d\'enregistrement', () => {
+    const L: FamilySettings = { ...S, dailyLimit: 10000 };
+    const at = (h: string) => new Date(`2026-12-06T${h}`).toISOString();
+    const a = e({ kind: 'depense', amount: 6000, createdAt: at('09:00:00'), date: '2026-12-01' });
+    const b = e({ kind: 'depense', amount: 3000, createdAt: at('12:00:00') });
+    const other = e({ kind: 'depense', amount: 9000, author: 'koffi', createdAt: at('12:00:00') });
+    const list = [a, b, other];
+    expect(spentOn(list, 'awa', '2026-12-06')).toBe(9000);
+    expect(leftToday(list, L, 'awa', '2026-12-06')).toBe(1000);
+    expect(leftToday(list, L, 'koffi', '2026-12-06')).toBe(1000);
+    expect(leftToday(list, L, 'awa', '2026-12-07')).toBe(10000);
+    expect(leftToday(list, S, 'awa', '2026-12-06')).toBeNull();
+    const c = e({ kind: 'depense', amount: 2000, createdAt: at('18:00:00') });
+    expect([...overLimit([...list, c], L)]).toEqual([c.id]);
   });
 });

@@ -32,3 +32,38 @@ export function potOf(entries: FamilyEntry[], settings: FamilySettings | null, m
   }
   return { balance, pending, answers, standings, counts };
 }
+
+/** Jour local d'une ligne, d'après l'heure d'enregistrement donnée par le serveur (on ne peut pas tricher en changeant la date). */
+export function entryDay(e: Pick<FamilyEntry, 'createdAt' | 'date'>): string {
+  const d = e.createdAt ? new Date(e.createdAt) : null;
+  if (!d || Number.isNaN(d.getTime())) return e.date;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Dépenses de la maison notées par une personne un jour donné. */
+export function spentOn(entries: FamilyEntry[], author: string, day: string): number {
+  return entries.reduce((a, e) => a + (e.kind === 'depense' && e.author === author && entryDay(e) === day ? e.amount : 0), 0);
+}
+
+/** Ce qu'une personne peut encore dépenser aujourd'hui ; null s'il n'y a pas de plafond. */
+export function leftToday(entries: FamilyEntry[], settings: FamilySettings | null, author: string, day: string): number | null {
+  const lim = settings?.dailyLimit ?? 0;
+  if (lim <= 0) return null;
+  return Math.max(0, lim - spentOn(entries, author, day));
+}
+
+/** Lignes de dépense qui ont fait passer leur auteur au-dessus du plafond du jour (visibles par tous). */
+export function overLimit(entries: FamilyEntry[], settings: FamilySettings | null): Set<number> {
+  const out = new Set<number>();
+  const lim = settings?.dailyLimit ?? 0;
+  if (lim <= 0) return out;
+  const run = new Map<string, number>();
+  for (const e of [...entries].sort((a, b) => a.id - b.id)) {
+    if (e.kind !== 'depense') continue;
+    const k = `${e.author}|${entryDay(e)}`;
+    const t = (run.get(k) ?? 0) + e.amount;
+    run.set(k, t);
+    if (t > lim) out.add(e.id);
+  }
+  return out;
+}

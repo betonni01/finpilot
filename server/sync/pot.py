@@ -21,7 +21,7 @@ from .card import CardError, start_checkout
 from .family import day_start, family_of, own_plan_has_family, spent_today
 from .identity import display, is_phone, normalize_login
 from .platform_models import Family, FamilyMember, MoneyTx, PaymentProvider, PotSpend
-from .platform_ops import MAX_AMOUNT, ensure_catalog, fee_of, new_reference, notify, public_tx, settle, test_payments_allowed
+from .platform_ops import MAX_AMOUNT, ensure_catalog, profile_of, fee_of, new_reference, notify, public_tx, settle, test_payments_allowed
 
 POT_KIND = "family_pot"
 # Montant réservé dans la cagnotte : la demande attend un parent, part, ou est partie.
@@ -55,6 +55,15 @@ def is_parent(fam, user) -> bool:
     return fam.owner_id == user.id or display(user) in (fam.managers or [])
 
 
+def own_number(user) -> str:
+    """Numéro Mobile Money du membre lui-même : celui de son compte. Un transfert ne peut aller nulle part ailleurs."""
+    for n in (user.username, profile_of(user).phone):
+        n = normalize_login(n or "")
+        if is_phone(n) and n.startswith("+229") and len(n) == 14:
+            return n
+    return ""
+
+
 def balance(fam, test: bool) -> int:
     ins = MoneyTx.objects.filter(kind=POT_KIND, group_ref=fam.pk, status="succeeded", created_at__gte=fam.created_at,
                                  provider__mode="test" if test else "live").aggregate(t=Sum("amount"))["t"] or 0
@@ -68,7 +77,7 @@ def any_money(fam) -> bool:
 
 def _spend_row(s: PotSpend, full_phone: bool):
     phone = s.phone if full_phone else s.phone[:4] + "•••" + s.phone[-4:]
-    return {"id": s.id, "author": display(s.author), "amount": s.amount, "phone": phone, "label": s.label, "status": s.status,
+    return {"id": s.id, "kind": s.kind, "author": display(s.author), "amount": s.amount, "phone": phone, "label": s.label, "status": s.status,
             "test_mode": s.test_mode, "error": s.error, "created_at": s.created_at, "updated_at": s.updated_at,
             "decided_by": display(s.decided_by) if s.decided_by_id else ""}
 
@@ -146,6 +155,7 @@ def _state(fam, user):
         "open": bool(provider), "test_mode": t, "balance": balance(fam, t), "parent": parent,
         "managers": fam.managers or [], "blocked": fam.blocked or [], "approve_above": fam.approve_above,
         "me_blocked": display(user) in (fam.blocked or []),
+        "my_number": own_number(user),
         "limit": limit, "left_today": max(0, limit - spent_today(fam, user)) if limit else None,
         "spends": [_spend_row(s, parent or s.author_id == user.id) for s in spends],
         "deposits": [_in_row(x) for x in ins],
@@ -217,10 +227,19 @@ def spend(request):
         return _err("Montant invalide.")
     if isinstance(request.data.get("amount"), bool) or not MIN_SPEND <= amount <= MAX_AMOUNT:
         return _err(f"Le montant doit faire au moins {MIN_SPEND} F.")
-    phone = normalize_login(str(request.data.get("phone", "")))
-    if not is_phone(phone) or not phone.startswith("+229") or len(phone) != 14:
-        return _err("Numéro du vendeur invalide. Donne un numéro du Bénin à 10 chiffres (01…).")
-    label = str(request.data.get("label", ""))[:80]
+    kind = str(request.data.get("kind", "achat"))
+    if kind not in ("achat", "transfert"):
+        return _err("Type de paiement invalide.")
+    if kind == "transfert":
+        # Vers son propre numéro seulement : un voleur ne peut pas détourner l'argent vers un autre numéro par ce bouton.
+        phone = own_number(user)
+        if not phone:
+            return _err("Ton compte n'a pas de numéro Mobile Money du Bénin. Ajoute-le dans ton compte, puis réessaie.", code="no_number")
+    else:
+        phone = normalize_login(str(request.data.get("phone", "")))
+        if not is_phone(phone) or not phone.startswith("+229") or len(phone) != 14:
+            return _err("Numéro du vendeur invalide. Donne un numéro du Bénin à 10 chiffres (01…).")
+    label = str(request.data.get("label", ""))[:80] or ("Retrait en espèces" if kind == "transfert" else "")
     idem = str(request.data.get("idempotency", ""))[:64]
     with transaction.atomic():
         # Verrou sur la famille : deux paiements envoyés en même temps ne passent pas tous les deux.
@@ -243,11 +262,11 @@ def spend(request):
         if amount > available:
             return _err("La cagnotte n'a pas assez d'argent pour ce paiement.", 409, code="balance", balance=available)
         needs_ok = fam.approve_above > 0 and amount > fam.approve_above and not is_parent(fam, user)
-        s = PotSpend.objects.create(family=fam, author=user, amount=amount, phone=phone, label=label, test_mode=test,
+        s = PotSpend.objects.create(family=fam, author=user, amount=amount, phone=phone, label=label, kind=kind, test_mode=test,
                                     provider=provider, status="awaiting" if needs_ok else "sending", idempotency_key=idem)
     if needs_ok:
         for p in _parents(fam):
-            notify(p, "account", {"message": f"{display(user)} demande à payer {amount} F au {phone} depuis la cagnotte ({label or 'sans libellé'}). Ouvre Famille pour accepter ou refuser."})
+            notify(p, "account", {"message": f"{display(user)} demande {'à transférer' if kind == 'transfert' else 'à payer'} {amount} F au {phone} depuis la cagnotte ({label or 'sans libellé'}). Ouvre Famille pour accepter ou refuser."})
     else:
         _payout(s)
         s.refresh_from_db()

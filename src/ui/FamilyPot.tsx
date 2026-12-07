@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Lock, Send, ShieldCheck, Wallet } from 'lucide-react';
+import { ArrowDownToLine, Lock, ShoppingBag, ShieldCheck, Wallet } from 'lucide-react';
 import { Badge, Button, Field, Input, Modal, MoneyInput, Toggle, cx, useUI } from './ui';
 import { ApiError } from '../sync/sync';
 import { fmt } from '../engine/money';
@@ -17,7 +17,7 @@ const who = (email: string) => email.split('@')[0];
 export function FamilyPot({ fam }: { fam: FamilyInfo }) {
   const ui = useUI();
   const [st, setSt] = useState<PotState | null>(null);
-  const [pay, setPay] = useState(false);
+  const [pay, setPay] = useState<null | 'achat' | 'transfert'>(null);
   const [give, setGive] = useState(false);
   const [rules, setRules] = useState(false);
   const cur = 'XOF';
@@ -46,7 +46,7 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
   const toAnswer = st.parent ? awaiting : [];
   const mineWaiting = awaiting.filter((s) => s.author === me);
   const history = [
-    ...st.spends.filter((s) => s.status !== 'awaiting').map((s) => ({ at: s.created_at, out: true, who: s.author, amount: s.amount, text: `${s.label || 'Paiement'} · ${prettyPhone(s.phone)}`, status: STATUS_LABEL[s.status], bad: ['failed', 'refused', 'cancelled'].includes(s.status), id: `s${s.id}` })),
+    ...st.spends.filter((s) => s.status !== 'awaiting').map((s) => ({ at: s.created_at, out: true, who: s.author, amount: s.amount, text: `${s.label || (s.kind === 'transfert' ? 'Transfert' : 'Achat')} · ${s.kind === 'transfert' ? 'vers son MoMo' : prettyPhone(s.phone)}`, status: STATUS_LABEL[s.status], bad: ['failed', 'refused', 'cancelled'].includes(s.status), id: `s${s.id}` })),
     ...st.deposits.map((d) => ({ at: d.created_at, out: false, who: d.author, amount: d.amount, text: 'Versement', status: d.status === 'succeeded' ? 'reçu' : d.status === 'failed' ? 'échec' : d.status, bad: d.status !== 'succeeded', id: d.reference })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
 
@@ -72,9 +72,10 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
         : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `Aujourd'hui, tu peux encore payer ${fmt(st.left_today, cur)}.` : `Tu as utilisé tes ${fmt(st.limit, cur)} du jour. Ça revient demain.`}</p>}
 
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="primary" className="h-12" icon={<Send size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay(true)}>Payer un vendeur</Button>
-        <Button className="h-12" disabled={!fam.active} onClick={() => setGive(true)}>Verser</Button>
+        <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
+        <Button variant="primary" className="h-12" icon={<ArrowDownToLine size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('transfert')}>Transférer</Button>
       </div>
+      <Button className="h-11 w-full" disabled={!fam.active} onClick={() => setGive(true)}>Verser dans la cagnotte</Button>
 
       {mineWaiting.map((s) => (
         <div key={s.id} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs dark:bg-amber-500/10">
@@ -88,7 +89,7 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
           <div className="mb-2 text-sm font-bold text-amber-900 dark:text-amber-200">Demandes à accepter ({toAnswer.length})</div>
           <ul className="space-y-2">{toAnswer.map((s) => (
             <li key={s.id} className="rounded-xl bg-white p-3 text-sm dark:bg-panel">
-              <div className="flex justify-between gap-2"><span><b>{who(s.author)}</b> veut payer <span className="block text-xs text-slate-500">{s.label || 'sans libellé'} · <span className="num">{prettyPhone(s.phone)}</span></span></span><b className="num">{fmt(s.amount, cur)}</b></div>
+              <div className="flex justify-between gap-2"><span><b>{who(s.author)}</b> {s.kind === 'transfert' ? 'veut retirer en espèces' : 'veut payer'} <span className="block text-xs text-slate-500">{s.label || 'sans libellé'} · <span className="num">{prettyPhone(s.phone)}</span></span></span><b className="num">{fmt(s.amount, cur)}</b></div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <Button size="sm" variant="ghost" onClick={() => act(s.id, 'refuse')}>Refuser</Button>
                 <Button size="sm" variant="primary" onClick={() => act(s.id, 'accept')}>Accepter</Button>
@@ -107,14 +108,16 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
         </ul>
       )}
 
-      <PayForm open={pay} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(false)} onDone={() => { setPay(false); load(); }} />
+      <PayForm mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
       <GiveForm open={give} test={st.test_mode} onClose={() => setGive(false)} onDone={() => { setGive(false); load(); }} />
       {st.parent && <RulesForm open={rules} st={st} fam={fam} onClose={() => setRules(false)} onDone={() => { setRules(false); load(); }} />}
     </div>
   );
 }
 
-function PayForm({ open, left, balance, approveAbove, onClose, onDone }: { open: boolean; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
+function PayForm({ mode, myNumber, left, balance, approveAbove, onClose, onDone }: { mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
+  const open = !!mode;
+  const transfer = mode === 'transfert';
   const ui = useUI();
   const [phone, setPhone] = useState('');
   const [amount, setAmount] = useState<number | null>(null);
@@ -124,15 +127,15 @@ function PayForm({ open, left, balance, approveAbove, onClose, onDone }: { open:
   const cap = Math.min(balance, left ?? Infinity);
   const tooMuch = (amount ?? 0) > cap;
   const send = async () => {
-    const p = normPhone(phone);
-    if (!p || !p.startsWith('+229')) { ui.toast(PHONE_HELP, 'err'); return; }
+    const p = transfer ? myNumber : normPhone(phone);
+    if (!p || !p.startsWith('+229')) { ui.toast(transfer ? 'Ajoute d\'abord ton numéro Mobile Money dans ton compte.' : PHONE_HELP, 'err'); return; }
     if (!amount) return;
     const needsOk = approveAbove > 0 && amount > approveAbove;
-    if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : 'Vérifie bien le numéro avec le vendeur : l\'argent part tout de suite.' }))) return;
+    if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : transfer ? 'L\'argent arrive sur ton Mobile Money. Tu pourras le retirer dans un point de retrait.' : 'Vérifie bien le numéro avec le vendeur : l\'argent part tout de suite.' }))) return;
     setBusy(true);
     try {
-      const s = await spendPot(amount, p, label.trim());
-      ui.toast(s.status === 'awaiting' ? 'Demande envoyée à tes parents.' : s.status === 'failed' ? (s.error || 'L\'envoi a échoué. L\'argent est resté dans la cagnotte.') : 'Paiement envoyé au vendeur.', s.status === 'failed' ? 'err' : undefined);
+      const s = await spendPot(mode!, amount, p, label.trim());
+      ui.toast(s.status === 'awaiting' ? 'Demande envoyée à tes parents.' : s.status === 'failed' ? (s.error || 'L\'envoi a échoué. L\'argent est resté dans la cagnotte.') : transfer ? 'Argent envoyé sur ton Mobile Money.' : 'Paiement envoyé au vendeur.', s.status === 'failed' ? 'err' : undefined);
       onDone();
     } catch (e) {
       const d = e instanceof ApiError ? e.data : {};
@@ -140,13 +143,15 @@ function PayForm({ open, left, balance, approveAbove, onClose, onDone }: { open:
     } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Payer un vendeur" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || !phone.trim() || !amount || tooMuch} onClick={send}>Envoyer</Button></>}>
+    <Modal open={open} onClose={onClose} title={transfer ? 'Transférer vers mon Mobile Money' : 'Dépenser : achat'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || (transfer ? !myNumber : !phone.trim()) || !amount || tooMuch} onClick={send}>Envoyer</Button></>}>
       <div className="space-y-3">
-        <Field label="Numéro Mobile Money du vendeur" hint="Le vendeur n'a pas Mobile Money ? Mets le numéro d'un point de retrait : il retirera l'argent en espèces. Les numéros Celtiis ne peuvent pas encore recevoir.">
-          <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" autoFocus />
-        </Field>
+        {transfer
+          ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">{myNumber ? <>L'argent part sur <b className="num">{prettyPhone(myNumber)}</b>, le numéro de ton compte. Tu le retires ensuite en espèces dans un point de retrait.</> : 'Ton compte n\'a pas de numéro Mobile Money du Bénin. Ajoute-le dans ton compte pour pouvoir transférer.'}</p>
+          : <Field label="Numéro Mobile Money du vendeur" hint="Le vendeur ne prend pas l'argent numérique ? Utilise plutôt « Transférer », puis retire en espèces. Les numéros Celtiis ne peuvent pas encore recevoir.">
+              <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" autoFocus />
+            </Field>}
         <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" /></Field>
-        <Field label="Pour quoi ?"><Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="ex. Petit déjeuner" /></Field>
+        <Field label="Pour quoi ?"><Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={transfer ? 'ex. Taxi-moto' : 'ex. Petit déjeuner'} /></Field>
         <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', tooMuch ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300')}>
           {tooMuch ? `C'est trop : tu peux payer ${fmt(cap, 'XOF')} au plus.` : `Tu peux payer jusqu'à ${fmt(cap, 'XOF')}.`}{approveAbove > 0 ? ` Au-delà de ${fmt(approveAbove, 'XOF')}, un parent doit accepter.` : ''}
         </p>

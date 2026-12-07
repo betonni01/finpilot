@@ -178,3 +178,25 @@ def test_pot_live_needs_switch(fedapay, settings):
     settings.FINPILOT_POT_LIVE = True
     st = papa.get("/api/family/pot/").data
     assert st["open"] is True and st["test_mode"] is False
+
+
+@pytest.mark.django_db
+def test_pot_transfer_to_own_number():
+    papa, _, kid = make_family()
+    topup_sandbox(papa, 3000)
+    papa.put("/api/family/", {"limits": {"enfant@x.fr": 2000}}, format="json")
+    # Pas de numéro sur le compte : impossible de transférer.
+    r = kid.post("/api/family/pot/spend/", {"kind": "transfert", "amount": 500}, format="json")
+    assert r.status_code == 400 and r.data["code"] == "no_number"
+    from django.contrib.auth import get_user_model
+    from sync.platform_ops import profile_of
+    prof = profile_of(get_user_model().objects.get(email="enfant@x.fr"))
+    prof.phone = "+2290166554433"
+    prof.save()
+    # Le numéro donné est ignoré : l'argent va toujours au numéro du compte.
+    t = kid.post("/api/family/pot/spend/", {"kind": "transfert", "amount": 1500, "phone": "0197123456"}, format="json")
+    assert t.status_code == 201 and t.data["kind"] == "transfert" and t.data["phone"] == "+2290166554433" and t.data["status"] == "sent"
+    st = kid.get("/api/family/pot/").data
+    assert st["my_number"] == "+2290166554433" and st["left_today"] == 500 and st["balance"] == 1500
+    assert kid.post("/api/family/pot/spend/", {"kind": "transfert", "amount": 600}, format="json").data["code"] == "daily_limit"
+    assert kid.post("/api/family/pot/spend/", {"kind": "vol", "amount": 100}, format="json").status_code == 400

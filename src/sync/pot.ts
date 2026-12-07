@@ -3,13 +3,15 @@ import { api } from './sync';
 
 export type SpendStatus = 'awaiting' | 'sending' | 'sent' | 'failed' | 'refused' | 'cancelled';
 export interface PotSpend {
-  id: number; author: string; amount: number; phone: string; label: string; status: SpendStatus;
+  id: number; kind: 'achat' | 'transfert'; author: string; amount: number; phone: string; label: string; status: SpendStatus;
   test_mode: boolean; error: string; created_at: string; updated_at: string; decided_by: string;
 }
 export interface PotDeposit { reference: string; author: string; amount: number; status: string; test_mode: boolean; created_at: string }
 export interface PotState {
   open: boolean; test_mode: boolean; balance: number; parent: boolean;
   managers: string[]; blocked: string[]; approve_above: number; me_blocked: boolean;
+  /** numéro Mobile Money du compte : le seul où « Transférer » peut envoyer */
+  my_number: string;
   limit: number; left_today: number | null;
   spends: PotSpend[]; deposits: PotDeposit[];
 }
@@ -25,8 +27,9 @@ export async function topupPot(amount: number): Promise<{ redirect_url: string; 
 /** Mode test FinPilot (sans FedaPay) : le versement est confirmé tout de suite, sans vrai argent. */
 export const simulatePayment = (ref: string) => api(`/payments/${ref}/simulate/`, { method: 'POST', body: '{}' });
 
-export const spendPot = (amount: number, phone: string, label: string) =>
-  api('/family/pot/spend/', { method: 'POST', body: JSON.stringify({ amount, phone, label, idempotency: key() }) }) as Promise<PotSpend>;
+/** achat : au vendeur ; transfert : vers son propre Mobile Money (le serveur choisit le numéro du compte). */
+export const spendPot = (kind: 'achat' | 'transfert', amount: number, phone: string, label: string) =>
+  api('/family/pot/spend/', { method: 'POST', body: JSON.stringify({ kind, amount, phone, label, idempotency: key() }) }) as Promise<PotSpend>;
 
 export const spendAction = (id: number, action: 'accept' | 'refuse' | 'cancel' | 'refresh') =>
   api(`/family/pot/spend/${id}/`, { method: 'POST', body: JSON.stringify({ action }) }) as Promise<PotSpend>;

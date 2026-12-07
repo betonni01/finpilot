@@ -406,6 +406,8 @@ class PotSpend(models.Model):
     amount = models.PositiveIntegerField()
     phone = models.CharField(max_length=24)
     label = models.CharField(max_length=80, blank=True)
+    # achat (au vendeur) | transfert (vers le propre Mobile Money du membre, pour retirer du liquide)
+    kind = models.CharField(max_length=10, default="achat")
     # awaiting (un parent doit accepter) | sending | sent | failed | refused | cancelled
     status = models.CharField(max_length=10, default="sending")
     test_mode = models.BooleanField(default=True)

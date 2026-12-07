@@ -125,14 +125,14 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
       )}
 
       {proof.modal}
-      <PayForm withProof={proof.withProof} vendors={st.vendors} mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
+      <PayForm parent={st.parent} withProof={proof.withProof} vendors={st.vendors} mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
       <GiveForm open={give} test={st.test_mode} onClose={() => setGive(false)} onDone={() => { setGive(false); load(); }} />
       {st.parent && <RulesForm open={rules} st={st} fam={fam} onClose={() => setRules(false)} onDone={() => { setRules(false); load(); }} />}
     </div>
   );
 }
 
-function PayForm({ withProof, vendors, mode, myNumber, left, balance, approveAbove, onClose, onDone }: { withProof: <T>(run: (proof: string) => Promise<T>) => Promise<T | null>; vendors: { phone: string; name: string }[]; mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
+function PayForm({ parent, withProof, vendors, mode, myNumber, left, balance, approveAbove, onClose, onDone }: { parent: boolean; withProof: <T>(run: (proof: string) => Promise<T>) => Promise<T | null>; vendors: { phone: string; name: string }[]; mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
   const open = !!mode;
   const transfer = mode === 'transfert';
   const ui = useUI();
@@ -145,7 +145,7 @@ function PayForm({ withProof, vendors, mode, myNumber, left, balance, approveAbo
   const tooMuch = (amount ?? 0) > cap;
   const send = async () => {
     const p = transfer ? myNumber : normPhone(phone);
-    if (!p || !p.startsWith('+229')) { ui.toast(transfer ? 'Demande à un parent d\'enregistrer ton numéro Mobile Money.' : PHONE_HELP, 'err'); return; }
+    if (!p || !p.startsWith('+229')) { ui.toast(transfer ? (parent ? 'Enregistre d\'abord ton numéro Mobile Money dans « Sécurité ».' : 'Demande à un parent d\'enregistrer ton numéro Mobile Money.') : PHONE_HELP, 'err'); return; }
     if (!amount) return;
     const needsOk = approveAbove > 0 && amount > approveAbove;
     if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : transfer ? 'L\'argent arrive sur ton Mobile Money. Tu pourras le retirer dans un point de retrait.' : 'Vérifie bien le numéro avec le vendeur : l\'argent part tout de suite.' }))) return;
@@ -153,7 +153,7 @@ function PayForm({ withProof, vendors, mode, myNumber, left, balance, approveAbo
     try {
       const s = await withProof((pr) => spendPot(mode!, amount, p, label.trim(), pr));
       if (!s) return;
-      ui.toast(s.status === 'awaiting' ? 'Demande envoyée à tes parents.' : s.status === 'failed' ? (s.error || 'L\'envoi a échoué. L\'argent est resté dans la cagnotte.') : transfer ? 'Argent envoyé sur ton Mobile Money.' : 'Paiement envoyé au vendeur.', s.status === 'failed' ? 'err' : undefined);
+      ui.toast(s.status === 'awaiting' ? (parent ? 'Demande envoyée à l\'autre parent.' : 'Demande envoyée à tes parents.') : s.status === 'failed' ? (s.error || 'L\'envoi a échoué. L\'argent est resté dans la cagnotte.') : transfer ? 'Argent envoyé sur ton Mobile Money.' : 'Paiement envoyé au vendeur.', s.status === 'failed' ? 'err' : undefined);
       onDone();
     } catch (e) {
       const d = e instanceof ApiError ? e.data : {};
@@ -164,7 +164,7 @@ function PayForm({ withProof, vendors, mode, myNumber, left, balance, approveAbo
     <Modal open={open} onClose={onClose} title={transfer ? 'Transférer vers mon Mobile Money' : 'Dépenser : achat'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || (transfer ? !myNumber : !phone.trim()) || !amount || tooMuch} onClick={send}>Envoyer</Button></>}>
       <div className="space-y-3">
         {transfer
-          ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">{myNumber ? <>L'argent part sur <b className="num">{prettyPhone(myNumber)}</b>, ton numéro enregistré par tes parents. Tu le retires ensuite en espèces dans un point de retrait.</> : 'Aucun numéro Mobile Money n\'est enregistré pour toi. Demande à un parent de l\'ajouter dans « Sécurité ».'}</p>
+          ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">{myNumber ? <>L'argent part sur <b className="num">{prettyPhone(myNumber)}</b>{parent ? ', ton numéro enregistré dans « Sécurité »' : ', ton numéro enregistré par tes parents'}. Tu le retires ensuite en espèces dans un point de retrait.</> : parent ? 'Ton numéro Mobile Money n\'est pas encore enregistré. Ajoute-le dans « Sécurité ».' : 'Aucun numéro Mobile Money n\'est enregistré pour toi. Demande à un parent de l\'ajouter dans « Sécurité ».'}</p>
           : <Field label="Numéro Mobile Money du vendeur" hint="Le vendeur ne prend pas l'argent numérique ? Utilise plutôt « Transférer », puis retire en espèces. Les numéros Celtiis ne peuvent pas encore recevoir.">
               <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" autoFocus />
             </Field>}
@@ -258,7 +258,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
         </div>
         <div className="space-y-2">
           <div className="text-sm font-semibold">Numéro Mobile Money de chacun</div>
-          <p className="text-xs text-slate-500">« Transférer » n'envoie l'argent que sur ce numéro. Même avec le téléphone de l'enfant, personne ne peut le changer.</p>
+          <p className="text-xs text-slate-500">« Transférer » n'envoie l'argent que sur ce numéro, le tien compris. Seul un parent peut le changer.</p>
           {fam.members.filter((m) => m.status === 'active').map((m) => (
             <div key={m.email} className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
               <span className="truncate text-sm font-medium">{m.owner ? `${who(m.email)} (créateur)` : who(m.email)}</span>

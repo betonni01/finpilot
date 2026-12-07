@@ -10,7 +10,7 @@ import { convertEntry, curShort, fmt, payCurrencies, sum, toMajor, toMinor } fro
 import { fmtDate, today } from '../engine/date';
 import {
   addEntry, createFamily, deleteEntry, familyLink, getFamily, joinFamily, leaveFamily, listEntries, loadFamilyKey,
-  parseFamilyLink, readSettings, saveFamilyKey, saveLimits, saveSettings, syncFamilyCurrency, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
+  parseFamilyLink, readNames, readSettings, saveFamilyKey, saveMyName, who, saveLimits, saveSettings, syncFamilyCurrency, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
 } from '../sync/family';
 import { PERIOD_WORDS, beninDay, leftToday, limitFor, overLimit, periodFor, potOf, tampered } from '../engine/familyPot';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
@@ -18,7 +18,6 @@ import { PayShareSheet, StandingPill } from '../ui/PayShare';
 import { FamilyPot } from '../ui/FamilyPot';
 import type { MomoOperator } from '../engine/types';
 
-const who = (email: string) => email.split('@')[0];
 
 /** Formule Famille : jusqu'à 5 comptes et un budget commun de la maison, chiffré de bout en bout. */
 export default function Famille() {
@@ -63,10 +62,17 @@ export default function Famille() {
     // Famille créée avant que le serveur connaisse sa devise : le créateur la lui donne une fois.
     const sc = good && s.family ? readSettings(good.key, s.family.payload)?.currency : null;
     if (s.family?.owner && sc && s.family.currency !== sc) syncFamilyCurrency(sc).then(() => getFamily().then(setSt)).catch(() => {});
-  }, []);
+    // Chacun donne son prénom à la famille (chiffré), pour qu'on voie « Awa » et non un numéro.
+    const mine = (data.settings.userName ?? '').trim();
+    if (good && s.family && mine) {
+      readNames(good.key, s.family);
+      if (who(s.family.me) !== mine) saveMyName(good.key, mine).then((f) => setSt((x) => (x ? { ...x, family: f } : x))).catch(() => {});
+    }
+  }, [data.settings.userName]); // eslint-disable-line
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, [load]); // eslint-disable-line
 
   const fam = st?.family ?? null;
+  useMemo(() => { if (fam && key) readNames(key.key, fam); }, [fam, key]);
   // Les plafonds (montant et période) viennent du serveur, qui les applique ; le reste des réglages est chiffré.
   const settings: FamilySettings | null = fam && key ? { ...(readSettings(key.key, fam.payload) ?? { budget: 0, currency: main }), limits: fam.limits ?? {}, limitPeriods: fam.limit_periods ?? {} } : null;
   const myPer = PERIOD_WORDS[periodFor(settings, fam?.me ?? '')];

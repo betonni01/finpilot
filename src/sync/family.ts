@@ -4,6 +4,7 @@ import { db } from '../db/db';
 import { getKey, openText, sealText } from '../db/secure';
 import { newShareSecret, openJson, sealJson } from '../engine/tontineShare';
 import { api } from './sync';
+import { prettyPhone } from '../engine/standing';
 
 export interface FamilyMember { email: string; status: 'pending' | 'active'; owner: boolean }
 export interface FamilyInfo {
@@ -18,6 +19,8 @@ export interface FamilyInfo {
   can_set_limits?: boolean;
   /** devise de la famille, connue du serveur (plafonds dans cette devise ; cagnotte en XOF seulement) */
   currency?: string;
+  /** prénom de chaque membre, chiffré avec la clé de la famille */
+  names?: Record<string, string>;
 }
 export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
 /** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
@@ -65,6 +68,23 @@ export function parseFamilyLink(text: string): { id: string; key: string } | nul
   const m = text.match(/rejoindre=([A-Za-z0-9_-]{16,64})&cle=([A-Za-z0-9_-]{40,64})/);
   return m ? { id: m[1], key: m[2] } : null;
 }
+
+/** Prénoms des membres, lus avec la clé de la famille (le serveur ne les voit pas). */
+const NAMES = new Map<string, string>();
+export function readNames(key: string, fam: FamilyInfo) {
+  NAMES.clear();
+  for (const [k, v] of Object.entries(fam.names ?? {})) {
+    try { const n = String(openJson(key, v) ?? '').trim(); if (n) NAMES.set(k, n.slice(0, 40)); } catch { /* ignore */ }
+  }
+}
+/** Le prénom du membre ; à défaut son numéro (joliment écrit) ou le début de son adresse. */
+export function who(login: string): string {
+  const n = NAMES.get(login);
+  if (n) return n;
+  return /^\+?\d{8,}$/.test(login) ? prettyPhone(login) : login.split('@')[0];
+}
+export const saveMyName = (key: string, name: string) =>
+  api('/family/name/', { method: 'PUT', body: JSON.stringify({ name: name.trim() ? sealJson(key, name.trim().slice(0, 40)) : '' }) }) as Promise<FamilyInfo>;
 
 export const getFamily = () => api('/family/') as Promise<FamilyState>;
 

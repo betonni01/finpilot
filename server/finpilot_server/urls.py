@@ -45,6 +45,7 @@ urlpatterns = [
     path("api/family/", family.family),
     path("api/family/members/", family.members),
     path("api/family/join/", family.join),
+    path("api/family/name/", family.my_name),
     path("api/family/entries/", family.entries),
     path("api/family/entries/<int:pk>/", family.entry),
     path("api/family/pot/", pot.pot),

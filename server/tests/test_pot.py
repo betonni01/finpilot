@@ -312,3 +312,14 @@ def test_pot_needs_fcfa_family():
     papa.put("/api/family/", {"currency": "XOF"}, format="json")
     topup_sandbox(papa, 1000)
 
+
+
+@pytest.mark.django_db
+def test_member_names_sealed():
+    papa, _, kid = make_family()
+    assert kid.put("/api/family/name/", {"name": "c2NlbGxl"}, format="json").status_code == 200
+    assert papa.get("/api/family/").data["family"]["names"] == {"enfant@x.fr": "c2NlbGxl"}
+    assert kid.put("/api/family/name/", {"name": "x" * 601}, format="json").status_code == 400
+    # un membre retiré : son prénom part avec lui
+    papa.delete("/api/family/members/", {"email": "enfant@x.fr"}, format="json")
+    assert papa.get("/api/family/").data["family"]["names"] == {}

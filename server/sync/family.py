@@ -111,7 +111,7 @@ def _public(fam: Family, user, owner: bool):
     return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
             "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner),
             "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user),
-            "managers": fam.managers or [], "limit_managers": fam.limit_managers or [], "currency": fam.currency, "can_set_limits": can_set_limits(fam, user)}
+            "managers": fam.managers or [], "limit_managers": fam.limit_managers or [], "currency": fam.currency, "names": fam.names or {}, "can_set_limits": can_set_limits(fam, user)}
 
 
 def can_set_limits(fam, user) -> bool:
@@ -274,7 +274,8 @@ def members(request):
         fam.managers = [k for k in (fam.managers or []) if k.lower() != email]
         fam.blocked = [k for k in (fam.blocked or []) if k.lower() != email]
         fam.limit_managers = [k for k in (fam.limit_managers or []) if k.lower() != email]
-        fam.save(update_fields=["managers", "blocked", "limit_managers"])
+        fam.names = {k: v for k, v in (fam.names or {}).items() if k.lower() != email}
+        fam.save(update_fields=["managers", "blocked", "limit_managers", "names"])
         return Response(status=204)
     if email in _logins(user):
         return _err("Tu fais déjà partie de ta famille.")
@@ -290,6 +291,26 @@ def members(request):
         return _err("Cette personne fait déjà partie d'une autre famille.", 409)
     FamilyMember.objects.create(family=fam, email=email)
     return Response(_public(fam, user, True), status=201)
+
+
+@api_view(["PUT"])
+def my_name(request):
+    """Chaque membre donne son prénom à la famille, chiffré avec la clé de la famille (le serveur ne le lit pas)."""
+    user = request.user
+    fam, owner = family_of(user)
+    if not fam:
+        return _err("Tu ne fais partie d'aucune famille.", 404)
+    sealed = str(request.data.get("name", ""))
+    if len(sealed) > 600:
+        return _err("Prénom trop long.")
+    names = dict(fam.names or {})
+    if sealed:
+        names[display(user)] = sealed
+    else:
+        names.pop(display(user), None)
+    fam.names = names
+    fam.save(update_fields=["names"])
+    return Response(_public(fam, user, owner))
 
 
 @api_view(["POST"])

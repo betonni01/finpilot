@@ -6,11 +6,10 @@ import { fmt } from '../engine/money';
 import { fmtDate } from '../engine/date';
 import { PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { STATUS_LABEL, getPot, proofFrom, proofFromFingerprint, savePotRules, simulatePayment, spendAction, spendPot, topupPot, type PotState } from '../sync/pot';
-import type { FamilyInfo } from '../sync/family';
+import { who, type FamilyInfo } from '../sync/family';
 import { PERIOD_WORDS } from '../engine/familyPot';
 import { hasBiometric, rememberMore } from '../security/biometric';
 
-const who = (email: string) => email.split('@')[0];
 const NOW = { day: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois-ci' } as const;
 
 /**
@@ -27,7 +26,8 @@ export function FamilyPot({ fam, onSettings }: { fam: FamilyInfo; onSettings?: (
   const proof = useProof();
 
   const load = useCallback(async () => { try { setSt(await getPot()); } catch { setSt(null); } }, []);
-  useEffect(() => { load(); }, [load]);
+  // la devise ou les règles de la famille changent : la cagnotte se met à jour
+  useEffect(() => { load(); }, [load, fam.currency, fam.limits, fam.limit_periods]);
   // Une demande qui attend un parent ou un envoi en cours : on regarde de nouveau toutes les 15 s.
   useEffect(() => {
     if (!st?.spends.some((s) => s.status === 'awaiting' || s.status === 'sending')) return;

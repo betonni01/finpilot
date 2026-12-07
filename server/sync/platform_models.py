@@ -370,6 +370,8 @@ class Family(models.Model):
     limits = models.JSONField(default=dict, blank=True)
     # Devise de la famille (ex. XOF), en clair : les plafonds sont dans cette devise, et la cagnotte n'existe qu'en XOF.
     currency = models.CharField(max_length=8, blank=True, default="")
+    # prénom de chaque membre, chiffré avec la clé de la famille : {identifiant: texte chiffré}
+    names = models.JSONField(default=dict, blank=True)
     # Période du plafond de chaque membre : "day" (par défaut), "week" (lundi → dimanche) ou "month", à l'heure du Bénin.
     limit_periods = models.JSONField(default=dict, blank=True)
     # Cagnotte : qui gère avec le créateur (ex. la maman), qui est bloqué, et au-delà de quel montant un parent doit accepter.

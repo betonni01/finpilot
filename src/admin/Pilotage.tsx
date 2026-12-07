@@ -20,6 +20,13 @@ const GROUPS: { label: string; ids: string[] }[] = [
   { label: 'Contrôle', ids: ['roles', 'journal', 'incidents', 'rapports', 'sauvegardes', 'parametres'] },
 ];
 const LABEL = Object.fromEntries(NAV) as Record<string, string>;
+/** Permission qu'il faut pour ouvrir chaque page (la même que celle vérifiée par le serveur). */
+const NEEDS: Record<string, string> = {
+  tableau: 'dashboard.view', utilisateurs: 'users.view', familles: 'users.view', abonnements: 'subscriptions.view', paiements: 'payments.view',
+  invitations: 'settings.view', prestataires: 'providers.view', pays: 'countries.view', fonctions: 'features.view', notifications: 'notifications.view',
+  support: 'support.view', roles: 'roles.view', journal: 'audit.view', incidents: 'incidents.view', rapports: 'reports.view',
+  sauvegardes: 'backups.view', parametres: 'settings.view',
+};
 const FR: Record<string, string> = {
   active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', blocked: 'Bloqué',
   pending: 'En attente', succeeded: 'Confirmé', failed: 'Échoué', declared: 'Déclaré', refunded: 'Remboursé', sent: 'Envoyé', queued: 'En file',
@@ -103,18 +110,20 @@ function Tableau() {
         <Stat label="Inactifs" value={String(data.users.inactive)} />
         <Stat label="Abonnés payants" value={String(data.subscribers)} />
         <Stat label="Résiliation" value={data.churn_rate == null ? '-' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
+        {!data.money_hidden && <>
         <Stat label="Chiffre d'affaires" value={money(data.revenue, 'gross')} hint="Abonnements confirmés, hors fonds de tontine" />
         <Stat label="Revenu net" value={money(data.revenue, 'net')} />
         <Stat label="MRR" value={money(data.mrr, 'amount')} hint={`ARR ${money(data.arr, 'amount')}`} />
         <Stat label="Paiements" value={`${data.payments.succeeded} ok`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
+        </>}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <Card title="Inscriptions" subtitle="30 derniers jours"><Trend data={data.curves?.days ?? []} xKey="date" yKey="inscriptions" color="#0f9d58" kind="line" /></Card>
-        <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#16243d" kind="line" /></Card>
+        {!data.money_hidden && <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#16243d" kind="line" /></Card>}
         <Card title="Utilisateurs par pays"><Trend data={data.by_country} xKey="country" yKey="n" color="#24406b" kind="bar" /></Card>
         <Card title="Abonnements par formule"><Trend data={(data.by_plan as any[]).map((r) => ({ formule: r.plan__code, n: r.n }))} xKey="formule" yKey="n" color="#0f9d58" kind="bar" /></Card>
         <Card title="Abonnements">{Object.entries(data.subscriptions).map(([k, n]) => <div key={k} className="flex justify-between text-sm"><span>{k}</span><span>{String(n)}</span></div>)}</Card>
-        <Card title="Fonds de groupe" subtitle="En transit pour les tontines. Ce n'est pas le chiffre d'affaires.">{data.group_funds.map((r: any) => <div key={r.currency} className="text-sm">{r.gross.toLocaleString('fr-FR')} {r.currency}</div>)}{!data.group_funds.length && <p className="text-sm text-slate-500">Aucun.</p>}</Card>
+        {!data.money_hidden && <Card title="Fonds de groupe" subtitle="En transit pour les tontines. Ce n'est pas le chiffre d'affaires.">{data.group_funds.map((r: any) => <div key={r.currency} className="text-sm">{r.gross.toLocaleString('fr-FR')} {r.currency}</div>)}{!data.group_funds.length && <p className="text-sm text-slate-500">Aucun.</p>}</Card>}
       </div>
       <Card title="Alertes">{data.alerts.length ? data.alerts.map((a: any, i: number) => <p key={i} className="text-sm">{a.title}</p>) : <p className="text-sm text-slate-500">Aucune alerte ouverte.</p>}</Card>
       <Card title="Usage des fonctions" subtitle="Nombre d'enregistrements synchronisés par table. Le contenu reste chiffré.">{data.usage.map((u: any) => <div key={u.table} className="flex justify-between text-sm"><span>{u.table}</span><span>{u.n}</span></div>)}</Card>
@@ -541,6 +550,10 @@ const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, fami
 export default function Pilotage() {
   const loc = useLocation();
   const [open, setOpen] = useState(false);
+  // Le menu ne montre que les pages que ce rôle peut ouvrir (sans réponse du serveur : tout, comme avant).
+  const [perms, setPerms] = useState<string[] | null>(null);
+  useEffect(() => { pilot('/me/').then((r) => setPerms(r.perms)).catch(() => setPerms(null)); }, []);
+  const allowed = (id: string) => !perms || perms.includes(NEEDS[id]);
   const key = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
   const Page = PAGES[key] ?? Tableau;
   return (
@@ -549,7 +562,7 @@ export default function Pilotage() {
       <aside className={`admin-side no-print${open ? ' open' : ''}`}>
         <div className="admin-brand"><span className="admin-mark" style={{ background: 'none', overflow: 'hidden' }}><img src={logoMark} alt="FinPilot" style={{ width: '100%', height: '100%', borderRadius: 'inherit' }} /></span><div><strong>FINPILOT</strong><span>Administration</span></div></div>
         <nav className="admin-nav" onClick={() => setOpen(false)}>
-          {GROUPS.map((g) => (
+          {GROUPS.map((g) => ({ ...g, ids: g.ids.filter(allowed) })).filter((g) => g.ids.length).map((g) => (
             <div key={g.label} className="admin-group">
               <p>{g.label}</p>
               {g.ids.map((id) => {

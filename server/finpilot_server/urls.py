@@ -76,6 +76,7 @@ urlpatterns = [
     path("api/support/tickets/", platform_views.support_tickets),
     path("api/pilotage/login/", platform_views.pilot_login),
     path("api/pilotage/dashboard/", platform_views.pilot_dashboard),
+    path("api/pilotage/me/", platform_views.pilot_me),
     path("api/pilotage/users/", platform_views.pilot_users),
     path("api/pilotage/families/", platform_views.pilot_families),
     path("api/pilotage/users/<int:pk>/", platform_views.pilot_user),

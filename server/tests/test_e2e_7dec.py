@@ -41,3 +41,22 @@ def test_staff_role_given_to_an_app_account_by_its_phone_number():
     assert users.count() == 1 and users.first().username == "+2290197000006" and users.first().is_staff
     assert any(s["email"] == "+2290197000006" for s in admin.get("/api/pilotage/roles/").data["staff"])
     assert admin.post("/api/pilotage/staff/", {"email": "pas un identifiant", "role": "support"}, format="json").status_code == 400
+
+
+@pytest.mark.django_db
+def test_support_role_sees_no_money_and_only_its_pages():
+    from tests.test_platform import PWD, portal, reg as reg_raw
+    reg_raw("admin@x.fr")
+    admin = portal("admin@x.fr")
+    assert admin.post("/api/pilotage/staff/", {"email": "aide@x.fr", "password": PWD, "role": "support"}, format="json").status_code == 201
+    support = portal("aide@x.fr")
+    dash = support.get("/api/pilotage/dashboard/").data
+    assert dash["money_hidden"] is True
+    assert not {"revenue", "group_funds", "mrr", "arr", "payments"} & set(dash)
+    assert all(set(d) == {"date", "inscriptions"} for d in dash["curves"]["days"])
+    me = support.get("/api/pilotage/me/").data
+    assert me["role"] == "support" and "users.view" in me["perms"] and "payments.view" not in me["perms"]
+    # Le super administrateur garde tout.
+    full = admin.get("/api/pilotage/dashboard/").data
+    assert "revenue" in full and "money_hidden" not in full
+    assert "roles.manage" in admin.get("/api/pilotage/me/").data["perms"]

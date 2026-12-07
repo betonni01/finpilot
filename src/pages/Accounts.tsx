@@ -173,7 +173,7 @@ function Reconcile({ a, onClose }: { a: Account | null; onClose: () => void }) {
   const gap = real == null ? 0 : real - cur;
   async function adjust() {
     if (real == null || !gap) return onClose();
-    await save('txs', newTx({ kind: gap > 0 ? 'income' : 'expense', amount: Math.abs(gap), accountId: a!.id, date: d, label: 'Ajustement de rapprochement', categoryId: 'divers', notes: `Solde constaté ${fmt(real, a!.currency)} contre ${fmt(cur, a!.currency)} calculé` }), 'Rapprochement bancaire');
+    await save('txs', newTx({ kind: gap > 0 ? 'income' : 'expense', amount: Math.abs(gap), accountId: a!.id, date: d, label: 'Ajustement de rapprochement', categoryId: 'divers', adjustment: true, notes: `Solde constaté ${fmt(real, a!.currency)} contre ${fmt(cur, a!.currency)} calculé` }), 'Rapprochement bancaire');
     ui.toast('Écart corrigé'); setReal(null); onClose();
   }
   return (

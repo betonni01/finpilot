@@ -84,7 +84,7 @@ export default function Transactions() {
 
   const rows = () => list.map((t) => ({
     Date: t.date, Type: KIND_LABEL[t.kind], Libellé: t.label, 'Bénéficiaire/Source': t.payee ?? '', Compte: o.accName(t.accountId), 'Vers compte': t.toAccountId ? o.accName(t.toAccountId) : '',
-    Catégorie: o.cat(t.categoryId)?.name ?? '', Montant: toMajor(t.amount, L.accCur(t.accountId)) * (L.classify(t) === 'revenu' || t.kind === 'debt_borrow' || t.kind === 'loan_back' ? 1 : -1), Devise: L.accCur(t.accountId),
+    Catégorie: o.cat(t.categoryId)?.name ?? '', Montant: toMajor(t.amount, L.accCur(t.accountId)) * (t.kind === 'income' || t.kind === 'debt_borrow' || t.kind === 'loan_back' ? 1 : -1), Devise: L.accCur(t.accountId),
     [`Montant (${main})`]: toMajor(L.txMain(t), main), Projet: s.projects.find((p) => p.id === t.projectId)?.name ?? '', Mode: t.method ?? '', Priorité: t.priority ?? '', Commentaire: t.notes ?? '',
   }));
 
@@ -159,7 +159,7 @@ export default function Transactions() {
                 {g.items.map((t) => {
                   const c = o.cat(t.categoryId);
                   const cls = L.classify(t);
-                  const sign = t.kind === 'transfer' ? 0 : ['revenu', 'dette', 'recouvrement', 'retour_projet'].includes(cls) || (cls === 'hors_perimetre' && (t.kind === 'income')) ? 1 : -1;
+                  const sign = t.kind === 'transfer' ? 0 : ['revenu', 'dette', 'recouvrement', 'retour_projet'].includes(cls) || ((cls === 'hors_perimetre' || cls === 'neutre') && t.kind === 'income') ? 1 : -1;
                   return (
                     <div key={t.id} role="button" tabIndex={0} onClick={() => setEdit(t)} onKeyDown={(e) => { if (e.key === 'Enter') setEdit(t); }} className="group flex cursor-pointer items-center gap-3 px-4 py-3 transition hover:bg-slate-50 active:bg-slate-100 sm:px-5 dark:hover:bg-slate-800/40 dark:active:bg-slate-800/60">
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl text-base" style={{ background: (c?.color ?? '#94a3b8') + '22' }}>{t.kind === 'transfer' ? '⇄' : c?.icon ?? (sign > 0 ? '↓' : '↑')}</span>
@@ -170,6 +170,7 @@ export default function Transactions() {
                           {t.kind !== 'income' && t.kind !== 'expense' ? <Badge tone="blue">{KIND_LABEL[t.kind]}</Badge>
                             : cls === 'apport_projet' ? <Badge tone="violet">Apport projet</Badge>
                             : cls === 'hors_perimetre' ? <Badge tone="violet">Projet</Badge>
+                            : cls === 'neutre' ? <Badge>Correction du solde</Badge>
                             : t.ruleId ? <Badge>prévue</Badge> : null}
                         </div>
                       </div>

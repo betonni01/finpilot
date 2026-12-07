@@ -17,6 +17,13 @@ export function txEffectOn(tx: Tx, accountId: string): number {
   return e;
 }
 
+/** « Corriger le solde » : remet le solde juste sans compter un faux revenu ou une fausse dépense dans les chiffres du mois.
+ *  Les anciennes corrections, enregistrées avant ce marqueur, se reconnaissent à leur libellé. */
+export function isAdjustment(t: Tx): boolean {
+  if (t.kind !== 'income' && t.kind !== 'expense') return false;
+  return !!t.adjustment || (t.label === 'Ajustement de rapprochement' && t.categoryId === 'divers');
+}
+
 export function accountBalances(accounts: Account[], txs: Tx[], upTo?: DStr): Map<string, number> {
   const m = new Map<string, number>();
   for (const a of accounts) m.set(a.id, a.initialBalance);
@@ -112,6 +119,7 @@ export class Ledger {
       return 'hors_perimetre';
     }
     if (!fromP) return 'hors_perimetre';
+    if (isAdjustment(t)) return 'neutre';
     switch (t.kind) {
       case 'income': return 'revenu';
       case 'expense': return t.projectId ? 'apport_projet' : 'depense';

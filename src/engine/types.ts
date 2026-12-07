@@ -26,6 +26,8 @@ export interface Tx {
   priority?: Priority; taxable?: boolean;
   projectId?: ID; phaseId?: ID; debtId?: ID; cotisationId?: ID; goalId?: ID;
   ruleId?: ID; occurrenceDate?: DStr; docIds?: ID[];
+  /** correction de solde (« Corriger le solde ») : change le solde du compte, mais n'est ni un revenu ni une dépense */
+  adjustment?: boolean;
   createdAt: string; updatedAt: string;
 }
 

@@ -54,7 +54,7 @@ def guard(request, perm):
     member = member_of(request.user)
     if not member:
         return None, _err("Accès réservé à l'administration.", 403)
-    if not has_perm(member, perm):
+    if perm and not has_perm(member, perm):
         return None, _err("Permission insuffisante pour cette opération.", 403)
     cfg = config()
     write = request.method not in ("GET", "HEAD")
@@ -108,8 +108,8 @@ def pilot_login(request):
             "enrollment": True,
             "access": str(refresh.access_token),
             "secret": secret,
-            "otpauth": otpauth_uri(user.email, secret),
-            "email": user.email,
+            "otpauth": otpauth_uri(user.email or user.username, secret),
+            "email": user.email or user.username,
         })
     code = request.data.get("code", "")
     if not str(code).strip():
@@ -123,7 +123,7 @@ def pilot_login(request):
     return Response({
         "access": str(refresh.access_token),
         "refresh": str(refresh),
-        "email": user.email,
+        "email": user.email or user.username,
         "mfa": mfa_token_for(user),
     })
 
@@ -554,10 +554,28 @@ def _family_plan_name(u, sub) -> str:
 
 @api_view(["GET"])
 def pilot_dashboard(request):
-    _, deny = guard(request, "dashboard.view")
+    member, deny = guard(request, "dashboard.view")
     if deny:
         return deny
-    return Response(dashboard(request.query_params))
+    data = dashboard(request.query_params)
+    # Le chiffre d'affaires et l'argent des tontines : seulement pour les rôles qui suivent l'argent (pas le support).
+    if not (has_perm(member, "payments.view") or has_perm(member, "reports.view")):
+        for k in ("revenue", "group_funds", "mrr", "arr", "payments"):
+            data.pop(k, None)
+        data["curves"] = {"currency": data["curves"]["currency"], "days": [{"date": d["date"], "inscriptions": d["inscriptions"]} for d in data["curves"]["days"]]}
+        data["money_hidden"] = True
+    return Response(data)
+
+
+@api_view(["GET"])
+def pilot_me(request):
+    """Ce que le compte connecté au portail peut ouvrir : le menu n'affiche que ces pages."""
+    member, deny = guard(request, None)
+    if deny:
+        return deny
+    from .platform_ops import PERMS
+    perms = PERMS if member.role.code == "super" else [p for p in (member.role.permissions or []) if p in PERMS]
+    return Response({"role": member.role.code, "role_name": member.role.name, "perms": perms})
 
 
 @api_view(["GET"])

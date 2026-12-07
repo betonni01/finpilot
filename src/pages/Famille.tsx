@@ -244,10 +244,10 @@ export default function Famille() {
       })()}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Ce mois, par personne">
+        {perMember.length > 0 && <Card title="Ce mois, par personne">
           {perMember.length ? <ul className="space-y-2 text-sm">{perMember.map(([email, v]) => <li key={email} className="flex items-center justify-between gap-2"><span className="font-medium">{who(email)}</span><span className="text-xs text-slate-500">a dépensé <b className="num text-slate-800 dark:text-slate-100">{fmt(v.spent, cur)}</b> · a apporté <b className="num text-slate-800 dark:text-slate-100">{fmt(v.brought, cur)}</b></span></li>)}</ul>
-            : <p className="text-sm text-slate-500">Rien pour l'instant.</p>}
-        </Card>
+            : null}
+        </Card>}
         <Card title={<span className="flex items-center gap-2"><Users size={16} />Membres ({fam.members.length}/{fam.max})</span>} action={fam.owner ? <Button size="sm" variant="ghost" onClick={() => openSettings()}>Réglages</Button> : fam.can_set_limits ? <Button size="sm" variant="ghost" onClick={() => { setLims(Object.fromEntries(fam.members.map((m) => [m.email, limitFor(settings, m.email) || null]))); setPers(Object.fromEntries(fam.members.map((m) => [m.email, periodFor(settings, m.email)]))); setEditLimits(true); }}>Plafonds</Button> : undefined}>
           <ul className="space-y-1.5 text-sm">{fam.members.map((m) => (
             <li key={m.email} className="flex items-center justify-between gap-2">
@@ -261,8 +261,8 @@ export default function Famille() {
             </form>
           )}
           <div className={cx('mt-3 rounded-2xl p-3 text-xs', lastInvite ? 'bg-brand-50 dark:bg-brand-500/10' : 'bg-slate-50 dark:bg-white/5')}>
-            <p className="text-slate-600 dark:text-slate-300">{lastInvite ? `${lastInvite} est invité. Envoie-lui ce lien.` : 'Lien d\'invitation à envoyer.'}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            {lastInvite && <p className="text-slate-600 dark:text-slate-300">{`${lastInvite} est invité. Envoie-lui le lien.`}</p>}
+            <div className={cx('flex flex-wrap gap-2', lastInvite && 'mt-2')}>
               <Button size="sm" icon={<Link2 size={14} />} onClick={() => navigator.clipboard.writeText(link).then(() => ui.toast('Lien copié'))}>Copier le lien</Button>
               <a className="inline-flex h-9 items-center rounded-xl bg-[#25d366] px-3 text-xs font-bold text-white" href={`https://wa.me/?text=${encodeURIComponent(`Rejoins notre famille sur FINPILOT : ${link}`)}`} target="_blank" rel="noreferrer">Envoyer sur WhatsApp</a>
             </div>
@@ -270,7 +270,7 @@ export default function Famille() {
         </Card>
       </div>
 
-      <Card title="Dépenses et apports du mois" pad={false}>
+      {now.length > 0 && <Card title="Dépenses et apports du mois" pad={false}>
         <ul className="divide-y divide-slate-100 dark:divide-white/5">
           {now.map((e) => (
             <li key={e.id} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
@@ -279,9 +279,8 @@ export default function Famille() {
               <span className={cx('num text-sm font-semibold', e.kind === 'depense' ? 'text-rose-600' : 'text-brand-700 dark:text-brand-300')}>{e.kind === 'depense' ? '−' : '+'}{fmt(e.amount, e.currency)}</span>
               {(fam.owner || e.author === fam.me) && <button aria-label="Supprimer" className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: 'Supprimer cette ligne ?', danger: true }))) return; await deleteEntry(e.id); load(); }}><Trash2 size={15} /></button>}
             </li>))}
-          {!now.length && <li className="px-5 py-4 text-sm text-slate-500">Aucune ligne ce mois.</li>}
         </ul>
-      </Card>
+      </Card>}
 
       <div className="text-center"><Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: fam.owner ? 'Supprimer la famille ?' : 'Quitter la famille ?', text: fam.owner ? 'Les membres perdent l\'accès Pro et le budget commun est effacé.' : 'Tu perds l\'accès Pro de la famille. Tes données personnelles restent à toi.', danger: true }))) return; await leaveFamily(); await refreshPlan(); load(); }}>{fam.owner ? 'Supprimer la famille' : 'Quitter la famille'}</Button></div>
 
@@ -341,7 +340,6 @@ export default function Famille() {
             </div>
           )}
           <Field label="Budget commun de la maison, par mois"><MoneyInput value={budget} onChange={setBudget} currency={cur} fixedCurrency /></Field>
-          <Field label="Part de chacun dans la caisse, par mois" hint="Vide = chacun verse ce qu'il veut."><MoneyInput value={shareAmt} onChange={setShareAmt} currency={cur} fixedCurrency /></Field>
           <div className="space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
             <div className="text-sm font-semibold">Plafond de dépense</div>
             <p className="text-xs text-slate-500">Vide = pas de limite. La semaine va du lundi au dimanche.</p>
@@ -353,16 +351,18 @@ export default function Famille() {
               </div>
             ))}
           </div>
-          <div className="space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
-            <div className="text-sm font-semibold">Qui tient la caisse</div>
+          <details className="space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5" open={!!settings?.collect}>
+            <summary className="cursor-pointer text-sm font-semibold">Caisse tenue par un membre</summary>
             <p className="text-xs text-slate-500">Chacun envoie sa part sur ce numéro Mobile Money.</p>
+            <Field label="Part de chacun dans la caisse, par mois" hint="Vide = chacun verse ce qu'il veut."><MoneyInput value={shareAmt} onChange={setShareAmt} currency={cur} fixedCurrency /></Field>
+
             <Field label="Membre"><Select value={holder} onChange={(e) => setHolder(e.target.value)} options={fam.members.filter((m) => m.status === 'active').map((m) => ({ value: m.email, label: m.owner ? `${who(m.email)} (toi)` : who(m.email) }))} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Nom affiché"><Input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="ex. Maman" /></Field>
               <Field label="Réseau"><Select value={op} onChange={(e) => setOp(e.target.value as MomoOperator)} options={Object.entries(OPERATORS).map(([value, o]) => ({ value, label: o.label }))} /></Field>
             </div>
             <Field label="Numéro"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" /></Field>
-          </div>
+          </details>
         </div>
       </Modal>
       {settings?.collect && pot.standings.get(fam.me)?.next && (

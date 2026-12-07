@@ -10,13 +10,13 @@ import { who, type FamilyInfo } from '../sync/family';
 import { PERIOD_WORDS } from '../engine/familyPot';
 import { forgetSync, hasBiometric, rememberMore } from '../security/biometric';
 
-const NOW = { day: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois-ci' } as const;
 
 /**
  * Cagnotte de la famille : les parents versent, chacun paie un vendeur avec son numéro Mobile Money.
  * L'enfant n'a pas d'argent sur lui ; le serveur applique le plafond (jour, semaine ou mois), l'accord d'un parent et le blocage.
  */
 export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSettings?: () => void; onFcfa?: () => void }) {
+  const [showAll, setShowAll] = useState(false);
   const ui = useUI();
   const [st, setSt] = useState<PotState | null>(null);
   const [pay, setPay] = useState<null | 'achat' | 'transfert'>(null);
@@ -59,8 +59,8 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
   const toAnswer = st.parent ? awaiting : [];
   const mineWaiting = awaiting.filter((s) => s.author === me);
   const history = [
-    ...st.spends.filter((s) => s.status !== 'awaiting').map((s) => ({ at: s.created_at, out: true, who: s.author, amount: s.amount, text: `${s.label || (s.kind === 'transfert' ? 'Transfert' : 'Achat')} · ${s.kind === 'transfert' ? 'vers son MoMo' : prettyPhone(s.phone)}`, status: STATUS_LABEL[s.status], bad: ['failed', 'refused', 'cancelled'].includes(s.status), id: `s${s.id}` })),
-    ...st.deposits.map((d) => ({ at: d.created_at, out: false, who: d.author, amount: d.amount, text: 'Versement', status: d.status === 'succeeded' ? 'reçu' : d.status === 'failed' ? 'échec' : d.status, bad: d.status !== 'succeeded', id: d.reference })),
+    ...st.spends.filter((s) => s.status !== 'awaiting').map((s) => ({ at: s.created_at, out: true, who: s.author, amount: s.amount, text: s.kind === 'transfert' ? 'Retrait' : (st.vendors.find((v) => v.phone === s.phone)?.name || s.label || 'Achat'), status: s.status === 'sent' ? '' : STATUS_LABEL[s.status], bad: ['failed', 'refused', 'cancelled'].includes(s.status), id: `s${s.id}` })),
+    ...st.deposits.map((d) => ({ at: d.created_at, out: false, who: d.author, amount: d.amount, text: 'Versement', status: d.status === 'succeeded' ? '' : d.status === 'failed' ? 'échec' : d.status, bad: d.status !== 'succeeded', id: d.reference })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
 
   const act = async (id: number, action: 'accept' | 'refuse' | 'cancel') => {
@@ -78,14 +78,13 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-500"><Wallet size={14} />Cagnotte de la famille{st.test_mode && <Badge tone="gold">mode test</Badge>}</div>
           <div className="num text-3xl font-extrabold">{fmt(st.balance, cur)}</div>
-          <div className="text-xs text-slate-500">{st.test_mode ? 'Pas de vrai argent pour le moment.' : 'L\'argent est gardé chez FedaPay, pas chez FinPilot.'}</div>
-        </div>
+                  </div>
         {st.parent && <Button size="sm" variant="ghost" icon={<ShieldCheck size={14} />} onClick={() => setRules(true)}>Sécurité</Button>}
       </div>
 
       {st.me_blocked
-        ? <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><Lock size={14} />Un parent a bloqué tes paiements. Demande-lui de te débloquer.</p>
-        : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `${NOW[st.limit_period ?? 'day']}, tu peux encore payer ${fmt(st.left_today, cur)}.` : `Tu as utilisé tes ${fmt(st.limit, cur)} ${PERIOD_WORDS[st.limit_period ?? 'day'].of}. Ça revient ${PERIOD_WORDS[st.limit_period ?? 'day'].again}.`}</p>}
+        ? <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><Lock size={14} />Paiements bloqués par un parent.</p>
+        : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `Reste ${PERIOD_WORDS[st.limit_period ?? 'day'].of} : ${fmt(st.left_today, cur)}` : `Plafond atteint. Ça revient ${PERIOD_WORDS[st.limit_period ?? 'day'].again}.`}</p>}
 
       <div className="grid grid-cols-2 gap-2">
         <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
@@ -95,7 +94,7 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
 
       {mineWaiting.map((s) => (
         <div key={s.id} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs dark:bg-amber-500/10">
-          <span>Ta demande de <b className="num">{fmt(s.amount, cur)}</b> attend l'accord d'un parent.</span>
+          <span><b className="num">{fmt(s.amount, cur)}</b> : attend un parent</span>
           <Button size="sm" variant="ghost" onClick={() => act(s.id, 'cancel')}>Annuler</Button>
         </div>
       ))}
@@ -116,11 +115,12 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
 
       {history.length > 0 && (
         <ul className="space-y-1.5 border-t border-slate-100 pt-3 text-sm dark:border-white/5">
-          {history.map((h) => (
+          {(showAll ? history : history.slice(0, 3)).map((h) => (
             <li key={h.id} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1"><span className="block truncate">{h.text}</span><span className="text-xs text-slate-500">{who(h.who)} · {fmtDate(h.at.slice(0, 10))} · <span className={h.bad ? 'text-rose-600' : ''}>{h.status}</span></span></span>
+              <span className="min-w-0 flex-1"><span className="block truncate">{h.text}</span><span className="text-xs text-slate-500">{who(h.who)} · {fmtDate(h.at.slice(0, 10))}{h.status && <> · <span className={h.bad ? 'text-rose-600' : ''}>{h.status}</span></>}</span></span>
               <span className={cx('num font-semibold', h.bad ? 'text-slate-400 line-through' : h.out ? 'text-rose-600' : 'text-brand-700 dark:text-brand-300')}>{h.out ? '−' : '+'}{fmt(h.amount, cur)}</span>
             </li>))}
+          {history.length > 3 && <li><button className="text-xs font-semibold text-brand-700 dark:text-brand-300" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Voir moins' : `Tout voir (${history.length})`}</button></li>}
         </ul>
       )}
 
@@ -148,7 +148,7 @@ function PayForm({ parent, withProof, vendors, mode, myNumber, left, balance, ap
     if (!p || !p.startsWith('+229')) { ui.toast(transfer ? (parent ? 'Enregistre d\'abord ton numéro Mobile Money dans « Sécurité ».' : 'Demande à un parent d\'enregistrer ton numéro Mobile Money.') : PHONE_HELP, 'err'); return; }
     if (!amount) return;
     const needsOk = approveAbove > 0 && amount > approveAbove;
-    if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : transfer ? 'L\'argent arrive sur ton Mobile Money. Tu pourras le retirer dans un point de retrait.' : 'Vérifie bien le numéro avec le vendeur : l\'argent part tout de suite.' }))) return;
+    if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : transfer ? 'L\'argent arrive sur ton Mobile Money. Tu pourras le retirer dans un point de retrait.' : 'L\'argent part tout de suite.' }))) return;
     setBusy(true);
     try {
       const s = await withProof((pr) => spendPot(mode!, amount, p, label.trim(), pr));
@@ -165,7 +165,7 @@ function PayForm({ parent, withProof, vendors, mode, myNumber, left, balance, ap
       <div className="space-y-3">
         {transfer
           ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">{myNumber ? <>L'argent part sur <b className="num">{prettyPhone(myNumber)}</b>{parent ? ', ton numéro enregistré dans « Sécurité »' : ', ton numéro enregistré par tes parents'}. Tu le retires ensuite en espèces dans un point de retrait.</> : parent ? 'Ton numéro Mobile Money n\'est pas encore enregistré. Ajoute-le dans « Sécurité ».' : 'Aucun numéro Mobile Money n\'est enregistré pour toi. Demande à un parent de l\'ajouter dans « Sécurité ».'}</p>
-          : <Field label="Numéro Mobile Money du vendeur" hint="Le vendeur ne prend pas l'argent numérique ? Utilise plutôt « Transférer », puis retire en espèces. Les numéros Celtiis ne peuvent pas encore recevoir.">
+          : <Field label="Numéro Mobile Money du vendeur" hint="Pas encore Celtiis.">
               <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" autoFocus />
             </Field>}
         {!transfer && vendors.length > 0 && (
@@ -247,10 +247,10 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
   return (
     <Modal open={open} onClose={onClose} title="Sécurité de la cagnotte" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={save}>Enregistrer</Button></>}>
       <div className="space-y-4">
-        <Field label="Accord d'un parent au-delà de" hint="Au-dessus de ce montant, le paiement attend que toi ou un autre parent acceptiez. Laisse vide pour ne jamais demander."><MoneyInput value={above} onChange={setAbove} currency="XOF" fixedCurrency placeholder="Jamais" /></Field>
+        <Field label="Accord d'un parent au-delà de" hint="Vide = jamais."><MoneyInput value={above} onChange={setAbove} currency="XOF" fixedCurrency placeholder="Jamais" /></Field>
         <div className="space-y-2">
           <div className="text-sm font-semibold">Bloquer un membre</div>
-          <p className="text-xs text-slate-500">Téléphone perdu ou volé ? Bloque la personne : plus aucun paiement ne part de son compte jusqu'à ce que tu la débloques. Le plafond par jour se règle dans « Réglages ».</p>
+          <p className="text-xs text-slate-500">Téléphone perdu ou volé ? Plus aucun paiement.</p>
           {others.filter((m) => fam.owner || !st.managers.includes(m.email)).map((m) => (
             <Toggle key={m.email} checked={blocked.includes(m.email)} onChange={(v) => setBlocked((b) => flip(b, m.email, v))} label={`${who(m.email)}${managers.includes(m.email) ? ' (parent)' : ''}`} />
           ))}
@@ -258,7 +258,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
         </div>
         <div className="space-y-2">
           <div className="text-sm font-semibold">Numéro Mobile Money de chacun</div>
-          <p className="text-xs text-slate-500">« Transférer » n'envoie l'argent que sur ce numéro, le tien compris. Seul un parent peut le changer.</p>
+          <p className="text-xs text-slate-500">« Transférer » envoie seulement ici.</p>
           {fam.members.filter((m) => m.status === 'active').map((m) => (
             <div key={m.email} className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
               <span className="truncate text-sm font-medium">{m.owner ? `${who(m.email)} (créateur)` : who(m.email)}</span>
@@ -269,7 +269,6 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
         <div className="space-y-2">
           <div className="text-sm font-semibold">Vendeurs autorisés</div>
           <Toggle checked={only} onChange={setOnly} label="« Dépenser » seulement chez ces vendeurs" />
-          <p className="text-xs text-slate-500">Si c'est coché, un achat vers un autre numéro est refusé. Sinon, la liste sert juste de raccourci.</p>
           {vendors.map((v) => (
             <div key={v.phone} className="flex items-center justify-between gap-2 text-sm">
               <span className="truncate">{v.name || 'Vendeur'} · <span className="num">{prettyPhone(v.phone)}</span></span>
@@ -285,11 +284,11 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
         {fam.owner && others.length > 0 && (
           <div className="space-y-2">
             <div className="text-sm font-semibold">Parents qui gèrent avec toi</div>
-            <p className="text-xs text-slate-500">Ils peuvent accepter les demandes et bloquer un enfant.</p>
+            <p className="text-xs text-slate-500">Ils acceptent les demandes et bloquent.</p>
             {others.map((m) => (
               <div key={m.email} className="space-y-1">
                 <Toggle checked={managers.includes(m.email)} onChange={(v) => setManagers((x) => flip(x, m.email, v))} label={who(m.email)} />
-                {managers.includes(m.email) && <div className="pl-6"><Toggle checked={limitManagers.includes(m.email)} onChange={(v) => setLimitManagers((x) => flip(x, m.email, v))} label="peut aussi régler les plafonds des enfants" /></div>}
+                {managers.includes(m.email) && <div className="pl-6"><Toggle checked={limitManagers.includes(m.email)} onChange={(v) => setLimitManagers((x) => flip(x, m.email, v))} label="règle aussi les plafonds" /></div>}
               </div>
             ))}
           </div>

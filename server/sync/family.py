@@ -41,6 +41,12 @@ def _logins(user) -> list[str]:
     return [x for x in {(user.email or "").lower(), user.username.lower()} if x]
 
 
+def benin_number(v) -> str:
+    """Numéro Mobile Money du Bénin au format +22901XXXXXXXX, ou "" s'il est invalide."""
+    n = normalize_login(str(v or ""))
+    return n if is_phone(n) and n.startswith("+229") and len(n) == 14 else ""
+
+
 def _err(msg, status=400):
     return Response({"detail": msg}, status=status)
 
@@ -103,7 +109,7 @@ def family(request):
     if not fam:
         return _err("Aucune famille.", 404)
     if request.method == "PUT":
-        pot_keys = {"blocked", "approve_above"}
+        pot_keys = {"blocked", "approve_above", "wallets", "vendors", "vendors_only"}
         manager = display(user) in (fam.managers or [])
         if not owner and not (manager and set(request.data.keys()) <= pot_keys):
             return _err("Seul le créateur de la famille peut modifier ces réglages.", 403)
@@ -120,6 +126,35 @@ def family(request):
             if not owner and any(k in (fam.managers or []) for k in raw):
                 return _err("Seul le créateur peut bloquer un parent.", 403)
             fam.blocked = sorted(set(raw))
+        if "wallets" in request.data:
+            raw = request.data.get("wallets") or {}
+            if not isinstance(raw, dict):
+                return _err("Numéros invalides.")
+            wallets = {}
+            for k, v in raw.items():
+                if k not in allowed:
+                    return _err("Ce numéro ne concerne pas un membre de la famille.")
+                n = benin_number(v)
+                if v and not n:
+                    return _err("Numéro Mobile Money invalide. Donne un numéro du Bénin à 10 chiffres (01…).")
+                if n:
+                    wallets[k] = n
+            fam.wallets = wallets
+        if "vendors" in request.data:
+            raw = request.data.get("vendors") or []
+            if not isinstance(raw, list) or len(raw) > 50:
+                return _err("Liste de vendeurs invalide.")
+            vendors, seen = [], set()
+            for v in raw:
+                n = benin_number(v.get("phone") if isinstance(v, dict) else "")
+                if not n:
+                    return _err("Numéro de vendeur invalide. Donne un numéro du Bénin à 10 chiffres (01…).")
+                if n not in seen:
+                    seen.add(n)
+                    vendors.append({"phone": n, "name": str(v.get("name") or "")[:60]})
+            fam.vendors = vendors
+        if "vendors_only" in request.data:
+            fam.vendors_only = bool(request.data.get("vendors_only"))
         if "approve_above" in request.data:
             v = request.data.get("approve_above")
             if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > MAX_SPEND:

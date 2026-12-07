@@ -372,6 +372,11 @@ class Family(models.Model):
     managers = models.JSONField(default=list, blank=True)
     blocked = models.JSONField(default=list, blank=True)
     approve_above = models.BigIntegerField(default=0)
+    # Numéros autorisés, réglés par un parent : le Mobile Money de chaque membre (seule destination de « Transférer »)
+    # et, si vendors_only, la liste des vendeurs qu'on peut payer ({"phone", "name"}).
+    wallets = models.JSONField(default=dict, blank=True)
+    vendors = models.JSONField(default=list, blank=True)
+    vendors_only = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
 

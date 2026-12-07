@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowDownToLine, Lock, ShoppingBag, ShieldCheck, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowDownToLine, Fingerprint, Lock, ShoppingBag, ShieldCheck, Trash2, Wallet } from 'lucide-react';
 import { Badge, Button, Field, Input, Modal, MoneyInput, Toggle, cx, useUI } from './ui';
 import { ApiError } from '../sync/sync';
 import { fmt } from '../engine/money';
 import { fmtDate } from '../engine/date';
 import { PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
-import { STATUS_LABEL, getPot, savePotRules, simulatePayment, spendAction, spendPot, topupPot, type PotState } from '../sync/pot';
+import { STATUS_LABEL, getPot, proofFrom, proofFromFingerprint, savePotRules, simulatePayment, spendAction, spendPot, topupPot, type PotState } from '../sync/pot';
 import type { FamilyInfo } from '../sync/family';
+import { hasBiometric, rememberMore } from '../security/biometric';
 
 const who = (email: string) => email.split('@')[0];
 
@@ -21,6 +22,7 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
   const [give, setGive] = useState(false);
   const [rules, setRules] = useState(false);
   const cur = 'XOF';
+  const proof = useProof();
 
   const load = useCallback(async () => { try { setSt(await getPot()); } catch { setSt(null); } }, []);
   useEffect(() => { load(); }, [load]);
@@ -51,7 +53,9 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
 
   const act = async (id: number, action: 'accept' | 'refuse' | 'cancel') => {
-    try { await spendAction(id, action); ui.toast(action === 'accept' ? 'Paiement accepté et envoyé.' : action === 'refuse' ? 'Demande refusée.' : 'Demande annulée.'); }
+    const p = action === 'accept' ? await proof.ask() : undefined;
+    if (action === 'accept' && !p) return;
+    try { await spendAction(id, action, p ?? undefined); if (p) proof.confirmed(); ui.toast(action === 'accept' ? 'Paiement accepté et envoyé.' : action === 'refuse' ? 'Demande refusée.' : 'Demande annulée.'); }
     catch (e) { ui.toast((e as Error).message, 'err'); }
     load();
   };
@@ -108,14 +112,15 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
         </ul>
       )}
 
-      <PayForm mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
+      {proof.modal}
+      <PayForm askProof={proof.ask} onProofOk={proof.confirmed} vendors={st.vendors} mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
       <GiveForm open={give} test={st.test_mode} onClose={() => setGive(false)} onDone={() => { setGive(false); load(); }} />
       {st.parent && <RulesForm open={rules} st={st} fam={fam} onClose={() => setRules(false)} onDone={() => { setRules(false); load(); }} />}
     </div>
   );
 }
 
-function PayForm({ mode, myNumber, left, balance, approveAbove, onClose, onDone }: { mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
+function PayForm({ askProof, onProofOk, vendors, mode, myNumber, left, balance, approveAbove, onClose, onDone }: { askProof: () => Promise<string | null>; onProofOk: () => void; vendors: { phone: string; name: string }[]; mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
   const open = !!mode;
   const transfer = mode === 'transfert';
   const ui = useUI();
@@ -128,13 +133,16 @@ function PayForm({ mode, myNumber, left, balance, approveAbove, onClose, onDone 
   const tooMuch = (amount ?? 0) > cap;
   const send = async () => {
     const p = transfer ? myNumber : normPhone(phone);
-    if (!p || !p.startsWith('+229')) { ui.toast(transfer ? 'Ajoute d\'abord ton numéro Mobile Money dans ton compte.' : PHONE_HELP, 'err'); return; }
+    if (!p || !p.startsWith('+229')) { ui.toast(transfer ? 'Demande à un parent d\'enregistrer ton numéro Mobile Money.' : PHONE_HELP, 'err'); return; }
     if (!amount) return;
     const needsOk = approveAbove > 0 && amount > approveAbove;
     if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : transfer ? 'L\'argent arrive sur ton Mobile Money. Tu pourras le retirer dans un point de retrait.' : 'Vérifie bien le numéro avec le vendeur : l\'argent part tout de suite.' }))) return;
+    const pr = await askProof();
+    if (!pr) return;
     setBusy(true);
     try {
-      const s = await spendPot(mode!, amount, p, label.trim());
+      const s = await spendPot(mode!, amount, p, label.trim(), pr);
+      onProofOk();
       ui.toast(s.status === 'awaiting' ? 'Demande envoyée à tes parents.' : s.status === 'failed' ? (s.error || 'L\'envoi a échoué. L\'argent est resté dans la cagnotte.') : transfer ? 'Argent envoyé sur ton Mobile Money.' : 'Paiement envoyé au vendeur.', s.status === 'failed' ? 'err' : undefined);
       onDone();
     } catch (e) {
@@ -146,10 +154,13 @@ function PayForm({ mode, myNumber, left, balance, approveAbove, onClose, onDone 
     <Modal open={open} onClose={onClose} title={transfer ? 'Transférer vers mon Mobile Money' : 'Dépenser : achat'} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || (transfer ? !myNumber : !phone.trim()) || !amount || tooMuch} onClick={send}>Envoyer</Button></>}>
       <div className="space-y-3">
         {transfer
-          ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">{myNumber ? <>L'argent part sur <b className="num">{prettyPhone(myNumber)}</b>, le numéro de ton compte. Tu le retires ensuite en espèces dans un point de retrait.</> : 'Ton compte n\'a pas de numéro Mobile Money du Bénin. Ajoute-le dans ton compte pour pouvoir transférer.'}</p>
+          ? <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">{myNumber ? <>L'argent part sur <b className="num">{prettyPhone(myNumber)}</b>, ton numéro enregistré par tes parents. Tu le retires ensuite en espèces dans un point de retrait.</> : 'Aucun numéro Mobile Money n\'est enregistré pour toi. Demande à un parent de l\'ajouter dans « Sécurité ».'}</p>
           : <Field label="Numéro Mobile Money du vendeur" hint="Le vendeur ne prend pas l'argent numérique ? Utilise plutôt « Transférer », puis retire en espèces. Les numéros Celtiis ne peuvent pas encore recevoir.">
               <Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" autoFocus />
             </Field>}
+        {!transfer && vendors.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">{vendors.map((v) => <button key={v.phone} type="button" className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-white/10" onClick={() => setPhone(prettyPhone(v.phone).replace('+229 ', ''))}>{v.name || prettyPhone(v.phone)}</button>)}</div>
+        )}
         <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" /></Field>
         <Field label="Pour quoi ?"><Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={transfer ? 'ex. Taxi-moto' : 'ex. Petit déjeuner'} /></Field>
         <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', tooMuch ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300')}>
@@ -191,12 +202,33 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
   const [above, setAbove] = useState<number | null>(null);
   const [blocked, setBlocked] = useState<string[]>([]);
   const [managers, setManagers] = useState<string[]>([]);
-  useEffect(() => { if (open) { setAbove(st.approve_above || null); setBlocked(st.blocked); setManagers(st.managers); } }, [open, st]);
+  const [wallets, setWallets] = useState<Record<string, string>>({});
+  const [vendors, setVendors] = useState<{ phone: string; name: string }[]>([]);
+  const [only, setOnly] = useState(false);
+  const [vName, setVName] = useState('');
+  const [vPhone, setVPhone] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    setAbove(st.approve_above || null); setBlocked(st.blocked); setManagers(st.managers); setOnly(st.vendors_only); setVendors(st.vendors);
+    setWallets(Object.fromEntries(Object.entries(st.wallets).map(([k, v]) => [k, prettyPhone(v).replace('+229 ', '')])));
+  }, [open, st]);
+  const addVendor = () => {
+    const p = normPhone(vPhone);
+    if (!p || !p.startsWith('+229')) { ui.toast(PHONE_HELP, 'err'); return; }
+    setVendors((v) => [...v.filter((x) => x.phone !== p), { phone: p, name: vName.trim() }]); setVName(''); setVPhone('');
+  };
   const others = fam.members.filter((m) => !m.owner && m.status === 'active');
   const flip = (list: string[], v: string, on: boolean) => on ? [...new Set([...list, v])] : list.filter((x) => x !== v);
   const save = async () => {
     try {
-      await savePotRules({ approve_above: Math.round(above ?? 0), blocked, ...(fam.owner ? { managers } : {}) });
+      const w: Record<string, string> = {};
+      for (const [k, v] of Object.entries(wallets)) {
+        if (!v.trim()) continue;
+        const p = normPhone(v);
+        if (!p || !p.startsWith('+229')) { ui.toast(`${who(k)} : ${PHONE_HELP}`, 'err'); return; }
+        w[k] = p;
+      }
+      await savePotRules({ approve_above: Math.round(above ?? 0), blocked, wallets: w, vendors, vendors_only: only, ...(fam.owner ? { managers } : {}) });
       ui.toast('Sécurité de la cagnotte enregistrée.');
       onDone();
     } catch (e) { ui.toast((e as Error).message, 'err'); }
@@ -213,6 +245,32 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
           ))}
           {!others.length && <p className="text-xs text-slate-500">Invite d'abord des membres.</p>}
         </div>
+        <div className="space-y-2">
+          <div className="text-sm font-semibold">Numéro Mobile Money de chacun</div>
+          <p className="text-xs text-slate-500">« Transférer » n'envoie l'argent que sur ce numéro. Même avec le téléphone de l'enfant, personne ne peut le changer.</p>
+          {fam.members.filter((m) => m.status === 'active').map((m) => (
+            <div key={m.email} className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
+              <span className="truncate text-sm font-medium">{m.owner ? `${who(m.email)} (créateur)` : who(m.email)}</span>
+              <Input inputMode="tel" value={wallets[m.email] ?? ''} onChange={(e) => setWallets((x) => ({ ...x, [m.email]: e.target.value }))} placeholder="01 97 00 00 00" />
+            </div>
+          ))}
+        </div>
+        <div className="space-y-2">
+          <div className="text-sm font-semibold">Vendeurs autorisés</div>
+          <Toggle checked={only} onChange={setOnly} label="« Dépenser » seulement chez ces vendeurs" />
+          <p className="text-xs text-slate-500">Si c'est coché, un achat vers un autre numéro est refusé. Sinon, la liste sert juste de raccourci.</p>
+          {vendors.map((v) => (
+            <div key={v.phone} className="flex items-center justify-between gap-2 text-sm">
+              <span className="truncate">{v.name || 'Vendeur'} · <span className="num">{prettyPhone(v.phone)}</span></span>
+              <button aria-label={`Retirer ${v.name || v.phone}`} className="p-1 text-slate-500 hover:text-rose-600" onClick={() => setVendors((x) => x.filter((y) => y.phone !== v.phone))}><Trash2 size={14} /></button>
+            </div>
+          ))}
+          <div className="grid grid-cols-[1fr_8.5rem_auto] gap-2">
+            <Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="ex. Maman Bouillie" />
+            <Input inputMode="tel" value={vPhone} onChange={(e) => setVPhone(e.target.value)} placeholder="01 97 00 00 00" />
+            <Button size="sm" disabled={!vPhone.trim()} onClick={addVendor}>Ajouter</Button>
+          </div>
+        </div>
         {fam.owner && others.length > 0 && (
           <div className="space-y-2">
             <div className="text-sm font-semibold">Parents qui gèrent avec toi</div>
@@ -223,4 +281,35 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
       </div>
     </Modal>
   );
+}
+
+/** Demande l'empreinte, ou la phrase secrète du compte si l'empreinte n'est pas réglée sur ce téléphone. */
+function useProof() {
+  const ui = useUI();
+  const [waiting, setWaiting] = useState<null | ((v: string | null) => void)>(null);
+  const [phrase, setPhrase] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [bio, setBio] = useState(false);
+  const [keep, setKeep] = useState(true);
+  const typed = useRef('');
+  useEffect(() => { hasBiometric().then(setBio).catch(() => setBio(false)); }, []);
+  const ask = useCallback(async (): Promise<string | null> => {
+    typed.current = '';
+    try { const f = await proofFromFingerprint(); if (f) return f; } catch { /* empreinte refusée : on demande la phrase */ }
+    setPhrase('');
+    return new Promise<string | null>((resolve) => setWaiting(() => resolve));
+  }, []);
+  const done = (v: string | null) => { waiting?.(v); setWaiting(null); };
+  const modal = (
+    <Modal open={!!waiting} onClose={() => done(null)} title="Confirme que c'est bien toi" footer={<><Button variant="ghost" onClick={() => done(null)}>Annuler</Button><Button variant="primary" disabled={busy || !phrase} onClick={async () => { setBusy(true); try { const pr = await proofFrom(phrase); typed.current = bio && keep ? phrase : ''; done(pr); } catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); } }}>Valider</Button></>}>
+      <div className="space-y-3">
+        <p className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-300"><Fingerprint size={18} className="mt-0.5 shrink-0" />Tape le mot de passe de ton compte FinPilot (pas le code du coffre). Celui qui a seulement ton téléphone ne pourra pas payer.</p>
+        <Field label="Mot de passe du compte"><Input type="password" autoComplete="current-password" value={phrase} onChange={(e) => setPhrase(e.target.value)} autoFocus /></Field>
+        {bio && <Toggle checked={keep} onChange={setKeep} label="La prochaine fois, valider avec mon empreinte" />}
+      </div>
+    </Modal>
+  );
+  /** Après un paiement accepté par le serveur (mot de passe juste) : l'empreinte pourra le donner la prochaine fois. */
+  const confirmed = useCallback(() => { const p = typed.current; typed.current = ''; if (p) rememberMore({ sync: p }).catch(() => {}); }, []);
+  return { ask, modal, confirmed };
 }

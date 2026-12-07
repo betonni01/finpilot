@@ -1,5 +1,7 @@
 /** Cagnotte de la famille : l'argent reste chez FedaPay, FinPilot donne l'ordre de payer un vendeur. */
-import { api } from './sync';
+import { api, getConfig } from './sync';
+import { authSecret } from './identity';
+import { hasBiometric, readPhrases } from '../security/biometric';
 
 export type SpendStatus = 'awaiting' | 'sending' | 'sent' | 'failed' | 'refused' | 'cancelled';
 export interface PotSpend {
@@ -12,6 +14,9 @@ export interface PotState {
   managers: string[]; blocked: string[]; approve_above: number; me_blocked: boolean;
   /** numéro Mobile Money du compte : le seul où « Transférer » peut envoyer */
   my_number: string;
+  /** numéro Mobile Money de chaque membre (visible des parents seulement) */
+  wallets: Record<string, string>;
+  vendors: { phone: string; name: string }[]; vendors_only: boolean;
   limit: number; left_today: number | null;
   spends: PotSpend[]; deposits: PotDeposit[];
 }
@@ -28,16 +33,31 @@ export async function topupPot(amount: number): Promise<{ redirect_url: string; 
 export const simulatePayment = (ref: string) => api(`/payments/${ref}/simulate/`, { method: 'POST', body: '{}' });
 
 /** achat : au vendeur ; transfert : vers son propre Mobile Money (le serveur choisit le numéro du compte). */
-export const spendPot = (kind: 'achat' | 'transfert', amount: number, phone: string, label: string) =>
-  api('/family/pot/spend/', { method: 'POST', body: JSON.stringify({ kind, amount, phone, label, idempotency: key() }) }) as Promise<PotSpend>;
+export const spendPot = (kind: 'achat' | 'transfert', amount: number, phone: string, label: string, proof: string) =>
+  api('/family/pot/spend/', { method: 'POST', body: JSON.stringify({ kind, amount, phone, label, proof, idempotency: key() }) }) as Promise<PotSpend>;
 
-export const spendAction = (id: number, action: 'accept' | 'refuse' | 'cancel' | 'refresh') =>
-  api(`/family/pot/spend/${id}/`, { method: 'POST', body: JSON.stringify({ action }) }) as Promise<PotSpend>;
+export const spendAction = (id: number, action: 'accept' | 'refuse' | 'cancel' | 'refresh', proof?: string) =>
+  api(`/family/pot/spend/${id}/`, { method: 'POST', body: JSON.stringify({ action, proof }) }) as Promise<PotSpend>;
 
 /** Réglages de la cagnotte (parents) : accord au-delà d'un montant, membres bloqués, parents qui gèrent. */
-export const savePotRules = (rules: { approve_above?: number; blocked?: string[]; managers?: string[] }) =>
+export const savePotRules = (rules: { approve_above?: number; blocked?: string[]; managers?: string[]; wallets?: Record<string, string>; vendors?: { phone: string; name: string }[]; vendors_only?: boolean }) =>
   api('/family/', { method: 'PUT', body: JSON.stringify(rules) });
 
 export const STATUS_LABEL: Record<SpendStatus, string> = {
   awaiting: 'attend un parent', sending: 'en cours d\'envoi', sent: 'envoyé', failed: 'échec, argent rendu', refused: 'refusé', cancelled: 'annulé',
 };
+
+/**
+ * Preuve que c'est bien la personne : l'empreinte (qui rend la phrase secrète retenue sur l'appareil) ou la phrase tapée.
+ * Le serveur la vérifie : avoir le téléphone et le coffre ouverts ne suffit pas pour payer.
+ */
+export async function proofFrom(phrase: string): Promise<string> {
+  const c = await getConfig();
+  if (!c?.email) throw new Error('Non connecté');
+  return authSecret(phrase, c.email);
+}
+export async function proofFromFingerprint(): Promise<string | null> {
+  if (!(await hasBiometric())) return null;
+  const p = await readPhrases();
+  return p.sync ? proofFrom(p.sync) : null;
+}

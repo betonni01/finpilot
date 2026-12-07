@@ -18,10 +18,10 @@ from rest_framework.response import Response
 
 from . import card
 from .card import CardError, start_checkout
-from .family import day_start, family_of, own_plan_has_family, spent_today
-from .identity import display, is_phone, normalize_login
+from .family import benin_number, day_start, family_of, own_plan_has_family, spent_today
+from .identity import display
 from .platform_models import Family, FamilyMember, MoneyTx, PaymentProvider, PotSpend
-from .platform_ops import MAX_AMOUNT, ensure_catalog, profile_of, fee_of, new_reference, notify, public_tx, settle, test_payments_allowed
+from .platform_ops import MAX_AMOUNT, PROOF_BLOCKED, check_proof, ensure_catalog, fee_of, new_reference, notify, public_tx, settle, test_payments_allowed
 
 POT_KIND = "family_pot"
 # Montant réservé dans la cagnotte : la demande attend un parent, part, ou est partie.
@@ -55,13 +55,9 @@ def is_parent(fam, user) -> bool:
     return fam.owner_id == user.id or display(user) in (fam.managers or [])
 
 
-def own_number(user) -> str:
-    """Numéro Mobile Money du membre lui-même : celui de son compte. Un transfert ne peut aller nulle part ailleurs."""
-    for n in (user.username, profile_of(user).phone):
-        n = normalize_login(n or "")
-        if is_phone(n) and n.startswith("+229") and len(n) == 14:
-            return n
-    return ""
+def own_number(fam, user) -> str:
+    """Numéro Mobile Money du membre, enregistré par un parent. « Transférer » ne peut envoyer nulle part ailleurs."""
+    return (fam.wallets or {}).get(display(user), "")
 
 
 def balance(fam, test: bool) -> int:
@@ -155,7 +151,9 @@ def _state(fam, user):
         "open": bool(provider), "test_mode": t, "balance": balance(fam, t), "parent": parent,
         "managers": fam.managers or [], "blocked": fam.blocked or [], "approve_above": fam.approve_above,
         "me_blocked": display(user) in (fam.blocked or []),
-        "my_number": own_number(user),
+        "my_number": own_number(fam, user),
+        "wallets": (fam.wallets or {}) if parent else {},
+        "vendors": fam.vendors or [], "vendors_only": fam.vendors_only,
         "limit": limit, "left_today": max(0, limit - spent_today(fam, user)) if limit else None,
         "spends": [_spend_row(s, parent or s.author_id == user.id) for s in spends],
         "deposits": [_in_row(x) for x in ins],
@@ -231,14 +229,20 @@ def spend(request):
     if kind not in ("achat", "transfert"):
         return _err("Type de paiement invalide.")
     if kind == "transfert":
-        # Vers son propre numéro seulement : un voleur ne peut pas détourner l'argent vers un autre numéro par ce bouton.
-        phone = own_number(user)
+        # Vers le numéro enregistré par un parent seulement : un voleur ne peut pas détourner l'argent ailleurs.
+        phone = own_number(fam, user)
         if not phone:
-            return _err("Ton compte n'a pas de numéro Mobile Money du Bénin. Ajoute-le dans ton compte, puis réessaie.", code="no_number")
+            return _err("Aucun numéro Mobile Money n'est enregistré pour toi. Demande à un parent de l'ajouter dans « Sécurité ».", code="no_number")
     else:
-        phone = normalize_login(str(request.data.get("phone", "")))
-        if not is_phone(phone) or not phone.startswith("+229") or len(phone) != 14:
+        phone = benin_number(request.data.get("phone", ""))
+        if not phone:
             return _err("Numéro du vendeur invalide. Donne un numéro du Bénin à 10 chiffres (01…).")
+        if fam.vendors_only and phone not in {v["phone"] for v in fam.vendors or []}:
+            return _err("Ce vendeur n'est pas dans la liste autorisée par tes parents.", 403, code="vendor")
+    # Empreinte ou phrase secrète : appuyer sur le bouton ne suffit pas, même avec le téléphone et le coffre ouverts.
+    proof = check_proof(request, request.data.get("proof", ""))
+    if proof != "ok":
+        return _err(PROOF_BLOCKED if proof == "blocked" else "Phrase secrète incorrecte.", 429 if proof == "blocked" else 403, code="proof")
     label = str(request.data.get("label", ""))[:80] or ("Retrait en espèces" if kind == "transfert" else "")
     idem = str(request.data.get("idempotency", ""))[:64]
     with transaction.atomic():
@@ -287,6 +291,10 @@ def spend_action(request, pk):
     elif action in ("accept", "refuse"):
         if not is_parent(fam, user):
             return _err("Seul un parent peut répondre à cette demande.", 403)
+        if action == "accept":
+            proof = check_proof(request, request.data.get("proof", ""))
+            if proof != "ok":
+                return _err(PROOF_BLOCKED if proof == "blocked" else "Phrase secrète incorrecte.", 429 if proof == "blocked" else 403, code="proof")
         with transaction.atomic():
             locked = PotSpend.objects.select_for_update().get(pk=s.pk)
             if locked.status != "awaiting":

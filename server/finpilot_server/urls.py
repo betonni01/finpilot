@@ -1,5 +1,5 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenRefreshView
+from sync.auth import GraceRefreshView
 
 from sync import accounts, family, inbox, platform_views, pot, shares, tick, views
 
@@ -9,7 +9,7 @@ urlpatterns = [
     path("api/legal/<str:kind>/", views.legal),
     path("api/auth/register/", views.register),
     path("api/auth/token/", views.LoginView.as_view()),
-    path("api/auth/token/refresh/", TokenRefreshView.as_view()),
+    path("api/auth/token/refresh/", GraceRefreshView.as_view()),
     path("api/auth/me/", accounts.me),
     path("api/auth/logout-all/", views.logout_all),
     path("api/auth/password/", views.change_password),

@@ -33,7 +33,8 @@ class TestAuth:
         assert r.status_code == 200
         r2 = c.post("/api/auth/token/refresh/", {"refresh": r.data["refresh"]}, format="json")
         assert r2.status_code == 200 and "access" in r2.data
-        # rotation : l'ancien jeton de rafraîchissement est révoqué
+        # rotation : l'ancien jeton est révoqué ; une seule reprise est tolérée 2 minutes (réponse perdue), puis plus jamais
+        assert c.post("/api/auth/token/refresh/", {"refresh": r.data["refresh"]}, format="json").status_code == 200
         r3 = c.post("/api/auth/token/refresh/", {"refresh": r.data["refresh"]}, format="json")
         assert r3.status_code == 401
 

@@ -145,7 +145,7 @@ export default function Abonnement() {
     if (connected && online === null) { setOnline(true); load().catch(() => {}); }
     if (!connected) {
       const known = !!(await getConfig().catch(() => undefined))?.email;
-      ui.toast(known ? 'Ta session en ligne a expiré. Reconnecte-toi une fois pour choisir une formule.' : 'Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
+      ui.toast(known ? 'Ta connexion au compte en ligne FinPilot a expiré (ce n\'est pas le coffre). Remets le mot de passe de ton compte une fois pour choisir une formule.' : 'Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
     setPick(code); setPending(null); setDone(false); setHint('');
   };
   // Venu d'une fonction réservée (« Activer l'offre ») : on ouvre directement la bonne formule.

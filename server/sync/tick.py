@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 def _key_ok(request) -> bool:
     expected = settings.FINPILOT_TICK_KEY
-    given = request.headers.get("X-Tick-Key") or request.query_params.get("key") or ""
+    given = request.headers.get("X-Tick-Key") or ""  # jamais dans l'adresse : elle finit dans les journaux
     return bool(expected) and len(expected) >= 24 and hmac.compare_digest(given.encode(), expected.encode())
 
 

@@ -12,7 +12,9 @@ def test_tick_needs_the_secret(settings):
     assert APIClient().post("/api/tick/", HTTP_X_TICK_KEY="faux").status_code == 404
     r = APIClient().post("/api/tick/", HTTP_X_TICK_KEY=KEY)
     assert r.status_code == 200 and r.data["subscriptions"] is True
-    assert APIClient().get(f"/api/tick/?key={KEY}").status_code == 200
+    # La clé dans l'adresse finirait dans les journaux : seule l'en-tête compte.
+    assert APIClient().get(f"/api/tick/?key={KEY}").status_code == 404
+    assert APIClient().get("/api/tick/", HTTP_X_TICK_KEY=KEY).status_code == 200
 
 
 @pytest.mark.django_db

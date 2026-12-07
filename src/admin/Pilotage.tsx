@@ -220,7 +220,7 @@ function Abonnements() {
       {data.plans.map((p: any) => <PlanCard key={p.id} p={p} onSaved={load} />)}
       <Card title="Attribution exceptionnelle">
         <div className="grid gap-2 sm:grid-cols-4">
-          <Field label="E-mail du client"><Input type="email" value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="client@exemple.com" /></Field>
+          <Field label="E-mail ou numéro du client"><Input value={userEmail} onChange={(e) => setUserEmail(e.target.value)} placeholder="client@exemple.com ou 01 97 00 00 00" /></Field>
           <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={planOptions} /></Field>
           <Field label="Jours"><Input value={days} onChange={(e) => setDays(e.target.value)} /></Field>
           <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -443,7 +443,7 @@ function Roles() {
   if (err?.includes('MFA')) return <MfaBox onReady={load} />;
   if (!data) return err ? <Err text={err} /> : null;
   return <div className="space-y-3"><Card title="Comptes d'administration">{data.staff.map((s: any) => <div key={s.id} className="flex justify-between text-sm"><span>{s.email} · {s.role_name} {s.mfa ? '· MFA' : ''}</span><Button size="sm" onClick={() => pilot(`/staff/${s.id}/`, { method: 'PATCH', body: JSON.stringify({ active: false }) }).then(load)}>Désactiver</Button></div>)}</Card>
-    <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
+    <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail ou téléphone" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
     <MfaBox onReady={load} /></div>;
 }
 

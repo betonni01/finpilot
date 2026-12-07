@@ -82,7 +82,7 @@ function Login({ onDone }: { onDone: () => void }) {
           </form>
         ) : (
           <form onSubmit={submit} className="admin-form">
-            <Field label="Adresse"><Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
+            <Field label="E-mail ou téléphone"><Input type="text" inputMode="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
             <Field label="Mot de passe"><Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
             {needKey && <Field label="Clé d'activation (Render › Environment › FINPILOT_ADMIN_ENROLL_KEY)"><Input autoComplete="off" value={enrollKey} onChange={(e) => setEnrollKey(e.target.value)} required /></Field>}
             {needCode && <Field label="Code"><Input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="000000" required /></Field>}

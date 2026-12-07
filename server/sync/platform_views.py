@@ -721,7 +721,12 @@ def pilot_subscriptions(request):
         return deny
     if request.method == "POST":
         email = str(request.data.get("email", "")).strip()
-        u = User.objects.filter(email__iexact=email).first() if email else User.objects.filter(pk=request.data.get("user_id")).first()
+        if email:
+            # La plupart des comptes sont créés avec un numéro (sans e-mail) : on cherche aussi par numéro.
+            from .identity import normalize_login
+            u = User.objects.filter(email__iexact=email).first() or User.objects.filter(username=normalize_login(email)).first()
+        else:
+            u = User.objects.filter(pk=request.data.get("user_id")).first()
         plan = Plan.objects.filter(code=request.data.get("plan")).first()
         if not u or not plan:
             return _err("Utilisateur ou formule introuvable.")
@@ -1079,7 +1084,7 @@ def pilot_roles(request):
         return deny
     staff = []
     for m in AdminMembership.objects.select_related("role", "user").filter(active=True):
-        staff.append({"id": m.user_id, "email": m.user.email, "role": m.role.code, "role_name": m.role.name, "mfa": m.totp_enabled, "active": m.active})
+        staff.append({"id": m.user_id, "email": m.user.email or m.user.username, "role": m.role.code, "role_name": m.role.name, "mfa": m.totp_enabled, "active": m.active})
     return Response({"roles": [{"code": r.code, "name": r.name, "permissions": r.permissions} for r in AdminRole.objects.all()], "staff": staff, "me": {"mfa": bool(getattr(request.user, "admin_membership", None) and request.user.admin_membership.totp_enabled), "require_mfa": config().require_admin_mfa}})
 
 
@@ -1088,7 +1093,11 @@ def pilot_staff(request):
     _, deny = guard(request, "roles.manage")
     if deny:
         return deny
-    email = str(request.data.get("email", "")).strip().lower()
+    from .identity import is_email, is_phone, normalize_login
+    # Comme à la connexion : un e-mail ou un numéro (01 97 00 00 00), pour retrouver le compte créé dans l'application.
+    email = normalize_login(str(request.data.get("email", "")))
+    if not (is_email(email) or is_phone(email)):
+        return _err("Donne un e-mail ou un numéro de téléphone valide.")
     role = AdminRole.objects.filter(code=request.data.get("role")).first()
     if not role:
         return _err("Rôle inconnu.")
@@ -1097,7 +1106,7 @@ def pilot_staff(request):
     user = User.objects.filter(username=email).first()
     if not user:
         password = str(request.data.get("password", ""))
-        user = User(username=email, email=email, is_staff=True)
+        user = User(username=email, email=email if is_email(email) else "", is_staff=True)
         try:
             password_validation.validate_password(password, user)
         except ValidationError as exc:
@@ -1109,7 +1118,7 @@ def pilot_staff(request):
     user.save(update_fields=["is_staff"])
     AdminMembership.objects.update_or_create(user=user, defaults={"role": role, "active": True})
     audit(request, "staff.grant", "user", user.pk, after={"role": role.code})
-    return Response({"id": user.id, "email": user.email, "role": role.code}, status=201)
+    return Response({"id": user.id, "email": user.email or user.username, "role": role.code}, status=201)
 
 
 @api_view(["PATCH"])

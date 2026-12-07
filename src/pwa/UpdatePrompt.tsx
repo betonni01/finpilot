@@ -16,7 +16,11 @@ function notify(ready: boolean) {
 /** Affiche une demande quand une nouvelle version est prête, y compris sur l'écran du coffre. */
 export function UpdatePrompt() {
   const [ready, setReady] = useState(() => {
-    try { return localStorage.getItem(SEEN) !== BUILD; } catch { return false; }
+    try {
+      // Première ouverture (aucune version installée) : rien à mettre à jour, on note la version actuelle.
+      if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) { localStorage.setItem(SEEN, BUILD); return false; }
+      return localStorage.getItem(SEEN) !== BUILD;
+    } catch { return false; }
   });
   const [busy, setBusy] = useState(false);
   useEffect(() => {

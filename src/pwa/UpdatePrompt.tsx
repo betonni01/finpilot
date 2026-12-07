@@ -28,6 +28,21 @@ export function UpdatePrompt() {
     if (pendingUpdate) setReady(true);
     if (!bootstrapped && !__SINGLE__ && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
       bootstrapped = true;
+      // Le service worker s'active tout seul (skipWaiting) : « onNeedRefresh » n'arrive donc jamais.
+      // Quand une nouvelle version prend la main alors qu'une ancienne tournait déjà, cette page
+      // exécute encore l'ancien code : on propose de recharger.
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) notify(true); });
+      // Ancienne page qui ouvre un écran dont le fichier n'existe plus après la mise à jour : on recharge une fois.
+      window.addEventListener('vite:preloadError', (e) => {
+        try {
+          const last = Number(sessionStorage.getItem('finpilot.preloadReload') || 0);
+          if (Date.now() - last < 30000) return;
+          sessionStorage.setItem('finpilot.preloadReload', String(Date.now()));
+        } catch { /* */ }
+        e.preventDefault();
+        location.reload();
+      });
       import('virtual:pwa-register').then(({ registerSW }) => {
         pendingUpdate = registerSW({
           immediate: true,

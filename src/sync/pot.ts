@@ -17,7 +17,8 @@ export interface PotState {
   /** numéro Mobile Money de chaque membre (visible des parents seulement) */
   wallets: Record<string, string>;
   vendors: { phone: string; name: string }[]; vendors_only: boolean;
-  limit: number; left_today: number | null;
+  /** left_today : ce qui reste pour la période du plafond (jour, semaine ou mois) */
+  limit: number; limit_period?: 'day' | 'week' | 'month'; left_today: number | null;
   spends: PotSpend[]; deposits: PotDeposit[];
 }
 

@@ -368,6 +368,8 @@ class Family(models.Model):
     payload = models.TextField(blank=True)
     # Plafond de dépense par jour et par membre (identifiant affiché → montant), fixé par le créateur. En clair pour que le serveur l'applique.
     limits = models.JSONField(default=dict, blank=True)
+    # Période du plafond de chaque membre : "day" (par défaut), "week" (lundi → dimanche) ou "month", à l'heure du Bénin.
+    limit_periods = models.JSONField(default=dict, blank=True)
     # Cagnotte : qui gère avec le créateur (ex. la maman), qui est bloqué, et au-delà de quel montant un parent doit accepter.
     managers = models.JSONField(default=list, blank=True)
     blocked = models.JSONField(default=list, blank=True)

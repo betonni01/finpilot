@@ -10,6 +10,8 @@ export interface FamilyInfo {
   id: string; name: string; owner: boolean; owner_email: string; me: string; members: FamilyMember[]; max: number; payload: string; active: boolean;
   /** plafond de dépense par jour de chaque membre, appliqué par le serveur */
   limits?: Record<string, number>; spent_today?: number;
+  /** période du plafond de chaque membre (absent = par jour) */
+  limit_periods?: Record<string, LimitPeriod>;
 }
 export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
 /** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
@@ -19,7 +21,10 @@ export interface FamilySettings {
   dailyLimit?: number;
   /** plafond de dépense par jour pour chaque membre, recopié depuis le serveur (FamilyInfo.limits) ; absent ou 0 = pas de plafond */
   limits?: Record<string, number>;
+  /** période du plafond, recopiée depuis le serveur (FamilyInfo.limit_periods) */
+  limitPeriods?: Record<string, LimitPeriod>;
 }
+export type LimitPeriod = 'day' | 'week' | 'month';
 /**
  * Ligne du budget commun. Un apport « declared » est un envoi Mobile Money direct que celui qui tient la caisse doit confirmer,
  * avec une ligne « confirm » (ref = id de l'apport).
@@ -63,9 +68,9 @@ export async function createFamily(name: string, settings: FamilySettings) {
   await saveFamilyKey(s);
   return r;
 }
-export async function saveSettings(key: string, settings: FamilySettings, name?: string, limits?: Record<string, number>) {
-  const { limits: _l, ...sealed } = settings; // eslint-disable-line @typescript-eslint/no-unused-vars
-  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, sealed), ...(name ? { name } : {}), ...(limits ? { limits } : {}) }) }) as Promise<FamilyInfo>;
+export async function saveSettings(key: string, settings: FamilySettings, name?: string, limits?: Record<string, number>, limitPeriods?: Record<string, LimitPeriod>) {
+  const { limits: _l, limitPeriods: _p, ...sealed } = settings; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, sealed), ...(name ? { name } : {}), ...(limits ? { limits } : {}), ...(limitPeriods ? { limit_periods: limitPeriods } : {}) }) }) as Promise<FamilyInfo>;
 }
 export function readSettings(key: string, payload: string): FamilySettings | null {
   if (!payload) return null;

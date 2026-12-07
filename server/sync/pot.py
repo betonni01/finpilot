@@ -18,7 +18,7 @@ from rest_framework.response import Response
 
 from . import card
 from .card import CardError, start_checkout
-from .family import benin_number, day_start, family_of, own_plan_has_family, spent_today
+from .family import benin_number, day_start, family_of, limit_error, own_plan_has_family, period_of, spent_today
 from .identity import display
 from .platform_models import Family, FamilyMember, MoneyTx, PaymentProvider, PotSpend
 from .platform_ops import MAX_AMOUNT, PROOF_BLOCKED, check_proof, ensure_catalog, fee_of, new_reference, notify, public_tx, settle, test_payments_allowed
@@ -154,7 +154,8 @@ def _state(fam, user):
         "my_number": own_number(fam, user),
         "wallets": (fam.wallets or {}) if parent else {},
         "vendors": fam.vendors or [], "vendors_only": fam.vendors_only,
-        "limit": limit, "left_today": max(0, limit - spent_today(fam, user)) if limit else None,
+        "limit": limit, "limit_period": period_of(fam, user),
+        "left_today": max(0, limit - spent_today(fam, user)) if limit else None,
         "spends": [_spend_row(s, parent or s.author_id == user.id) for s in spends],
         "deposits": [_in_row(x) for x in ins],
     }
@@ -260,8 +261,7 @@ def spend(request):
         if limit > 0:
             left = limit - spent_today(fam, user)
             if amount > left:
-                return _err("Plafond du jour atteint." if left <= 0 else "Ce paiement dépasse ton plafond du jour.", 409,
-                            code="daily_limit", left=max(0, left), limit=limit)
+                return limit_error(fam, user, limit, left, "paiement")
         available = balance(fam, test)
         if amount > available:
             return _err("La cagnotte n'a pas assez d'argent pour ce paiement.", 409, code="balance", balance=available)

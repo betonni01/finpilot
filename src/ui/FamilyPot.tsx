@@ -7,13 +7,15 @@ import { fmtDate } from '../engine/date';
 import { PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { STATUS_LABEL, getPot, proofFrom, proofFromFingerprint, savePotRules, simulatePayment, spendAction, spendPot, topupPot, type PotState } from '../sync/pot';
 import type { FamilyInfo } from '../sync/family';
+import { PERIOD_WORDS } from '../engine/familyPot';
 import { hasBiometric, rememberMore } from '../security/biometric';
 
 const who = (email: string) => email.split('@')[0];
+const NOW = { day: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois-ci' } as const;
 
 /**
  * Cagnotte de la famille : les parents versent, chacun paie un vendeur avec son numéro Mobile Money.
- * L'enfant n'a pas d'argent sur lui ; le serveur applique le plafond du jour, l'accord d'un parent et le blocage.
+ * L'enfant n'a pas d'argent sur lui ; le serveur applique le plafond (jour, semaine ou mois), l'accord d'un parent et le blocage.
  */
 export function FamilyPot({ fam }: { fam: FamilyInfo }) {
   const ui = useUI();
@@ -73,7 +75,7 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
 
       {st.me_blocked
         ? <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><Lock size={14} />Un parent a bloqué tes paiements. Demande-lui de te débloquer.</p>
-        : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `Aujourd'hui, tu peux encore payer ${fmt(st.left_today, cur)}.` : `Tu as utilisé tes ${fmt(st.limit, cur)} du jour. Ça revient demain.`}</p>}
+        : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `${NOW[st.limit_period ?? 'day']}, tu peux encore payer ${fmt(st.left_today, cur)}.` : `Tu as utilisé tes ${fmt(st.limit, cur)} ${PERIOD_WORDS[st.limit_period ?? 'day'].of}. Ça revient ${PERIOD_WORDS[st.limit_period ?? 'day'].again}.`}</p>}
 
       <div className="grid grid-cols-2 gap-2">
         <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
@@ -147,7 +149,7 @@ function PayForm({ askProof, onProofOk, vendors, mode, myNumber, left, balance, 
       onDone();
     } catch (e) {
       const d = e instanceof ApiError ? e.data : {};
-      ui.toast(d.code === 'daily_limit' ? (Number(d.left) > 0 ? `Plafond du jour : il te reste ${fmt(Number(d.left), 'XOF')}.` : 'Tu as atteint ton plafond du jour.') : (e as Error).message, 'err');
+      ui.toast(d.code === 'daily_limit' && Number(d.left) > 0 ? `${String(d.detail ?? 'Plafond atteint.')} Il te reste ${fmt(Number(d.left), 'XOF')}.` : (e as Error).message, 'err');
     } finally { setBusy(false); }
   };
   return (

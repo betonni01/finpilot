@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beninDay, leftToday, limitFor, overLimit, potOf, spentOn, tampered } from './familyPot';
+import { beninDay, leftToday, limitFor, overLimit, periodKey, potOf, spentOn, tampered } from './familyPot';
 import type { FamilyEntry, FamilySettings } from '../sync/family';
 
 const S: FamilySettings = { budget: 0, currency: 'XOF', share: 5000, shareStart: '2026-11-01', collect: { holder: 'maman', name: 'Maman', operator: 'mtn', phone: '+2290197000000' } };
@@ -67,5 +67,18 @@ describe('caisse commune', () => {
     expect(tampered(e({ kind: 'depense', amount: 5000, srvKind: 'depense', srvSpend: 5000 }))).toBe(false);
     expect(tampered(e({ kind: 'depense', amount: 50000, srvKind: 'depense', srvSpend: 500 }))).toBe(true);
     expect(tampered(e({ kind: 'depense', amount: 50000, srvKind: 'apport', srvSpend: 0 }))).toBe(true);
+  });
+  it('plafond par semaine (lundi → dimanche) ou par mois', () => {
+    expect(periodKey('2026-12-13', 'week')).toBe('2026-12-07');
+    expect(periodKey('2026-12-07', 'week')).toBe('2026-12-07');
+    expect(periodKey('2026-12-06', 'week')).toBe('2026-11-30');
+    expect(periodKey('2026-12-31', 'month')).toBe('2026-12');
+    const at = (d: string) => new Date(`${d}T10:00:00+01:00`).toISOString();
+    const list = [e({ kind: 'depense', amount: 4000, createdAt: at('2026-12-07') }), e({ kind: 'depense', amount: 3000, createdAt: at('2026-12-02') })];
+    const W: FamilySettings = { ...S, limits: { awa: 10000 }, limitPeriods: { awa: 'week' } };
+    const M: FamilySettings = { ...S, limits: { awa: 10000 }, limitPeriods: { awa: 'month' } };
+    expect(leftToday(list, W, 'awa', '2026-12-09')).toBe(6000);
+    expect(leftToday(list, M, 'awa', '2026-12-09')).toBe(3000);
+    expect(leftToday(list, M, 'awa', '2027-01-02')).toBe(10000);
   });
 });

@@ -1,6 +1,6 @@
 /** Caisse commune de la famille : solde, versements à confirmer, et où en est chacun. */
 import { standingOf, type Standing } from './standing';
-import type { FamilyEntry, FamilySettings } from '../sync/family';
+import type { FamilyEntry, FamilySettings, LimitPeriod } from '../sync/family';
 
 export interface PotView {
   /** versements confirmés (ou notés directement) moins dépenses */
@@ -52,9 +52,30 @@ export function tampered(e: FamilyEntry): boolean {
   return e.kind === 'depense' && e.srvSpend !== Math.round(e.amount);
 }
 
-/** Dépenses de la maison notées par une personne un jour donné. */
-export function spentOn(entries: FamilyEntry[], author: string, day: string): number {
-  return entries.reduce((a, e) => a + (e.kind === 'depense' && e.author === author && entryDay(e) === day ? e.amount : 0), 0);
+/** Période du plafond d'une personne : par jour (défaut), par semaine (lundi → dimanche) ou par mois. */
+export function periodFor(settings: FamilySettings | null, who: string): LimitPeriod {
+  return settings?.limitPeriods?.[who] ?? 'day';
+}
+/** Clé de la période qui contient ce jour (AAAA-MM-JJ) : le jour, le lundi de la semaine, ou le mois. */
+export function periodKey(day: string, period: LimitPeriod = 'day'): string {
+  if (period === 'month') return day.slice(0, 7);
+  if (period === 'week') {
+    const d = new Date(`${day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+    return d.toISOString().slice(0, 10);
+  }
+  return day;
+}
+export const PERIOD_WORDS: Record<LimitPeriod, { of: string; again: string; per: string }> = {
+  day: { of: 'du jour', again: 'demain', per: 'jour' },
+  week: { of: 'de la semaine', again: 'lundi', per: 'semaine' },
+  month: { of: 'du mois', again: 'le 1er du mois', per: 'mois' },
+};
+
+/** Dépenses de la maison notées par une personne pendant la période qui contient ce jour. */
+export function spentOn(entries: FamilyEntry[], author: string, day: string, period: LimitPeriod = 'day'): number {
+  const k = periodKey(day, period);
+  return entries.reduce((a, e) => a + (e.kind === 'depense' && e.author === author && periodKey(entryDay(e), period) === k ? e.amount : 0), 0);
 }
 
 /** Ce qu'une personne peut encore dépenser aujourd'hui ; null s'il n'y a pas de plafond. */
@@ -67,7 +88,7 @@ export function limitFor(settings: FamilySettings | null, who: string): number {
 export function leftToday(entries: FamilyEntry[], settings: FamilySettings | null, author: string, day: string): number | null {
   const lim = limitFor(settings, author);
   if (lim <= 0) return null;
-  return Math.max(0, lim - spentOn(entries, author, day));
+  return Math.max(0, lim - spentOn(entries, author, day, periodFor(settings, author)));
 }
 
 /** Lignes de dépense qui ont fait passer leur auteur au-dessus du plafond du jour (visibles par tous). */
@@ -76,7 +97,7 @@ export function overLimit(entries: FamilyEntry[], settings: FamilySettings | nul
   const run = new Map<string, number>();
   for (const e of [...entries].sort((a, b) => a.id - b.id)) {
     if (e.kind !== 'depense') continue;
-    const k = `${e.author}|${entryDay(e)}`;
+    const k = `${e.author}|${periodKey(entryDay(e), periodFor(settings, e.author))}`;
     const t = (run.get(k) ?? 0) + e.amount;
     run.set(k, t);
     const lim = limitFor(settings, e.author);

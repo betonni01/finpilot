@@ -10,9 +10,9 @@ import { fmt, sum } from '../engine/money';
 import { fmtDate, today } from '../engine/date';
 import {
   addEntry, createFamily, deleteEntry, familyLink, getFamily, joinFamily, leaveFamily, listEntries, loadFamilyKey,
-  parseFamilyLink, readSettings, saveFamilyKey, saveSettings, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState,
+  parseFamilyLink, readSettings, saveFamilyKey, saveSettings, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
 } from '../sync/family';
-import { beninDay, leftToday, limitFor, overLimit, potOf, tampered } from '../engine/familyPot';
+import { PERIOD_WORDS, beninDay, leftToday, limitFor, overLimit, periodFor, potOf, tampered } from '../engine/familyPot';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { PayShareSheet, StandingPill } from '../ui/PayShare';
 import { FamilyPot } from '../ui/FamilyPot';
@@ -45,6 +45,7 @@ export default function Famille() {
   const [phone, setPhone] = useState('');
   const [holderName, setHolderName] = useState('');
   const [lims, setLims] = useState<Record<string, number | null>>({});
+  const [pers, setPers] = useState<Record<string, LimitPeriod>>({});
 
   const load = useCallback(async () => {
     const c = await getConfig();
@@ -59,8 +60,9 @@ export default function Famille() {
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, [load]); // eslint-disable-line
 
   const fam = st?.family ?? null;
-  // Les plafonds du jour viennent du serveur, qui les applique ; le reste des réglages est chiffré.
-  const settings: FamilySettings | null = fam && key ? { ...(readSettings(key.key, fam.payload) ?? { budget: 0, currency: main }), limits: fam.limits ?? {} } : null;
+  // Les plafonds (montant et période) viennent du serveur, qui les applique ; le reste des réglages est chiffré.
+  const settings: FamilySettings | null = fam && key ? { ...(readSettings(key.key, fam.payload) ?? { budget: 0, currency: main }), limits: fam.limits ?? {}, limitPeriods: fam.limit_periods ?? {} } : null;
+  const myPer = PERIOD_WORDS[periodFor(settings, fam?.me ?? '')];
   const cur = settings?.currency ?? main;
   const month = today().slice(0, 7);
   const pot = useMemo(() => potOf(entries, settings, (fam?.members ?? []).filter((m) => m.status === 'active').map((m) => m.email), fam?.owner_email ?? '', today()), [entries, settings, fam]);
@@ -153,7 +155,7 @@ export default function Famille() {
         {settings?.budget ? <><div className="mt-3"><Progress value={spent / settings.budget} /></div>
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-white/85"><span>Dépensé {fmt(spent, cur)} sur {fmt(settings.budget, cur)}</span><span>Apports {fmt(brought, cur)}</span></div></>
           : <div className="mt-2 text-xs text-white/85">Apports {fmt(brought, cur)}{fam.owner ? ' · fixe un budget commun avec le bouton « Réglages »' : ''}</div>}
-        {myLeft != null && <div className={cx('mt-3 rounded-xl px-3 py-2 text-xs font-semibold', myLeft > 0 ? 'bg-white/15' : 'bg-rose-500/30')}>{myLeft > 0 ? `Ton plafond du jour : il te reste ${fmt(myLeft, cur)} à dépenser pour la maison.` : `Tu as atteint ton plafond du jour (${fmt(limitFor(settings, fam.me), cur)}). Tu pourras de nouveau dépenser demain.`}</div>}
+        {myLeft != null && <div className={cx('mt-3 rounded-xl px-3 py-2 text-xs font-semibold', myLeft > 0 ? 'bg-white/15' : 'bg-rose-500/30')}>{myLeft > 0 ? `Ton plafond ${myPer.of} : il te reste ${fmt(myLeft, cur)} à dépenser pour la maison.` : `Tu as atteint ton plafond ${myPer.of} (${fmt(limitFor(settings, fam.me), cur)}). Tu pourras de nouveau dépenser ${myPer.again}.`}</div>}
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button disabled={!fam.active || myLeft === 0} onClick={() => setAdd('depense')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold text-brand-700 disabled:opacity-50"><Plus size={16} />Dépense</button>
           <button disabled={!fam.active} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Apport</button>
@@ -208,10 +210,10 @@ export default function Famille() {
           {perMember.length ? <ul className="space-y-2 text-sm">{perMember.map(([email, v]) => <li key={email} className="flex items-center justify-between gap-2"><span className="font-medium">{who(email)}</span><span className="text-xs text-slate-500">a dépensé <b className="num text-slate-800 dark:text-slate-100">{fmt(v.spent, cur)}</b> · a apporté <b className="num text-slate-800 dark:text-slate-100">{fmt(v.brought, cur)}</b></span></li>)}</ul>
             : <p className="text-sm text-slate-500">Rien pour l'instant. Chacun note ici les dépenses de la maison.</p>}
         </Card>
-        <Card title={<span className="flex items-center gap-2"><Users size={16} />Membres ({fam.members.length}/{fam.max})</span>} action={fam.owner ? <Button size="sm" variant="ghost" onClick={() => { setBudget(settings?.budget ?? null); setShareAmt(settings?.share ?? null); setHolder(settings?.collect?.holder ?? fam.owner_email); setOp(settings?.collect?.operator ?? 'mtn'); setPhone(settings?.collect?.phone ? prettyPhone(settings.collect.phone).replace('+229 ', '') : ''); setHolderName(settings?.collect?.name ?? ''); setLims(Object.fromEntries(fam.members.map((m) => [m.email, limitFor(settings, m.email) || null]))); setEditBudget(true); }}>Réglages</Button> : undefined}>
+        <Card title={<span className="flex items-center gap-2"><Users size={16} />Membres ({fam.members.length}/{fam.max})</span>} action={fam.owner ? <Button size="sm" variant="ghost" onClick={() => { setBudget(settings?.budget ?? null); setShareAmt(settings?.share ?? null); setHolder(settings?.collect?.holder ?? fam.owner_email); setOp(settings?.collect?.operator ?? 'mtn'); setPhone(settings?.collect?.phone ? prettyPhone(settings.collect.phone).replace('+229 ', '') : ''); setHolderName(settings?.collect?.name ?? ''); setLims(Object.fromEntries(fam.members.map((m) => [m.email, limitFor(settings, m.email) || null]))); setPers(Object.fromEntries(fam.members.map((m) => [m.email, periodFor(settings, m.email)]))); setEditBudget(true); }}>Réglages</Button> : undefined}>
           <ul className="space-y-1.5 text-sm">{fam.members.map((m) => (
             <li key={m.email} className="flex items-center justify-between gap-2">
-              <span className="truncate">{m.email}{limitFor(settings, m.email) > 0 && <span className="ml-1 text-xs text-slate-500">· {fmt(limitFor(settings, m.email), cur)}/jour</span>}{m.owner && <Badge tone="green" className="ml-2">créateur</Badge>}{m.status === 'pending' && <Badge tone="gold" className="ml-2">invité</Badge>}</span>
+              <span className="truncate">{m.email}{limitFor(settings, m.email) > 0 && <span className="ml-1 text-xs text-slate-500">· {fmt(limitFor(settings, m.email), cur)}/{PERIOD_WORDS[periodFor(settings, m.email)].per}</span>}{m.owner && <Badge tone="green" className="ml-2">créateur</Badge>}{m.status === 'pending' && <Badge tone="gold" className="ml-2">invité</Badge>}</span>
               {fam.owner && !m.owner && <button aria-label={`Retirer ${m.email}`} className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: `Retirer ${m.email} ?`, danger: true }))) return; await uninvite(m.email); load(); }}><Trash2 size={15} /></button>}
             </li>))}</ul>
           {fam.owner && fam.members.length < fam.max && (
@@ -245,13 +247,13 @@ export default function Famille() {
 
       <div className="text-center"><Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: fam.owner ? 'Supprimer la famille ?' : 'Quitter la famille ?', text: fam.owner ? 'Les membres perdent l\'accès Pro et le budget commun est effacé.' : 'Tu perds l\'accès Pro de la famille. Tes données personnelles restent à toi.', danger: true }))) return; await leaveFamily(); await refreshPlan(); load(); }}>{fam.owner ? 'Supprimer la famille' : 'Quitter la famille'}</Button></div>
 
-      <EntryForm kind={add} currency={cur} left={myLeft} onClose={() => setAdd(null)} onSave={async (line) => {
+      <EntryForm kind={add} currency={cur} left={myLeft} of={myPer.of} onClose={() => setAdd(null)} onSave={async (line) => {
         try {
           await addEntry(key.key, line.kind === 'apport' && settings?.collect && settings.collect.holder !== fam.me ? { ...line, status: 'declared' } : line);
         } catch (e) {
           // Le serveur refuse une dépense au-delà du plafond du jour, même si l'app a été modifiée.
           const left = e instanceof ApiError && e.data.code === 'daily_limit' ? Number(e.data.left ?? 0) : null;
-          ui.toast(left == null ? (e as Error).message : left > 0 ? `Plafond du jour : il te reste ${fmt(left, cur)}.` : 'Tu as atteint ton plafond de dépense du jour.', 'err');
+          ui.toast(left == null ? (e as Error).message : left > 0 ? `Plafond ${myPer.of} : il te reste ${fmt(left, cur)}.` : `Tu as atteint ton plafond de dépense ${myPer.of}.`, 'err');
           load(); return;
         }
         setAdd(null); ui.toast('Noté dans le budget commun'); load(); }} />
@@ -262,19 +264,20 @@ export default function Famille() {
           if (!p) { ui.toast(PHONE_HELP, 'err'); return; }
           collect = { holder, name: holderName.trim() || who(holder), operator: op, phone: p };
         }
-        await saveSettings(key.key, { ...(settings ?? { currency: cur }), budget: budget ?? 0, currency: cur, share: shareAmt ?? 0, dailyLimit: 0, shareStart: settings?.shareStart ?? today().slice(0, 8) + '01', collect }, undefined, Object.fromEntries(fam.members.map((m) => [m.email, lims[m.email] && lims[m.email]! > 0 ? Math.round(lims[m.email]!) : 0])));
+        await saveSettings(key.key, { ...(settings ?? { currency: cur }), budget: budget ?? 0, currency: cur, share: shareAmt ?? 0, dailyLimit: 0, shareStart: settings?.shareStart ?? today().slice(0, 8) + '01', collect }, undefined, Object.fromEntries(fam.members.map((m) => [m.email, lims[m.email] && lims[m.email]! > 0 ? Math.round(lims[m.email]!) : 0])), Object.fromEntries(fam.members.map((m) => [m.email, pers[m.email] ?? 'day'])));
         setEditBudget(false); load();
       }}>Enregistrer</Button></>}>
         <div className="space-y-3">
           <Field label="Budget commun de la maison, par mois"><MoneyInput value={budget} onChange={setBudget} currency={cur} /></Field>
           <Field label="Part de chacun dans la caisse, par mois" hint="Laisse vide si chacun verse ce qu'il veut."><MoneyInput value={shareAmt} onChange={setShareAmt} currency={cur} /></Field>
           <div className="space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
-            <div className="text-sm font-semibold">Plafond de dépense par jour</div>
-            <p className="text-xs text-slate-500">Une fois son plafond atteint, la personne ne peut plus noter de dépense de la maison jusqu'au lendemain. Laisse vide pour ne pas limiter.</p>
+            <div className="text-sm font-semibold">Plafond de dépense</div>
+            <p className="text-xs text-slate-500">Par jour, par semaine (du lundi au dimanche) ou par mois. Une fois son plafond atteint, la personne ne peut plus dépenser jusqu'à la période suivante. Laisse vide pour ne pas limiter.</p>
             {fam.members.map((m) => (
-              <div key={m.email} className="grid grid-cols-[1fr_9.5rem] items-center gap-3">
+              <div key={m.email} className="grid grid-cols-[1fr_8.5rem_7rem] items-center gap-2">
                 <span className="truncate text-sm font-medium">{m.owner ? `${who(m.email)} (toi)` : who(m.email)}</span>
                 <MoneyInput value={lims[m.email] ?? null} onChange={(v) => setLims((x) => ({ ...x, [m.email]: v }))} currency={cur} placeholder="Aucun" />
+                <Select aria-label={`Période du plafond de ${who(m.email)}`} value={pers[m.email] ?? 'day'} onChange={(e) => setPers((x) => ({ ...x, [m.email]: e.target.value as LimitPeriod }))} options={[{ value: 'day', label: 'par jour' }, { value: 'week', label: 'par semaine' }, { value: 'month', label: 'par mois' }]} />
               </div>
             ))}
           </div>
@@ -299,7 +302,7 @@ export default function Famille() {
   );
 }
 
-function EntryForm({ kind, currency, left, onClose, onSave }: { kind: null | 'depense' | 'apport'; currency: string; left: number | null; onClose: () => void; onSave: (l: { kind: 'depense' | 'apport'; label: string; amount: number; currency: string; date: string }) => Promise<void> }) {
+function EntryForm({ kind, currency, left, of, onClose, onSave }: { kind: null | 'depense' | 'apport'; currency: string; left: number | null; of: string; onClose: () => void; onSave: (l: { kind: 'depense' | 'apport'; label: string; amount: number; currency: string; date: string }) => Promise<void> }) {
   const [label, setLabel] = useState('');
   const [amount, setAmount] = useState<number | null>(null);
   const [date, setDate] = useState(today());
@@ -313,7 +316,7 @@ function EntryForm({ kind, currency, left, onClose, onSave }: { kind: null | 'de
         <Field label="Type"><Select value={k} onChange={(e) => setK(e.target.value as 'depense')} options={[{ value: 'depense', label: 'Dépense' }, { value: 'apport', label: 'Apport' }]} /></Field>
         <Field label="Libellé"><Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={k === 'depense' ? 'ex. Courses au marché' : 'ex. Ma part du loyer'} autoFocus /></Field>
         <div className="grid grid-cols-2 gap-3"><Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency={currency} /></Field><Field label="Date"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field></div>
-        {capped && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', tooMuch || left === 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300')}>{left === 0 ? 'Tu as atteint ton plafond de dépense du jour.' : tooMuch ? `C'est au-dessus de ton plafond du jour : il te reste ${fmt(left!, currency)}.` : `Plafond du jour : il te reste ${fmt(left!, currency)}.`}</p>}
+        {capped && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', tooMuch || left === 0 ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300')}>{left === 0 ? `Tu as atteint ton plafond de dépense ${of}.` : tooMuch ? `C'est au-dessus de ton plafond ${of} : il te reste ${fmt(left!, currency)}.` : `Plafond ${of} : il te reste ${fmt(left!, currency)}.`}</p>}
       </div>
     </Modal>
   );

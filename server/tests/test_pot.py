@@ -232,3 +232,40 @@ def test_pot_needs_proof_and_allowed_vendor():
     assert req.data["status"] == "awaiting"
     assert maman.post(f"/api/family/pot/spend/{req.data['id']}/", {"action": "accept"}, format="json").status_code == 403
     assert papa.post(f"/api/family/pot/spend/{req.data['id']}/", {"action": "accept", "proof": PWD}, format="json").data["status"] == "sent"
+
+
+def test_period_start_benin():
+    from datetime import datetime, timezone as tz
+    from sync.family import period_start
+    # Dimanche 6 déc 2026 à 23 h 30 UTC = lundi 7 déc 0 h 30 au Bénin.
+    now = datetime(2026, 12, 6, 23, 30, tzinfo=tz.utc)
+    assert period_start("day", now).isoformat() == "2026-12-07T00:00:00+01:00"
+    assert period_start("week", now).isoformat() == "2026-12-07T00:00:00+01:00"
+    assert period_start("month", now).isoformat() == "2026-12-01T00:00:00+01:00"
+    assert period_start("week", datetime(2026, 12, 13, 12, tzinfo=tz.utc)).isoformat() == "2026-12-07T00:00:00+01:00"
+
+
+@pytest.mark.django_db
+def test_pot_monthly_limit():
+    from datetime import timedelta
+    from sync.family import day_start, period_start
+    papa, _, kid = make_family()
+    topup_sandbox(papa, 9000)
+    assert papa.put("/api/family/", {"limits": {"enfant@x.fr": 5000}, "limit_periods": {"enfant@x.fr": "year"}}, format="json").status_code == 400
+    assert papa.put("/api/family/", {"limit_periods": {"inconnu@x.fr": "month"}}, format="json").status_code == 400
+    assert kid.put("/api/family/", {"limit_periods": {"enfant@x.fr": "month"}}, format="json").status_code == 403
+    r = papa.put("/api/family/", {"limits": {"enfant@x.fr": 5000}, "limit_periods": {"enfant@x.fr": "month"}}, format="json")
+    assert r.status_code == 200 and r.data["limit_periods"] == {"enfant@x.fr": "month"}
+    s = kid.post("/api/family/pot/spend/", {"proof": PWD, "amount": 3000, "phone": VENDEUR}, format="json")
+    assert s.status_code == 201
+    # Paiement fait au début du mois : il compte encore pour le plafond du mois.
+    PotSpend.objects.filter(pk=s.data["id"]).update(created_at=period_start("month") + timedelta(minutes=1))
+    st = kid.get("/api/family/pot/").data
+    assert st["limit_period"] == "month" and st["left_today"] == 2000
+    over = kid.post("/api/family/pot/spend/", {"proof": PWD, "amount": 2500, "phone": VENDEUR}, format="json")
+    assert over.status_code == 409 and over.data["period"] == "month" and "du mois" in over.data["detail"]
+    # Avec un plafond par jour, ce paiement d'un autre jour ne compterait plus.
+    if day_start() > period_start("month"):
+        papa.put("/api/family/", {"limit_periods": {}}, format="json")
+        assert kid.get("/api/family/pot/").data["left_today"] == 5000
+

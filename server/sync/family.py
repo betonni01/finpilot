@@ -1,5 +1,5 @@
 """Formule Famille : 5 comptes au plus, budget commun chiffré.
-Le serveur ne lit que le montant des dépenses de la maison, pour appliquer le plafond du jour de chacun (choix de Beto, 6 déc 2026)."""
+Le serveur ne lit que le montant des dépenses de la maison, pour appliquer le plafond de chacun, par jour, semaine ou mois (choix de Beto, 6 et 7 déc 2026)."""
 import re
 from datetime import datetime, time, timedelta, timezone as dt_timezone
 
@@ -28,12 +28,43 @@ def day_start(now=None):
     return datetime.combine(local.date(), time.min, tzinfo=DAY_TZ)
 
 
-def spent_today(fam, user) -> int:
-    """Dépenses de la maison notées aujourd'hui, plus paiements depuis la cagnotte (en attente, en cours ou partis)."""
-    since = day_start()
+PERIODS = ("day", "week", "month")
+PERIOD_WORDS = {"day": "du jour", "week": "de la semaine", "month": "du mois"}
+PERIOD_AGAIN = {"day": "demain", "week": "lundi", "month": "le 1er du mois"}
+
+
+def period_of(fam, user) -> str:
+    p = (fam.limit_periods or {}).get(display(user), "day")
+    return p if p in PERIODS else "day"
+
+
+def period_start(period: str, now=None):
+    """Début du jour, de la semaine (lundi) ou du mois en cours, à l'heure du Bénin."""
+    start = day_start(now)
+    if period == "week":
+        return start - timedelta(days=start.weekday())
+    if period == "month":
+        return start.replace(day=1)
+    return start
+
+
+def spent_since(fam, user, since) -> int:
     noted = FamilyEntry.objects.filter(family=fam, author=user, kind="depense", created_at__gte=since).aggregate(t=Sum("spend"))["t"] or 0
     paid = PotSpend.objects.filter(family=fam, author=user, status__in=("awaiting", "sending", "sent"), created_at__gte=since).aggregate(t=Sum("amount"))["t"] or 0
     return noted + paid
+
+
+def spent_today(fam, user) -> int:
+    """Dépenses de la maison notées pendant la période du plafond (jour, semaine ou mois), plus paiements depuis la cagnotte.
+    Le nom est resté celui d'avant le choix de la période."""
+    return spent_since(fam, user, period_start(period_of(fam, user)))
+
+
+def limit_error(fam, user, limit: int, left: int, what: str = "dépense"):
+    """Refus d'une dépense qui dépasse le plafond (code daily_limit gardé pour les anciennes versions de l'app)."""
+    p = period_of(fam, user)
+    msg = f"Plafond {PERIOD_WORDS[p]} atteint. Tu pourras de nouveau dépenser {PERIOD_AGAIN[p]}." if left <= 0 else f"Cette {what} dépasse ton plafond {PERIOD_WORDS[p]}."
+    return Response({"detail": msg, "code": "daily_limit", "left": max(0, left), "limit": limit, "period": p}, status=409)
 
 
 def _logins(user) -> list[str]:
@@ -79,7 +110,7 @@ def _public(fam: Family, user, owner: bool):
     members += [{"email": m.email, "status": m.status, "owner": False} for m in fam.members.order_by("invited_at")]
     return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
             "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner),
-            "limits": fam.limits or {}, "spent_today": spent_today(fam, user)}
+            "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user)}
 
 
 @api_view(["GET", "POST", "PUT", "DELETE"])
@@ -180,6 +211,11 @@ def family(request):
                 if v:
                     limits[k] = v
             fam.limits = limits
+        if "limit_periods" in request.data:
+            raw = request.data.get("limit_periods") or {}
+            if not isinstance(raw, dict) or any(k not in allowed or v not in PERIODS for k, v in raw.items()):
+                return _err("Période de plafond invalide : jour, semaine ou mois.")
+            fam.limit_periods = {k: v for k, v in raw.items() if v != "day"}
         fam.save()
         return Response(_public(fam, user, owner))
     # DELETE : le créateur dissout la famille, un membre la quitte.
@@ -269,12 +305,11 @@ def entries(request):
             if kind == "depense" and limit > 0:
                 left = limit - spent_today(fam, user)
                 if spend > left:
-                    return Response({"detail": "Plafond du jour atteint." if left <= 0 else "Cette dépense dépasse ton plafond du jour.",
-                                     "code": "daily_limit", "left": max(0, left), "limit": limit}, status=409)
+                    return limit_error(fam, user, limit, left)
             e = FamilyEntry.objects.create(family=fam, author=user, payload=payload, kind=kind, spend=spend)
         return Response(_row(e), status=201)
     rows = FamilyEntry.objects.select_related("author").filter(family=fam).order_by("-id")[:1000]
-    return Response({"entries": [_row(e) for e in rows], "limits": fam.limits or {}, "spent_today": spent_today(fam, user)})
+    return Response({"entries": [_row(e) for e in rows], "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user)})
 
 
 def _row(e):

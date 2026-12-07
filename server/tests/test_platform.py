@@ -288,3 +288,21 @@ def test_enrollment_refused_when_server_has_no_key(settings):
     reg("admin@x.fr")
     r = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": "x"}, format="json")
     assert r.status_code == 403 and "FINPILOT_ADMIN_ENROLL_KEY" in r.data["detail"]
+
+
+@pytest.mark.django_db
+def test_higher_plan_includes_lower_ones():
+    """Famille donne tout Pro et Essentiel, même si l'admin a retiré une fonction de la liste Famille."""
+    from django.contrib.auth import get_user_model
+    from sync.platform_models import FeatureFlag, Plan
+    from sync.platform_ops import access_for
+    from tests.conftest import give_plan
+    get_user_model().objects.create_user(username="fam@x.fr", email="fam@x.fr", password="x")
+    user = give_plan("fam@x.fr", "famille")
+    Plan.objects.filter(code="famille").update(features=["family"])
+    feats = access_for(user)["features"]
+    for f in ("debts", "history_full", "sharing", "reminders", "export", "stats_advanced", "budget_advanced", "family"):
+        assert feats.get(f) is True, f
+    # Une fonction coupée par l'admin reste coupée pour tout le monde.
+    FeatureFlag.objects.update_or_create(code="export", defaults={"enabled": False, "name": "Export"})
+    assert access_for(user)["features"]["export"] is False

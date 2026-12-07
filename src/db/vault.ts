@@ -22,6 +22,7 @@ export function onVaultLock(fn: () => void) { lockListeners.add(fn); return () =
 export function lockVault() {
   setKey(null);
   openedWith = null;
+  forgetResume();
   lockListeners.forEach((fn) => fn());
 }
 
@@ -29,7 +30,7 @@ export function lockVault() {
 export async function initKeys(): Promise<VaultBoot> {
   await db.open();
   const v = (await db.meta.get('vault')) as VaultMeta | undefined;
-  if (v) { setVaultMode(true); return getKey() ? 'ready' : 'locked'; }
+  if (v) { setVaultMode(true); return getKey() || (await resume()) ? 'ready' : 'locked'; }
   setVaultMode(false);
   const k = (await db.meta.get('keys')) as KeysMeta | undefined;
   if (k?.dek) { setKey(unb64(k.dek)); return 'migrate'; }
@@ -79,6 +80,7 @@ export async function unlockVault(pass: string) {
   setVaultMode(true);
   openedWith = pass;
   await noteVaultSuccess();
+  await keepResume(true);
 }
 
 export function checkCode(p: string): string | null {
@@ -176,4 +178,51 @@ export async function storeBlob(bytes: Uint8Array, mime: string): Promise<{ blob
   const k = getKey();
   if (isVaultOn() && k) return { blob: new Blob([sealBytes(k, bytes) as BlobPart], { type: 'application/octet-stream' }), blobEnc: true };
   return { blob: new Blob([bytes as BlobPart], { type: mime }), blobEnc: false };
+}
+
+// ---------------------------------------------------------------- reprise après un rechargement
+/*
+ * Recharger l'app (ou la rouvrir peu après) ne doit pas compter comme un verrouillage : le délai
+ * « Verrouillage automatique » s'applique. La clé est gardée chiffrée par une clé AES que le
+ * navigateur crée non exportable (son contenu ne peut pas être lu, même par l'app), avec une date
+ * limite repoussée à chaque geste. Passé ce délai, ou au verrouillage, tout est effacé.
+ */
+const RESUME_ID = 'vault-resume';
+interface Resume { id: string; kek: CryptoKey; iv: Uint8Array; data: ArrayBuffer; until: number }
+let resumeMs = 5 * 60_000;
+let lastWrite = 0;
+async function readResume() { return (await db.meta.get(RESUME_ID)) as Resume | undefined; }
+function forgetResume() { lastWrite = 0; db.meta.delete(RESUME_ID).catch(() => {}); }
+
+/** Délai de reprise = délai de verrouillage automatique (minutes). */
+export function setResumeMinutes(mins: number) { resumeMs = Math.max(1, mins || 5) * 60_000; }
+
+/** Garde (ou repousse) la reprise. Écrit au plus une fois toutes les 20 s. */
+export async function keepResume(force = false) {
+  const key = getKey();
+  if (!key || typeof crypto?.subtle === 'undefined') return;
+  const now = Date.now();
+  if (!force && now - lastWrite < 20_000) return;
+  lastWrite = now;
+  try {
+    const cur = await readResume();
+    if (cur && !force) { await db.meta.put({ ...cur, until: now + resumeMs } as Resume); return; }
+    const kek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, kek, key as BufferSource);
+    await db.meta.put({ id: RESUME_ID, kek, iv, data, until: now + resumeMs } as Resume);
+  } catch { /* navigateur sans stockage de clés : on redemandera le code */ }
+}
+
+/** Au démarrage : rouvre sans code si le délai n'est pas passé. */
+async function resume(): Promise<boolean> {
+  try {
+    const r = await readResume();
+    if (!r) return false;
+    if (!(r.until > Date.now()) || !(r.kek instanceof CryptoKey)) { forgetResume(); return false; }
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: r.iv as BufferSource }, r.kek, r.data);
+    setKey(new Uint8Array(plain));
+    await keepResume(true);
+    return true;
+  } catch { forgetResume(); return false; }
 }

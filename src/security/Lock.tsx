@@ -3,7 +3,7 @@ import { Lock, Delete } from 'lucide-react';
 import { useData } from '../state';
 import { hashPin } from '../db/repo';
 import { db } from '../db/db';
-import { lockVault } from '../db/vault';
+import { keepResume, lockVault, setResumeMinutes } from '../db/vault';
 
 const LockCtx = createContext<{ lock: () => void; hasPin: boolean }>({ lock: () => {}, hasPin: false });
 export const useLock = () => useContext(LockCtx);
@@ -15,7 +15,9 @@ export function LockGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     const mins = Math.max(1, s.settings.autoLockMin || 5);
     let last = Date.now();
-    const bump = () => { last = Date.now(); };
+    setResumeMinutes(mins);
+    keepResume(true);
+    const bump = () => { last = Date.now(); keepResume(); };
     const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
     evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const t = window.setInterval(() => { if (Date.now() - last > mins * 60000) lockVault(); }, 15000);

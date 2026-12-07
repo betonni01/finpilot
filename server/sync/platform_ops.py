@@ -569,6 +569,22 @@ def test_payments_allowed(user) -> bool:
     return bool(getattr(settings, "FINPILOT_TEST_PAYMENTS", False) or (user and user.is_staff))
 
 
+# Ordre des formules : chacune contient tout ce que donnent celles d'avant (Famille ⊇ Pro ⊇ Essentiel ⊇ Free).
+PLAN_RANK = ["decouverte", "essentiel", "pro", "famille"]
+
+
+def included_features(plan) -> list:
+    """Fonctions de la formule plus celles des formules de rang inférieur, même si l'admin en a oublié une."""
+    if not plan:
+        return []
+    feats = list(plan.features or [])
+    if plan.code in PLAN_RANK:
+        lower = PLAN_RANK[:PLAN_RANK.index(plan.code)]
+        for p in Plan.objects.filter(code__in=lower):
+            feats += [f for f in (p.features or []) if f not in feats]
+    return feats
+
+
 def access_for(user) -> dict:
     ensure_catalog()
     sub = current_subscription(user)
@@ -581,7 +597,7 @@ def access_for(user) -> dict:
     prof = profile_of(user)
     flags = {f.code: f for f in FeatureFlag.objects.all()}
     features = {}
-    for code in (plan.features if plan else []):
+    for code in included_features(plan):
         flag = flags.get(code)
         ok = True
         if flag and (not flag.enabled or flag.rollout == "off"):

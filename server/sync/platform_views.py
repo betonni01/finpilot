@@ -204,7 +204,7 @@ def payment_return(request, ref):
         except CardError:
             pass
     to = str(request.query_params.get("to", ""))
-    page = "abonnement" if not tx or tx.kind == "subscription" else "cotisations"
+    page = "abonnement" if not tx or tx.kind == "subscription" else "famille" if tx.kind == "family_pot" else "cotisations"
     if app_url_ok(to):
         return HttpResponseRedirect(f"{to.rstrip('/')}/#/{page}" + (f"?paiement={tx.reference}" if tx else ""))
     return HttpResponse("Paiement reçu. Tu peux revenir dans FINPILOT.", content_type="text/plain; charset=utf-8")

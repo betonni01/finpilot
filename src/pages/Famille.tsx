@@ -15,6 +15,7 @@ import {
 import { beninDay, leftToday, limitFor, overLimit, potOf, tampered } from '../engine/familyPot';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { PayShareSheet, StandingPill } from '../ui/PayShare';
+import { FamilyPot } from '../ui/FamilyPot';
 import type { MomoOperator } from '../engine/types';
 
 const who = (email: string) => email.split('@')[0];
@@ -158,6 +159,8 @@ export default function Famille() {
           <button disabled={!fam.active} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Apport</button>
         </div>
       </div>
+
+      <FamilyPot fam={fam} />
 
       {(() => {
         const me = fam.me;

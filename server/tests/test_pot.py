@@ -1,0 +1,180 @@
+"""Cagnotte famille : versements, paiement d'un vendeur, plafond du jour, accord d'un parent, blocage."""
+import pytest
+from rest_framework.test import APIClient
+
+from sync import card
+from sync.platform_models import PaymentProvider, PotSpend
+from sync.platform_ops import ensure_catalog
+from sync.secrets import seal
+
+PWD = "Un mot de passe solide 42"
+FID = "famille-pot-0123456789"
+VENDEUR = "0197123456"
+
+
+def reg(email):
+    r = APIClient().post("/api/auth/register/", {"email": email, "password": PWD}, format="json")
+    c = APIClient()
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    return c
+
+
+def make_family():
+    reg("admin@x.fr")
+    papa, maman, kid = reg("papa@x.fr"), reg("maman@x.fr"), reg("enfant@x.fr")
+    sub = papa.post("/api/billing/subscribe/", {"plan": "famille", "cycle": "monthly", "country": "BJ", "phone": "+22901971234", "method": "sandbox"}, format="json")
+    papa.post(f"/api/payments/{sub.data['payment']['reference']}/simulate/")
+    assert papa.post("/api/family/", {"id": FID, "name": "Maison", "payload": "QUJD"}, format="json").status_code == 201
+    for who, c in (("maman@x.fr", maman), ("enfant@x.fr", kid)):
+        papa.post("/api/family/members/", {"email": who}, format="json")
+        assert c.post("/api/family/join/", {"id": FID}, format="json").status_code == 200
+    return papa, maman, kid
+
+
+def topup_sandbox(c, amount):
+    r = c.post("/api/family/pot/topup/", {"amount": amount}, format="json")
+    assert r.status_code == 201, r.data
+    assert r.data["test_mode"] is True and r.data["redirect_url"] == ""
+    c.post(f"/api/payments/{r.data['payment']['reference']}/simulate/")
+
+
+@pytest.mark.django_db
+def test_pot_sandbox_flow():
+    papa, maman, kid = make_family()
+    stranger = reg("autre@x.fr")
+    assert stranger.get("/api/family/pot/").status_code == 404
+
+    topup_sandbox(papa, 3000)
+    topup_sandbox(maman, 2000)
+    st = kid.get("/api/family/pot/").data
+    assert st["open"] and st["balance"] == 5000 and st["parent"] is False and len(st["deposits"]) == 2
+
+    # Réglages : maman gère avec papa ; plafond 2 000 F par jour pour l'enfant, accord au-delà de 1 000 F.
+    assert kid.put("/api/family/", {"approve_above": 0}, format="json").status_code == 403
+    assert papa.put("/api/family/", {"managers": ["maman@x.fr"], "limits": {"enfant@x.fr": 2000}}, format="json").status_code == 200
+    assert maman.put("/api/family/", {"approve_above": 1000}, format="json").status_code == 200
+    assert maman.put("/api/family/", {"managers": []}, format="json").status_code == 403
+
+    assert kid.post("/api/family/pot/spend/", {"amount": 500, "phone": "12"}, format="json").status_code == 400
+    assert kid.post("/api/family/pot/spend/", {"amount": 500, "phone": "+22507123456"}, format="json").status_code == 400
+
+    s = kid.post("/api/family/pot/spend/", {"amount": 300, "phone": VENDEUR, "label": "Bouillie"}, format="json")
+    assert s.status_code == 201 and s.data["status"] == "sent" and s.data["phone"] == "+2290197123456"
+    again = kid.post("/api/family/pot/spend/", {"amount": 300, "phone": VENDEUR, "idempotency": "k1"}, format="json")
+    assert again.status_code == 201
+    assert kid.post("/api/family/pot/spend/", {"amount": 300, "phone": VENDEUR, "idempotency": "k1"}, format="json").status_code == 200
+
+    big = kid.post("/api/family/pot/spend/", {"amount": 1200, "phone": VENDEUR}, format="json")
+    assert big.status_code == 201 and big.data["status"] == "awaiting"
+    st = kid.get("/api/family/pot/").data
+    assert st["balance"] == 5000 - 300 - 300 - 1200 and st["left_today"] == 200
+    over = kid.post("/api/family/pot/spend/", {"amount": 300, "phone": VENDEUR}, format="json")
+    assert over.status_code == 409 and over.data["code"] == "daily_limit" and over.data["left"] == 200
+
+    assert kid.post(f"/api/family/pot/spend/{big.data['id']}/", {"action": "accept"}, format="json").status_code == 403
+    ok = maman.post(f"/api/family/pot/spend/{big.data['id']}/", {"action": "accept"}, format="json")
+    assert ok.status_code == 200 and ok.data["status"] == "sent" and ok.data["decided_by"] == "maman@x.fr"
+    assert papa.post(f"/api/family/pot/spend/{big.data['id']}/", {"action": "refuse"}, format="json").status_code == 409
+
+    # Le vendeur n'est visible en entier que par les parents et l'auteur.
+    papa.put("/api/family/", {"limits": {}}, format="json")
+    seen = [x["phone"] for x in maman.get("/api/family/pot/").data["spends"]]
+    assert all(p == "+2290197123456" for p in seen)
+
+    # Demande refusée : l'argent revient dans la cagnotte.
+    r = kid.post("/api/family/pot/spend/", {"amount": 1500, "phone": VENDEUR}, format="json")
+    before = papa.get("/api/family/pot/").data["balance"]
+    papa.post(f"/api/family/pot/spend/{r.data['id']}/", {"action": "refuse"}, format="json")
+    assert papa.get("/api/family/pot/").data["balance"] == before + 1500
+
+    # Pas assez d'argent ; un parent n'a pas besoin d'accord.
+    poor = papa.post("/api/family/pot/spend/", {"amount": 999999, "phone": VENDEUR}, format="json")
+    assert poor.status_code == 409 and poor.data["code"] == "balance"
+    assert papa.post("/api/family/pot/spend/", {"amount": 1500, "phone": VENDEUR}, format="json").data["status"] == "sent"
+
+    # Téléphone volé : un parent bloque l'enfant à distance.
+    assert maman.put("/api/family/", {"blocked": ["enfant@x.fr"]}, format="json").status_code == 200
+    blocked = kid.post("/api/family/pot/spend/", {"amount": 100, "phone": VENDEUR}, format="json")
+    assert blocked.status_code == 403 and blocked.data["code"] == "blocked"
+    assert maman.put("/api/family/", {"blocked": ["maman@x.fr"]}, format="json").status_code == 403
+
+    # Pas de suppression de la famille tant qu'il reste de l'argent.
+    assert papa.get("/api/family/pot/").data["balance"] > 0
+    assert papa.delete("/api/family/").status_code == 409
+
+
+@pytest.mark.django_db
+def test_pot_closed_without_test_rights(settings):
+    papa, _, kid = make_family()
+    settings.FINPILOT_TEST_PAYMENTS = False
+    assert papa.get("/api/family/pot/").data["open"] is False
+    assert papa.post("/api/family/pot/topup/", {"amount": 1000}, format="json").status_code == 403
+    assert kid.post("/api/family/pot/spend/", {"amount": 100, "phone": VENDEUR}, format="json").status_code == 403
+
+
+@pytest.fixture
+def fedapay(monkeypatch):
+    ensure_catalog()
+    p = PaymentProvider.objects.get(code="fedapay")
+    p.active, p.secret_enc, p.mode = True, seal("sk_sandbox_test"), "test"
+    p.save()
+    state = {"tx": "pending", "payout": "pending", "calls": []}
+
+    def fake(provider, method, path, body=None):
+        state["calls"].append((method, path, body))
+        if method == "POST" and path == "/transactions":
+            state["amount"] = body["amount"]
+            return {"v1/transaction": {"id": 4242, "status": "pending"}}
+        if path.endswith("/token"):
+            return {"token": "tok", "url": "https://sandbox-process.fedapay.com/tok"}
+        if path.startswith("/transactions/"):
+            return {"v1/transaction": {"id": 4242, "status": state["tx"], "amount": state["amount"], "currency": {"iso": "XOF"}}}
+        if method == "POST" and path == "/payouts":
+            return {"id": 77, "status": "pending"}
+        if path == "/payouts/start":
+            return [{"id": 77, "status": "started"}]
+        if path == "/payouts/77":
+            return {"id": 77, "status": state["payout"], "last_error_code": "invalid_number" if state["payout"] == "failed" else None}
+        raise AssertionError(path)
+    monkeypatch.setattr(card, "_call", fake)
+    return state
+
+
+@pytest.mark.django_db
+def test_pot_fedapay_sandbox(fedapay):
+    papa, _, kid = make_family()
+    r = papa.post("/api/family/pot/topup/", {"amount": 5000, "return_to": "http://localhost:4173/"}, format="json")
+    assert r.status_code == 201 and r.data["redirect_url"].startswith("https://sandbox-process.fedapay.com/")
+    assert papa.get("/api/family/pot/").data["balance"] == 0
+    fedapay["tx"] = "approved"
+    papa.get(f"/api/payments/{r.data['payment']['reference']}/")
+    assert kid.get("/api/family/pot/").data["balance"] == 5000
+
+    s = kid.post("/api/family/pot/spend/", {"amount": 1000, "phone": VENDEUR, "label": "Cahier"}, format="json")
+    assert s.status_code == 201 and s.data["status"] == "sending"
+    body = next(b for m, p, b in fedapay["calls"] if p == "/payouts")
+    assert body["amount"] == 1000 and body["currency"] == {"iso": "XOF"} and body["customer"]["phone_number"] == {"number": "+2290197123456", "country": "bj"}
+    assert ("PUT", "/payouts/start", {"payouts": [{"id": 77}]}) in fedapay["calls"]
+    fedapay["payout"] = "sent"
+    st = kid.get("/api/family/pot/").data
+    assert st["spends"][0]["status"] == "sent" and st["balance"] == 4000
+
+    # Envoi refusé par FedaPay (ex. numéro Celtiis) : l'argent redevient disponible.
+    fedapay["payout"] = "failed"
+    f = kid.post("/api/family/pot/spend/", {"amount": 700, "phone": VENDEUR}, format="json")
+    assert f.data["status"] == "failed" and "invalid_number" in f.data["error"]
+    assert kid.get("/api/family/pot/").data["balance"] == 4000
+    assert PotSpend.objects.filter(status="sent").count() == 1
+
+
+@pytest.mark.django_db
+def test_pot_live_needs_switch(fedapay, settings):
+    papa, _, _ = make_family()
+    p = PaymentProvider.objects.get(code="fedapay")
+    p.mode = "live"
+    p.save()
+    settings.FINPILOT_TEST_PAYMENTS = False
+    assert papa.get("/api/family/pot/").data["open"] is False
+    settings.FINPILOT_POT_LIVE = True
+    st = papa.get("/api/family/pot/").data
+    assert st["open"] is True and st["test_mode"] is False

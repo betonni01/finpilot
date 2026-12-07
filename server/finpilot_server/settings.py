@@ -112,6 +112,8 @@ FINPILOT_BOOTSTRAP_ADMIN = os.environ.get("FINPILOT_BOOTSTRAP_ADMIN", "").strip(
 FINPILOT_ADMIN_ENROLL_KEY = os.environ.get("FINPILOT_ADMIN_ENROLL_KEY", "").strip()
 # Paiements en mode test (bouton « Confirmer le paiement test ») : ouverts en développement, réservés à l'équipe en production.
 FINPILOT_TEST_PAYMENTS = os.environ.get("FINPILOT_TEST_PAYMENTS", "1" if DEBUG else "0") == "1"
+# Cagnotte famille avec du vrai argent : seulement après l'accord écrit de FedaPay (sinon mode test uniquement).
+FINPILOT_POT_LIVE = os.environ.get("FINPILOT_POT_LIVE", "0") == "1"
 
 # Courriel (facultatif) : pour envoyer les codes de réinitialisation de mot de passe
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")

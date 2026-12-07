@@ -368,6 +368,10 @@ class Family(models.Model):
     payload = models.TextField(blank=True)
     # Plafond de dépense par jour et par membre (identifiant affiché → montant), fixé par le créateur. En clair pour que le serveur l'applique.
     limits = models.JSONField(default=dict, blank=True)
+    # Cagnotte : qui gère avec le créateur (ex. la maman), qui est bloqué, et au-delà de quel montant un parent doit accepter.
+    managers = models.JSONField(default=list, blank=True)
+    blocked = models.JSONField(default=list, blank=True)
+    approve_above = models.BigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
 
@@ -392,3 +396,26 @@ class FamilyEntry(models.Model):
     kind = models.CharField(max_length=10, blank=True, default="")
     spend = models.BigIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PotSpend(models.Model):
+    """Paiement depuis la cagnotte de la famille vers le numéro Mobile Money d'un vendeur (envoi FedaPay).
+    L'argent reste chez FedaPay : FINPILOT ne fait que donner l'ordre, dans les limites fixées par les parents."""
+    family = models.ForeignKey(Family, on_delete=models.CASCADE, related_name="pot_spends")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pot_spends")
+    amount = models.PositiveIntegerField()
+    phone = models.CharField(max_length=24)
+    label = models.CharField(max_length=80, blank=True)
+    # awaiting (un parent doit accepter) | sending | sent | failed | refused | cancelled
+    status = models.CharField(max_length=10, default="sending")
+    test_mode = models.BooleanField(default=True)
+    provider = models.ForeignKey(PaymentProvider, null=True, blank=True, on_delete=models.SET_NULL)
+    provider_ref = models.CharField(max_length=80, blank=True)
+    error = models.CharField(max_length=200, blank=True)
+    idempotency_key = models.CharField(max_length=64, blank=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["family", "created_at"])]

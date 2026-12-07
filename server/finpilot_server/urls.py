@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from sync import accounts, family, inbox, platform_views, shares, tick, views
+from sync import accounts, family, inbox, platform_views, pot, shares, tick, views
 
 urlpatterns = [
     path("api/health/", views.health),
@@ -47,6 +47,10 @@ urlpatterns = [
     path("api/family/join/", family.join),
     path("api/family/entries/", family.entries),
     path("api/family/entries/<int:pk>/", family.entry),
+    path("api/family/pot/", pot.pot),
+    path("api/family/pot/topup/", pot.topup),
+    path("api/family/pot/spend/", pot.spend),
+    path("api/family/pot/spend/<int:pk>/", pot.spend_action),
     path("api/billing/catalog/", platform_views.billing_catalog),
     path("api/billing/me/", platform_views.billing_me),
     path("api/billing/subscribe/", platform_views.billing_subscribe),

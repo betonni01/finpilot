@@ -11,7 +11,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from .identity import display, is_email, is_phone, normalize_login
-from .platform_models import Family, FamilyEntry, FamilyMember, Plan, Subscription
+from .platform_models import Family, FamilyEntry, FamilyMember, Plan, PotSpend, Subscription
 
 MAX_PEOPLE = 5
 MAX_ENTRIES = 5000
@@ -29,7 +29,11 @@ def day_start(now=None):
 
 
 def spent_today(fam, user) -> int:
-    return FamilyEntry.objects.filter(family=fam, author=user, kind="depense", created_at__gte=day_start()).aggregate(t=Sum("spend"))["t"] or 0
+    """Dépenses de la maison notées aujourd'hui, plus paiements depuis la cagnotte (en attente, en cours ou partis)."""
+    since = day_start()
+    noted = FamilyEntry.objects.filter(family=fam, author=user, kind="depense", created_at__gte=since).aggregate(t=Sum("spend"))["t"] or 0
+    paid = PotSpend.objects.filter(family=fam, author=user, status__in=("awaiting", "sending", "sent"), created_at__gte=since).aggregate(t=Sum("amount"))["t"] or 0
+    return noted + paid
 
 
 def _logins(user) -> list[str]:
@@ -99,8 +103,28 @@ def family(request):
     if not fam:
         return _err("Aucune famille.", 404)
     if request.method == "PUT":
-        if not owner:
+        pot_keys = {"blocked", "approve_above"}
+        manager = display(user) in (fam.managers or [])
+        if not owner and not (manager and set(request.data.keys()) <= pot_keys):
             return _err("Seul le créateur de la famille peut modifier ces réglages.", 403)
+        allowed = {display(fam.owner)} | {m.email for m in fam.members.all()}
+        if "managers" in request.data:
+            raw = request.data.get("managers") or []
+            if not isinstance(raw, list) or any(not isinstance(k, str) or k not in allowed or k == display(fam.owner) for k in raw):
+                return _err("Seul un membre de la famille peut gérer la cagnotte.")
+            fam.managers = sorted(set(raw))
+        if "blocked" in request.data:
+            raw = request.data.get("blocked") or []
+            if not isinstance(raw, list) or any(not isinstance(k, str) or k not in allowed or k == display(fam.owner) for k in raw):
+                return _err("Membre inconnu.")
+            if not owner and any(k in (fam.managers or []) for k in raw):
+                return _err("Seul le créateur peut bloquer un parent.", 403)
+            fam.blocked = sorted(set(raw))
+        if "approve_above" in request.data:
+            v = request.data.get("approve_above")
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0 or v > MAX_SPEND:
+                return _err("Montant invalide.")
+            fam.approve_above = v
         if "name" in request.data:
             fam.name = str(request.data.get("name") or "Ma famille")[:80]
         if "payload" in request.data:
@@ -112,7 +136,6 @@ def family(request):
             raw = request.data.get("limits") or {}
             if not isinstance(raw, dict):
                 return _err("Plafonds invalides.")
-            allowed = {display(fam.owner)} | {m.email for m in fam.members.all()}
             limits = {}
             for k, v in raw.items():
                 if k not in allowed:
@@ -123,9 +146,12 @@ def family(request):
                     limits[k] = v
             fam.limits = limits
         fam.save()
-        return Response(_public(fam, user, True))
+        return Response(_public(fam, user, owner))
     # DELETE : le créateur dissout la famille, un membre la quitte.
     if owner:
+        from .pot import any_money
+        if any_money(fam):
+            return _err("Il reste de l'argent dans la cagnotte. Dépensez-le avant de supprimer la famille.", 409)
         fam.delete()
     else:
         FamilyMember.objects.filter(family=fam, user=user).delete()
@@ -143,6 +169,9 @@ def members(request):
         return _err("Numéro de téléphone ou adresse e-mail invalide.")
     if request.method == "DELETE":
         FamilyMember.objects.filter(family=fam, email__iexact=email).delete()
+        fam.managers = [k for k in (fam.managers or []) if k.lower() != email]
+        fam.blocked = [k for k in (fam.blocked or []) if k.lower() != email]
+        fam.save(update_fields=["managers", "blocked"])
         return Response(status=204)
     if email in _logins(user):
         return _err("Tu fais déjà partie de ta famille.")

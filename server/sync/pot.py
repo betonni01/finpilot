@@ -250,7 +250,7 @@ def spend(request):
     # Empreinte ou phrase secrète : appuyer sur le bouton ne suffit pas, même avec le téléphone et le coffre ouverts.
     proof = check_proof(request, request.data.get("proof", ""))
     if proof != "ok":
-        return _err(PROOF_BLOCKED if proof == "blocked" else "Phrase secrète incorrecte.", 429 if proof == "blocked" else 403, code="proof")
+        return _err(PROOF_BLOCKED if proof == "blocked" else "Mot de passe du compte incorrect.", 429 if proof == "blocked" else 403, code="proof")
     label = str(request.data.get("label", ""))[:80] or ("Retrait en espèces" if kind == "transfert" else "")
     idem = str(request.data.get("idempotency", ""))[:64]
     with transaction.atomic():
@@ -301,7 +301,7 @@ def spend_action(request, pk):
         if action == "accept":
             proof = check_proof(request, request.data.get("proof", ""))
             if proof != "ok":
-                return _err(PROOF_BLOCKED if proof == "blocked" else "Phrase secrète incorrecte.", 429 if proof == "blocked" else 403, code="proof")
+                return _err(PROOF_BLOCKED if proof == "blocked" else "Mot de passe du compte incorrect.", 429 if proof == "blocked" else 403, code="proof")
         with transaction.atomic():
             locked = PotSpend.objects.select_for_update().get(pk=s.pk)
             if locked.status != "awaiting":

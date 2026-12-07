@@ -8,7 +8,7 @@ import { PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { STATUS_LABEL, getPot, proofFrom, proofFromFingerprint, savePotRules, simulatePayment, spendAction, spendPot, topupPot, type PotState } from '../sync/pot';
 import { who, type FamilyInfo } from '../sync/family';
 import { PERIOD_WORDS } from '../engine/familyPot';
-import { hasBiometric, rememberMore } from '../security/biometric';
+import { forgetSync, hasBiometric, rememberMore } from '../security/biometric';
 
 const NOW = { day: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois-ci' } as const;
 
@@ -64,9 +64,10 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
 
   const act = async (id: number, action: 'accept' | 'refuse' | 'cancel') => {
-    const p = action === 'accept' ? await proof.ask() : undefined;
-    if (action === 'accept' && !p) return;
-    try { await spendAction(id, action, p ?? undefined); if (p) proof.confirmed(); ui.toast(action === 'accept' ? 'Paiement accepté et envoyé.' : action === 'refuse' ? 'Demande refusée.' : 'Demande annulée.'); }
+    try {
+      if (action === 'accept') { if ((await proof.withProof((p) => spendAction(id, action, p))) === null) return; }
+      else await spendAction(id, action);
+      ui.toast(action === 'accept' ? 'Paiement accepté et envoyé.' : action === 'refuse' ? 'Demande refusée.' : 'Demande annulée.'); }
     catch (e) { ui.toast((e as Error).message, 'err'); }
     load();
   };
@@ -124,14 +125,14 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
       )}
 
       {proof.modal}
-      <PayForm askProof={proof.ask} onProofOk={proof.confirmed} vendors={st.vendors} mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
+      <PayForm withProof={proof.withProof} vendors={st.vendors} mode={pay} myNumber={st.my_number} left={st.left_today} balance={st.balance} approveAbove={st.parent ? 0 : st.approve_above} onClose={() => setPay(null)} onDone={() => { setPay(null); load(); }} />
       <GiveForm open={give} test={st.test_mode} onClose={() => setGive(false)} onDone={() => { setGive(false); load(); }} />
       {st.parent && <RulesForm open={rules} st={st} fam={fam} onClose={() => setRules(false)} onDone={() => { setRules(false); load(); }} />}
     </div>
   );
 }
 
-function PayForm({ askProof, onProofOk, vendors, mode, myNumber, left, balance, approveAbove, onClose, onDone }: { askProof: () => Promise<string | null>; onProofOk: () => void; vendors: { phone: string; name: string }[]; mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
+function PayForm({ withProof, vendors, mode, myNumber, left, balance, approveAbove, onClose, onDone }: { withProof: <T>(run: (proof: string) => Promise<T>) => Promise<T | null>; vendors: { phone: string; name: string }[]; mode: null | 'achat' | 'transfert'; myNumber: string; left: number | null; balance: number; approveAbove: number; onClose: () => void; onDone: () => void }) {
   const open = !!mode;
   const transfer = mode === 'transfert';
   const ui = useUI();
@@ -148,12 +149,10 @@ function PayForm({ askProof, onProofOk, vendors, mode, myNumber, left, balance, 
     if (!amount) return;
     const needsOk = approveAbove > 0 && amount > approveAbove;
     if (!(await ui.confirm({ title: `${needsOk ? 'Demander' : 'Envoyer'} ${fmt(amount, 'XOF')} au ${prettyPhone(p)} ?`, text: needsOk ? 'Ce montant demande l\'accord d\'un parent. L\'argent part dès qu\'il accepte.' : transfer ? 'L\'argent arrive sur ton Mobile Money. Tu pourras le retirer dans un point de retrait.' : 'Vérifie bien le numéro avec le vendeur : l\'argent part tout de suite.' }))) return;
-    const pr = await askProof();
-    if (!pr) return;
     setBusy(true);
     try {
-      const s = await spendPot(mode!, amount, p, label.trim(), pr);
-      onProofOk();
+      const s = await withProof((pr) => spendPot(mode!, amount, p, label.trim(), pr));
+      if (!s) return;
       ui.toast(s.status === 'awaiting' ? 'Demande envoyée à tes parents.' : s.status === 'failed' ? (s.error || 'L\'envoi a échoué. L\'argent est resté dans la cagnotte.') : transfer ? 'Argent envoyé sur ton Mobile Money.' : 'Paiement envoyé au vendeur.', s.status === 'failed' ? 'err' : undefined);
       onDone();
     } catch (e) {
@@ -309,10 +308,12 @@ function useProof() {
   const [bio, setBio] = useState(false);
   const [keep, setKeep] = useState(true);
   const typed = useRef('');
+  const fromBio = useRef(false);
   useEffect(() => { hasBiometric().then(setBio).catch(() => setBio(false)); }, []);
   const ask = useCallback(async (): Promise<string | null> => {
     typed.current = '';
-    try { const f = await proofFromFingerprint(); if (f) return f; } catch { /* empreinte refusée : on demande la phrase */ }
+    fromBio.current = false;
+    try { const f = await proofFromFingerprint(); if (f) { fromBio.current = true; return f; } } catch { /* empreinte refusée : on demande la phrase */ }
     setPhrase('');
     return new Promise<string | null>((resolve) => setWaiting(() => resolve));
   }, []);
@@ -328,5 +329,25 @@ function useProof() {
   );
   /** Après un paiement accepté par le serveur (mot de passe juste) : l'empreinte pourra le donner la prochaine fois. */
   const confirmed = useCallback(() => { const p = typed.current; typed.current = ''; if (p) rememberMore({ sync: p }).catch(() => {}); }, []);
-  return { ask, modal, confirmed };
+  /** Mot de passe donné par l'empreinte mais refusé (il a changé depuis) : on l'oublie, la personne le retape une fois. */
+  const stale = useCallback(async (e: unknown): Promise<boolean> => {
+    if (!(e instanceof ApiError) || e.data.code !== 'proof' || !fromBio.current) return false;
+    fromBio.current = false;
+    await forgetSync().catch(() => {});
+    ui.toast('Ton empreinte gardait un ancien mot de passe. Tape ton mot de passe une fois.', 'info');
+    return true;
+  }, [ui]);
+  /** Donne la preuve à `run` ; si l'empreinte gardait un ancien mot de passe, redemande le mot de passe et réessaie une fois. */
+  const withProof = useCallback(async <T,>(run: (proof: string) => Promise<T>): Promise<T | null> => {
+    let p = await ask();
+    if (!p) return null;
+    try { const r = await run(p); confirmed(); return r; }
+    catch (e) {
+      if (!(await stale(e))) throw e;
+      p = await ask();
+      if (!p) return null;
+      const r = await run(p); confirmed(); return r;
+    }
+  }, [ask, confirmed, stale]);
+  return { ask, modal, confirmed, withProof };
 }

@@ -127,6 +127,12 @@ export async function rememberMore(secrets: BioSecrets): Promise<void> {
   await db.meta.put(pack(key, { ...current, ...secrets }, row));
 }
 
+/** Oublie le mot de passe du compte retenu (ancien mot de passe refusé par le serveur). */
+export async function forgetSync(): Promise<void> {
+  const row = await load();
+  if (row?.sync) await db.meta.put({ ...row, sync: undefined });
+}
+
 /** Demande le visage ou l'empreinte et rend les phrases retenues sur cet appareil. */
 export async function readPhrases(): Promise<BioSecrets> {
   const row = await load();

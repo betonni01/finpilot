@@ -4,6 +4,7 @@ import { db, ensureSeed, DEFAULT_SETTINGS } from './db/db';
 import { Ledger } from './engine/ledger';
 import { today } from './engine/date';
 import type { Snapshot } from './engine/types';
+import { MoneyCtx } from './ui/ui';
 
 interface Ctx { s: Snapshot; L: Ledger; main: string }
 const DataCtx = createContext<Ctx | null>(null);
@@ -43,7 +44,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [s?.settings.theme]);
   if (err) return <div className="p-8 text-sm text-rose-600">Impossible d'ouvrir la base locale : {err}. Vérifie que le navigateur autorise le stockage (IndexedDB) pour ce site.</div>;
   if (!s || !L) return <div className="flex h-full items-center justify-center text-sm text-slate-500">Chargement de FINPILOT…</div>;
-  return <DataCtx.Provider value={{ s, L, main: s.settings.mainCurrency }}>{children}</DataCtx.Provider>;
+  return <DataCtx.Provider value={{ s, L, main: s.settings.mainCurrency }}><MoneyCtx.Provider value={{ main: s.settings.mainCurrency, rates: s.rates }}>{children}</MoneyCtx.Provider></DataCtx.Provider>;
 }
 export const useData = () => useContext(DataCtx)!;
 

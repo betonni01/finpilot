@@ -17,7 +17,7 @@ const NOW = { day: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois-ci' } a
  * Cagnotte de la famille : les parents versent, chacun paie un vendeur avec son numéro Mobile Money.
  * L'enfant n'a pas d'argent sur lui ; le serveur applique le plafond (jour, semaine ou mois), l'accord d'un parent et le blocage.
  */
-export function FamilyPot({ fam }: { fam: FamilyInfo }) {
+export function FamilyPot({ fam, onSettings }: { fam: FamilyInfo; onSettings?: () => void }) {
   const ui = useUI();
   const [st, setSt] = useState<PotState | null>(null);
   const [pay, setPay] = useState<null | 'achat' | 'transfert'>(null);
@@ -45,6 +45,15 @@ export function FamilyPot({ fam }: { fam: FamilyInfo }) {
     );
   }
 
+  if (!st.currency_ok) {
+    return (
+      <div className="soft space-y-2 rounded-3xl bg-white p-5 dark:bg-panel">
+        <div className="flex items-center gap-2 text-sm font-bold"><Wallet size={16} />Cagnotte de la famille</div>
+        <p className="text-sm text-slate-500">La cagnotte fonctionne en francs CFA. {onSettings ? "Choisis le FCFA comme devise de la famille pour l'utiliser." : `Demande à ${who(fam.owner_email)} de choisir le FCFA comme devise de la famille.`}</p>
+        {onSettings && <Button size="sm" onClick={onSettings}>Choisir la devise</Button>}
+      </div>
+    );
+  }
   const me = fam.me;
   const awaiting = st.spends.filter((s) => s.status === 'awaiting');
   const toAnswer = st.parent ? awaiting : [];
@@ -163,7 +172,7 @@ function PayForm({ askProof, onProofOk, vendors, mode, myNumber, left, balance, 
         {!transfer && vendors.length > 0 && (
           <div className="flex flex-wrap gap-1.5">{vendors.map((v) => <button key={v.phone} type="button" className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold dark:bg-white/10" onClick={() => setPhone(prettyPhone(v.phone).replace('+229 ', ''))}>{v.name || prettyPhone(v.phone)}</button>)}</div>
         )}
-        <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" /></Field>
+        <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" fixedCurrency /></Field>
         <Field label="Pour quoi ?"><Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={transfer ? 'ex. Taxi-moto' : 'ex. Petit déjeuner'} /></Field>
         <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', tooMuch ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300' : 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300')}>
           {tooMuch ? `C'est trop : tu peux payer ${fmt(cap, 'XOF')} au plus.` : `Tu peux payer jusqu'à ${fmt(cap, 'XOF')}.`}{approveAbove > 0 ? ` Au-delà de ${fmt(approveAbove, 'XOF')}, un parent doit accepter.` : ''}
@@ -192,7 +201,7 @@ function GiveForm({ open, test, onClose, onDone }: { open: boolean; test: boolea
   return (
     <Modal open={open} onClose={onClose} title="Verser dans la cagnotte" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || !amount || amount < 100} onClick={go}>Continuer</Button></>}>
       <div className="space-y-3">
-        <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" /></Field>
+        <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" fixedCurrency /></Field>
         <p className="text-xs text-slate-500">{test ? 'Mode test : aucun vrai argent n\'est prélevé.' : 'Tu vas sur la page sécurisée de FedaPay pour payer par MTN, Moov, Celtiis ou carte. L\'argent reste chez FedaPay.'}</p>
       </div>
     </Modal>
@@ -203,6 +212,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
   const ui = useUI();
   const [above, setAbove] = useState<number | null>(null);
   const [blocked, setBlocked] = useState<string[]>([]);
+  const [limitManagers, setLimitManagers] = useState<string[]>([]);
   const [managers, setManagers] = useState<string[]>([]);
   const [wallets, setWallets] = useState<Record<string, string>>({});
   const [vendors, setVendors] = useState<{ phone: string; name: string }[]>([]);
@@ -211,7 +221,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
   const [vPhone, setVPhone] = useState('');
   useEffect(() => {
     if (!open) return;
-    setAbove(st.approve_above || null); setBlocked(st.blocked); setManagers(st.managers); setOnly(st.vendors_only); setVendors(st.vendors);
+    setAbove(st.approve_above || null); setBlocked(st.blocked); setManagers(st.managers); setLimitManagers(fam.limit_managers ?? []); setOnly(st.vendors_only); setVendors(st.vendors);
     setWallets(Object.fromEntries(Object.entries(st.wallets).map(([k, v]) => [k, prettyPhone(v).replace('+229 ', '')])));
   }, [open, st]);
   const addVendor = () => {
@@ -230,7 +240,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
         if (!p || !p.startsWith('+229')) { ui.toast(`${who(k)} : ${PHONE_HELP}`, 'err'); return; }
         w[k] = p;
       }
-      await savePotRules({ approve_above: Math.round(above ?? 0), blocked, wallets: w, vendors, vendors_only: only, ...(fam.owner ? { managers } : {}) });
+      await savePotRules({ approve_above: Math.round(above ?? 0), blocked, wallets: w, vendors, vendors_only: only, ...(fam.owner ? { managers, limit_managers: limitManagers.filter((m) => managers.includes(m)) } : {}) });
       ui.toast('Sécurité de la cagnotte enregistrée.');
       onDone();
     } catch (e) { ui.toast((e as Error).message, 'err'); }
@@ -238,7 +248,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
   return (
     <Modal open={open} onClose={onClose} title="Sécurité de la cagnotte" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" onClick={save}>Enregistrer</Button></>}>
       <div className="space-y-4">
-        <Field label="Accord d'un parent au-delà de" hint="Au-dessus de ce montant, le paiement attend que toi ou un autre parent acceptiez. Laisse vide pour ne jamais demander."><MoneyInput value={above} onChange={setAbove} currency="XOF" placeholder="Jamais" /></Field>
+        <Field label="Accord d'un parent au-delà de" hint="Au-dessus de ce montant, le paiement attend que toi ou un autre parent acceptiez. Laisse vide pour ne jamais demander."><MoneyInput value={above} onChange={setAbove} currency="XOF" fixedCurrency placeholder="Jamais" /></Field>
         <div className="space-y-2">
           <div className="text-sm font-semibold">Bloquer un membre</div>
           <p className="text-xs text-slate-500">Téléphone perdu ou volé ? Bloque la personne : plus aucun paiement ne part de son compte jusqu'à ce que tu la débloques. Le plafond par jour se règle dans « Réglages ».</p>
@@ -277,7 +287,12 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
           <div className="space-y-2">
             <div className="text-sm font-semibold">Parents qui gèrent avec toi</div>
             <p className="text-xs text-slate-500">Ils peuvent accepter les demandes et bloquer un enfant.</p>
-            {others.map((m) => <Toggle key={m.email} checked={managers.includes(m.email)} onChange={(v) => setManagers((x) => flip(x, m.email, v))} label={who(m.email)} />)}
+            {others.map((m) => (
+              <div key={m.email} className="space-y-1">
+                <Toggle checked={managers.includes(m.email)} onChange={(v) => setManagers((x) => flip(x, m.email, v))} label={who(m.email)} />
+                {managers.includes(m.email) && <div className="pl-6"><Toggle checked={limitManagers.includes(m.email)} onChange={(v) => setLimitManagers((x) => flip(x, m.email, v))} label="peut aussi régler les plafonds des enfants" /></div>}
+              </div>
+            ))}
           </div>
         )}
       </div>

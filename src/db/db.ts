@@ -59,7 +59,7 @@ export function uid(): string {
 export const nowIso = () => new Date().toISOString();
 
 export const DEFAULT_SETTINGS: Settings = {
-  id: 'main', mainCurrency: 'EUR', safetyThreshold: 15000, theme: 'system', autoLockMin: 5,
+  id: 'main', mainCurrency: 'XOF', safetyThreshold: 15000, theme: 'system', autoLockMin: 5,
   budgetAlerts: [50, 75, 90, 100], variableMode: 'auto', onboarded: false, horizonDays: 365,
   notifications: false, reminderDays: 3, lastBackupAt: null,
 };

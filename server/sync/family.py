@@ -110,7 +110,14 @@ def _public(fam: Family, user, owner: bool):
     members += [{"email": m.email, "status": m.status, "owner": False} for m in fam.members.order_by("invited_at")]
     return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
             "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner),
-            "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user)}
+            "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user),
+            "managers": fam.managers or [], "limit_managers": fam.limit_managers or [], "currency": fam.currency, "can_set_limits": can_set_limits(fam, user)}
+
+
+def can_set_limits(fam, user) -> bool:
+    """Le créateur, ou un parent à qui il a donné ce droit (et qui gère toujours avec lui)."""
+    me = display(user)
+    return fam.owner_id == user.id or (me in (fam.managers or []) and me in (fam.limit_managers or []))
 
 
 @api_view(["GET", "POST", "PUT", "DELETE"])
@@ -135,16 +142,38 @@ def family(request):
         payload = str(request.data.get("payload", ""))
         if payload and not PAYLOAD_RE.match(payload):
             return _err("Données invalides.")
-        fam = Family.objects.create(id=pk, owner=user, name=str(request.data.get("name", "") or "Ma famille")[:80], payload=payload)
+        fam = Family.objects.create(id=pk, owner=user, name=str(request.data.get("name", "") or "Ma famille")[:80], payload=payload,
+                                     currency=str(request.data.get("currency", "") or "").upper()[:3] if re.fullmatch(r"[A-Za-z]{3}", str(request.data.get("currency", "") or "")) else "")
         return Response(_public(fam, user, True), status=201)
     if not fam:
         return _err("Aucune famille.", 404)
     if request.method == "PUT":
         pot_keys = {"blocked", "approve_above", "wallets", "vendors", "vendors_only"}
         manager = display(user) in (fam.managers or [])
-        if not owner and not (manager and set(request.data.keys()) <= pot_keys):
+        limit_keys = {"limits", "limit_periods"} if can_set_limits(fam, user) else set()
+        if not owner and not (manager and set(request.data.keys()) <= pot_keys | limit_keys):
             return _err("Seul le créateur de la famille peut modifier ces réglages.", 403)
         allowed = {display(fam.owner)} | {m.email for m in fam.members.all()}
+        if not owner and limit_keys:
+            # Un parent avec ce droit règle les plafonds des autres, jamais le sien ni celui du créateur.
+            fixed = {display(fam.owner), display(user)}
+            for field, current in (("limits", fam.limits or {}), ("limit_periods", fam.limit_periods or {})):
+                raw = request.data.get(field)
+                same = lambda v: None if v in (None, 0, "", "day") else v  # noqa: E731  (0 = pas de plafond, "day" = par défaut)
+                if isinstance(raw, dict) and any(same(raw.get(k)) != same(current.get(k)) for k in fixed):
+                    return _err("Tu ne peux pas changer ton propre plafond ni celui du créateur de la famille.", 403)
+        if "currency" in request.data:
+            cur = str(request.data.get("currency") or "").upper()
+            if not re.fullmatch(r"[A-Z]{3}", cur):
+                return _err("Devise invalide.")
+            fam.currency = cur
+        if "limit_managers" in request.data:
+            if not owner:
+                return _err("Seul le créateur de la famille donne ce droit.", 403)
+            raw = request.data.get("limit_managers") or []
+            if not isinstance(raw, list) or any(not isinstance(k, str) or k not in allowed or k == display(fam.owner) for k in raw):
+                return _err("Membre inconnu.")
+            fam.limit_managers = sorted(set(raw))
         if "managers" in request.data:
             raw = request.data.get("managers") or []
             if not isinstance(raw, list) or any(not isinstance(k, str) or k not in allowed or k == display(fam.owner) for k in raw):
@@ -216,6 +245,8 @@ def family(request):
             if not isinstance(raw, dict) or any(k not in allowed or v not in PERIODS for k, v in raw.items()):
                 return _err("Période de plafond invalide : jour, semaine ou mois.")
             fam.limit_periods = {k: v for k, v in raw.items() if v != "day"}
+        if "managers" in request.data:
+            fam.limit_managers = [k for k in (fam.limit_managers or []) if k in fam.managers]
         fam.save()
         return Response(_public(fam, user, owner))
     # DELETE : le créateur dissout la famille, un membre la quitte.
@@ -242,7 +273,8 @@ def members(request):
         FamilyMember.objects.filter(family=fam, email__iexact=email).delete()
         fam.managers = [k for k in (fam.managers or []) if k.lower() != email]
         fam.blocked = [k for k in (fam.blocked or []) if k.lower() != email]
-        fam.save(update_fields=["managers", "blocked"])
+        fam.limit_managers = [k for k in (fam.limit_managers or []) if k.lower() != email]
+        fam.save(update_fields=["managers", "blocked", "limit_managers"])
         return Response(status=204)
     if email in _logins(user):
         return _err("Tu fais déjà partie de ta famille.")

@@ -24,7 +24,7 @@ def make_family():
     papa, maman, kid = reg("papa@x.fr"), reg("maman@x.fr"), reg("enfant@x.fr")
     sub = papa.post("/api/billing/subscribe/", {"plan": "famille", "cycle": "monthly", "country": "BJ", "phone": "+22901971234", "method": "sandbox"}, format="json")
     papa.post(f"/api/payments/{sub.data['payment']['reference']}/simulate/")
-    assert papa.post("/api/family/", {"id": FID, "name": "Maison", "payload": "QUJD"}, format="json").status_code == 201
+    assert papa.post("/api/family/", {"id": FID, "name": "Maison", "payload": "QUJD", "currency": "XOF"}, format="json").status_code == 201
     for who, c in (("maman@x.fr", maman), ("enfant@x.fr", kid)):
         papa.post("/api/family/members/", {"email": who}, format="json")
         assert c.post("/api/family/join/", {"id": FID}, format="json").status_code == 200
@@ -268,4 +268,47 @@ def test_pot_monthly_limit():
     if day_start() > period_start("month"):
         papa.put("/api/family/", {"limit_periods": {}}, format="json")
         assert kid.get("/api/family/pot/").data["left_today"] == 5000
+
+
+@pytest.mark.django_db
+def test_other_parent_sets_limits_when_allowed():
+    papa, maman, kid = make_family()
+    lim = {"papa@x.fr": 0, "maman@x.fr": 0, "enfant@x.fr": 2000}
+    # Sans le droit : refusé, même si maman gère la cagnotte.
+    papa.put("/api/family/", {"managers": ["maman@x.fr"]}, format="json")
+    assert maman.put("/api/family/", {"limits": lim}, format="json").status_code == 403
+    assert maman.put("/api/family/", {"limit_managers": ["maman@x.fr"]}, format="json").status_code == 403
+    r = papa.put("/api/family/", {"limit_managers": ["maman@x.fr"]}, format="json")
+    assert r.status_code == 200 and r.data["limit_managers"] == ["maman@x.fr"]
+    me = maman.get("/api/family/").data["family"]
+    assert me["can_set_limits"] is True and kid.get("/api/family/").data["family"]["can_set_limits"] is False
+    # L'app renvoie tout le monde, avec « par jour » pour le créateur et pour elle : accepté tant que rien ne change pour eux.
+    ok = maman.put("/api/family/", {"limits": lim, "limit_periods": {"papa@x.fr": "day", "maman@x.fr": "day", "enfant@x.fr": "week"}}, format="json")
+    assert ok.status_code == 200 and ok.data["limits"] == {"enfant@x.fr": 2000} and ok.data["limit_periods"] == {"enfant@x.fr": "week"}
+    # Ni son propre plafond, ni celui du créateur ; et rien d'autre que les plafonds.
+    assert maman.put("/api/family/", {"limits": {**lim, "maman@x.fr": 500}}, format="json").status_code == 403
+    assert maman.put("/api/family/", {"limit_periods": {"papa@x.fr": "month"}}, format="json").status_code == 403
+    assert maman.put("/api/family/", {"name": "X", "limits": lim}, format="json").status_code == 403
+    assert kid.put("/api/family/", {"limits": {"enfant@x.fr": 0}}, format="json").status_code == 403
+    # Le créateur retire maman des parents : le droit part avec.
+    papa.put("/api/family/", {"managers": []}, format="json")
+    assert maman.get("/api/family/").data["family"]["can_set_limits"] is False
+    assert maman.put("/api/family/", {"limits": lim}, format="json").status_code == 403
+
+
+@pytest.mark.django_db
+def test_pot_needs_fcfa_family():
+    papa, _, kid = make_family()
+    assert papa.get("/api/family/").data["family"]["currency"] == "XOF"
+    # Famille réglée en euros : les plafonds seraient en centimes d'euro, la cagnotte refuse.
+    assert papa.put("/api/family/", {"currency": "EUR"}, format="json").status_code == 200
+    assert kid.put("/api/family/", {"currency": "XOF"}, format="json").status_code == 403
+    assert papa.put("/api/family/", {"currency": "euro"}, format="json").status_code == 400
+    st = kid.get("/api/family/pot/").data
+    assert st["currency_ok"] is False
+    r = papa.post("/api/family/pot/topup/", {"amount": 1000}, format="json")
+    assert r.status_code == 409 and r.data["code"] == "currency"
+    assert kid.post("/api/family/pot/spend/", {"proof": PWD, "amount": 100, "phone": VENDEUR}, format="json").data["code"] == "currency"
+    papa.put("/api/family/", {"currency": "XOF"}, format="json")
+    topup_sandbox(papa, 1000)
 

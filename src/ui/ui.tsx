@@ -1,7 +1,10 @@
 import { createPortal } from 'react-dom';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type InputHTMLAttributes, type SelectHTMLAttributes, type ButtonHTMLAttributes } from 'react';
 import { X, AlertTriangle, CheckCircle2, Info, AlertOctagon, Eye, EyeOff } from 'lucide-react';
-import { fmt, parseAmount, toMajor, toMinor, CURRENCIES } from '../engine/money';
+import { convertEntry, curShort, fmt, parseAmount, payCurrencies, toMajor, toMinor, CURRENCIES, type RateRow } from '../engine/money';
+
+/** Devise principale et taux, pour qu'une case de montant accepte une saisie dans une autre devise. */
+export const MoneyCtx = createContext<{ main: string; rates: RateRow[] }>({ main: 'XOF', rates: [] });
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -157,22 +160,44 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
 }
 
 /** Saisie de montant : affiche des unités majeures, renvoie des unités mineures. */
-export function MoneyInput({ value, onChange, currency, placeholder, autoFocus, allowNegative }: { value: number | null; onChange: (minor: number | null) => void; currency: string; placeholder?: string; autoFocus?: boolean; allowNegative?: boolean }) {
+/**
+ * Case de montant. La devise à droite se choisit : un montant tapé dans une autre devise est converti
+ * dans celle de la case (taux enregistrés, ou parité fixe euro / franc CFA), et l'équivalent s'affiche dessous.
+ * fixedCurrency : la devise ne se change pas (ex. cagnotte, toujours en francs CFA).
+ */
+export function MoneyInput({ value, onChange, currency, placeholder, autoFocus, allowNegative, fixedCurrency }: { value: number | null; onChange: (minor: number | null) => void; currency: string; placeholder?: string; autoFocus?: boolean; allowNegative?: boolean; fixedCurrency?: boolean }) {
+  const { main, rates } = useContext(MoneyCtx);
+  const [inCur, setInCur] = useState(currency);
   const [txt, setTxt] = useState(value == null ? '' : String(toMajor(value, currency)).replace('.', ','));
   const last = useRef(value);
   useEffect(() => {
-    if (value !== last.current) { setTxt(value == null ? '' : String(toMajor(value, currency)).replace('.', ',')); last.current = value; }
+    if (value !== last.current) { setInCur(currency); setTxt(value == null ? '' : String(toMajor(value, currency)).replace('.', ',')); last.current = value; }
   }, [value, currency]);
+  useEffect(() => { setInCur(currency); }, [currency]);
+  const read = (t: string, c: string): number | null => {
+    const n = parseAmount(t);
+    if (t.trim() === '' || !Number.isFinite(n)) return null;
+    const typed = toMinor(allowNegative ? n : Math.abs(n), c);
+    if (c === currency) return typed;
+    const v = convertEntry(typed, c, currency, main, rates);
+    return Number.isFinite(v) ? v : null;
+  };
+  const push = (t: string, c: string) => { const v = read(t, c); last.current = v; onChange(v); };
+  const foreign = inCur !== currency && txt.trim() !== '';
+  const conv = foreign ? read(txt, inCur) : null;
   return (
-    <div className="relative">
-      <input inputMode="decimal" autoFocus={autoFocus} placeholder={placeholder ?? '0'} className={cx(inputCls, 'num pr-14 text-right')} value={txt}
-        onChange={(e) => {
-          setTxt(e.target.value);
-          const n = parseAmount(e.target.value);
-          const v = e.target.value.trim() === '' || !Number.isFinite(n) ? null : toMinor(allowNegative ? n : Math.abs(n), currency);
-          last.current = v; onChange(v);
-        }} />
-      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">{currency}</span>
+    <div>
+      <div className="relative">
+        <input inputMode="decimal" autoFocus={autoFocus} placeholder={placeholder ?? '0'} className={cx(inputCls, 'num text-right', fixedCurrency ? 'pr-12' : 'pr-[4.5rem]')} value={txt}
+          onChange={(e) => { setTxt(e.target.value); push(e.target.value, inCur); }} />
+        {fixedCurrency
+          ? <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-500">{curShort(currency) === 'F' ? 'FCFA' : currency}</span>
+          : <select aria-label="Devise du montant" value={inCur} onChange={(e) => { setInCur(e.target.value); push(txt, e.target.value); }}
+              className="absolute inset-y-1 right-1 rounded-lg border-0 bg-slate-100 px-1.5 text-xs font-semibold text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-white/10 dark:text-slate-200">
+              {payCurrencies(currency).map((o) => <option key={o.value} value={o.value}>{o.value === 'XOF' ? 'FCFA' : o.value}</option>)}
+            </select>}
+      </div>
+      {foreign && <p className={cx('mt-1 text-right text-xs', conv == null ? 'text-rose-600' : 'text-slate-500')}>{conv == null ? `Taux ${inCur} inconnu : ajoute-le dans Paramètres > Devises.` : `= ${fmt(conv, currency)}`}</p>}
     </div>
   );
 }

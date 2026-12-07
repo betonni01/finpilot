@@ -51,6 +51,9 @@ def pot_provider(fam):
     return None, None
 
 
+NOT_XOF = "La cagnotte fonctionne en francs CFA. Le créateur de la famille doit choisir le FCFA comme devise dans « Réglages »."
+
+
 def is_parent(fam, user) -> bool:
     return fam.owner_id == user.id or display(user) in (fam.managers or [])
 
@@ -148,7 +151,7 @@ def _state(fam, user):
     ins = MoneyTx.objects.select_related("provider", "user").filter(kind=POT_KIND, group_ref=fam.pk, created_at__gte=fam.created_at).exclude(status="pending").order_by("-id")[:100]
     limit = int((fam.limits or {}).get(display(user), 0) or 0)
     return {
-        "open": bool(provider), "test_mode": t, "balance": balance(fam, t), "parent": parent,
+        "open": bool(provider), "test_mode": t, "currency_ok": fam.currency == "XOF", "balance": balance(fam, t), "parent": parent,
         "managers": fam.managers or [], "blocked": fam.blocked or [], "approve_above": fam.approve_above,
         "me_blocked": display(user) in (fam.blocked or []),
         "my_number": own_number(fam, user),
@@ -181,6 +184,8 @@ def topup(request):
     provider, test = pot_provider(fam)
     if not provider:
         return _err("La cagnotte n'est pas encore ouverte : FINPILOT attend l'accord de son partenaire de paiement.", 403)
+    if fam.currency != "XOF":
+        return _err(NOT_XOF, 409, code="currency")
     try:
         amount = int(request.data.get("amount"))
     except (TypeError, ValueError):
@@ -220,6 +225,8 @@ def spend(request):
     provider, test = pot_provider(fam)
     if not provider:
         return _err("La cagnotte n'est pas encore ouverte : FINPILOT attend l'accord de son partenaire de paiement.", 403)
+    if fam.currency != "XOF":
+        return _err(NOT_XOF, 409, code="currency")
     try:
         amount = int(request.data.get("amount"))
     except (TypeError, ValueError):

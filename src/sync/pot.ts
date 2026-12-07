@@ -10,7 +10,7 @@ export interface PotSpend {
 }
 export interface PotDeposit { reference: string; author: string; amount: number; status: string; test_mode: boolean; created_at: string }
 export interface PotState {
-  open: boolean; test_mode: boolean; balance: number; parent: boolean;
+  open: boolean; test_mode: boolean; currency_ok?: boolean; balance: number; parent: boolean;
   managers: string[]; blocked: string[]; approve_above: number; me_blocked: boolean;
   /** numéro Mobile Money du compte : le seul où « Transférer » peut envoyer */
   my_number: string;
@@ -41,7 +41,7 @@ export const spendAction = (id: number, action: 'accept' | 'refuse' | 'cancel' |
   api(`/family/pot/spend/${id}/`, { method: 'POST', body: JSON.stringify({ action, proof }) }) as Promise<PotSpend>;
 
 /** Réglages de la cagnotte (parents) : accord au-delà d'un montant, membres bloqués, parents qui gèrent. */
-export const savePotRules = (rules: { approve_above?: number; blocked?: string[]; managers?: string[]; wallets?: Record<string, string>; vendors?: { phone: string; name: string }[]; vendors_only?: boolean }) =>
+export const savePotRules = (rules: { approve_above?: number; blocked?: string[]; managers?: string[]; limit_managers?: string[]; wallets?: Record<string, string>; vendors?: { phone: string; name: string }[]; vendors_only?: boolean }) =>
   api('/family/', { method: 'PUT', body: JSON.stringify(rules) });
 
 export const STATUS_LABEL: Record<SpendStatus, string> = {

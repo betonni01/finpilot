@@ -85,4 +85,15 @@ export function convert(minor: number, from: string, to: string, main: string, r
   return Math.round(((minor / factor(from)) * rf / rt) * factor(to));
 }
 
+/** Parités fixes (1 € = 655,957 F CFA) : utilisées quand aucun taux n'est enregistré pour ces devises. */
+const PEG: Record<string, number> = { EUR: 1, XOF: 655.957, XAF: 655.957 };
+/** Conversion pour une saisie : taux enregistrés d'abord, sinon parité fixe euro / franc CFA ; NaN si inconnue. */
+export function convertEntry(minor: number, from: string, to: string, main: string, rates: RateRow[]): number {
+  if (from === to) return minor;
+  const viaRates = convert(minor, from, to, main, rates);
+  if (viaRates || !minor) return viaRates;
+  if (PEG[from] && PEG[to]) return Math.round((minor / factor(from)) / PEG[from] * PEG[to] * factor(to));
+  return NaN;
+}
+
 export const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0);

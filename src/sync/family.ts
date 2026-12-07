@@ -12,6 +12,12 @@ export interface FamilyInfo {
   limits?: Record<string, number>; spent_today?: number;
   /** période du plafond de chaque membre (absent = par jour) */
   limit_periods?: Record<string, LimitPeriod>;
+  /** parents qui gèrent avec le créateur, et ceux qui peuvent aussi régler les plafonds */
+  managers?: string[]; limit_managers?: string[];
+  /** ce compte peut-il régler les plafonds (créateur, ou parent qui en a reçu le droit) */
+  can_set_limits?: boolean;
+  /** devise de la famille, connue du serveur (plafonds dans cette devise ; cagnotte en XOF seulement) */
+  currency?: string;
 }
 export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
 /** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
@@ -64,14 +70,20 @@ export const getFamily = () => api('/family/') as Promise<FamilyState>;
 
 export async function createFamily(name: string, settings: FamilySettings) {
   const s = newShareSecret();
-  const r = await api('/family/', { method: 'POST', body: JSON.stringify({ id: s.id, name, payload: sealJson(s.key, settings) }) }) as FamilyInfo;
+  const r = await api('/family/', { method: 'POST', body: JSON.stringify({ id: s.id, name, payload: sealJson(s.key, settings), currency: settings.currency }) }) as FamilyInfo;
   await saveFamilyKey(s);
   return r;
 }
 export async function saveSettings(key: string, settings: FamilySettings, name?: string, limits?: Record<string, number>, limitPeriods?: Record<string, LimitPeriod>) {
   const { limits: _l, limitPeriods: _p, ...sealed } = settings; // eslint-disable-line @typescript-eslint/no-unused-vars
-  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, sealed), ...(name ? { name } : {}), ...(limits ? { limits } : {}), ...(limitPeriods ? { limit_periods: limitPeriods } : {}) }) }) as Promise<FamilyInfo>;
+  return api('/family/', { method: 'PUT', body: JSON.stringify({ payload: sealJson(key, sealed), currency: settings.currency, ...(name ? { name } : {}), ...(limits ? { limits } : {}), ...(limitPeriods ? { limit_periods: limitPeriods } : {}) }) }) as Promise<FamilyInfo>;
 }
+/** Le serveur garde la devise de la famille (familles créées avant ce réglage : on la lui donne une fois). */
+export const syncFamilyCurrency = (currency: string) => api('/family/', { method: 'PUT', body: JSON.stringify({ currency }) });
+
+/** Plafonds seuls (parent qui en a reçu le droit) : le serveur refuse son propre plafond et celui du créateur. */
+export const saveLimits = (limits: Record<string, number>, limitPeriods: Record<string, LimitPeriod>) =>
+  api('/family/', { method: 'PUT', body: JSON.stringify({ limits, limit_periods: limitPeriods }) }) as Promise<FamilyInfo>;
 export function readSettings(key: string, payload: string): FamilySettings | null {
   if (!payload) return null;
   try { return openJson(key, payload) as FamilySettings; } catch { return null; }

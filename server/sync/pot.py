@@ -282,7 +282,7 @@ def spend(request):
                                     provider=provider, status="awaiting" if needs_ok else "sending", idempotency_key=idem)
     if needs_ok:
         for p in _parents(fam):
-            notify(p, "account", {"message": f"{display(user)} demande {'à transférer' if kind == 'transfert' else 'à payer'} {amount} F au {phone} depuis la cagnotte ({label or 'sans libellé'}). Ouvre Famille pour accepter ou refuser."})
+            notify(p, "account", {"message": f"{display(user)} demande un paiement depuis la cagnotte. Ouvre Famille pour accepter ou refuser."})
     else:
         _payout(s)
         s.refresh_from_db()
@@ -303,6 +303,8 @@ def spend_action(request, pk):
     elif action in ("accept", "refuse"):
         if not is_parent(fam, user):
             return _err("Seul un parent peut répondre à cette demande.", 403)
+        if action == "accept" and display(user) in (fam.blocked or []):
+            return _err("Ton compte est bloqué pour la cagnotte : tu ne peux pas accepter de paiement.", 403, code="blocked")
         held = hold_until(user) if action == "accept" else None
         if held:
             return _err(hold_message(held), 423, code="hold")
@@ -324,7 +326,7 @@ def spend_action(request, pk):
                 s.save(update_fields=["status", "error", "updated_at"])
             else:
                 _payout(s)
-        notify(s.author, "account", {"message": f"Ta demande de {s.amount} F depuis la cagnotte est {'acceptée' if action == 'accept' else 'refusée'}."})
+        notify(s.author, "account", {"message": f"Ta demande depuis la cagnotte est {'acceptée' if action == 'accept' else 'refusée'}."})
     elif action == "cancel":
         if s.author_id != user.id and not is_parent(fam, user):
             return _err("Seul l'auteur ou un parent peut annuler.", 403)
@@ -334,5 +336,5 @@ def spend_action(request, pk):
     else:
         return _err("Action inconnue.")
     s.refresh_from_db()
-    return Response(_spend_row(s, True))
+    return Response(_spend_row(s, is_parent(fam, user) or s.author_id == user.id))
 

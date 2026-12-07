@@ -148,6 +148,8 @@ def family(request):
     if not fam:
         return _err("Aucune famille.", 404)
     if request.method == "PUT":
+        from .hold import guarded_change, hold_message, hold_until, snapshot
+        before = snapshot(fam)
         pot_keys = {"blocked", "approve_above", "wallets", "vendors", "vendors_only"}
         manager = display(user) in (fam.managers or [])
         limit_keys = {"limits", "limit_periods"} if can_set_limits(fam, user) else set()
@@ -247,6 +249,10 @@ def family(request):
             fam.limit_periods = {k: v for k, v in raw.items() if v != "day"}
         if "managers" in request.data:
             fam.limit_managers = [k for k in (fam.limit_managers or []) if k in fam.managers]
+        held = hold_until(user)
+        if held and guarded_change(before, fam):
+            # Compte en pause : il peut bloquer quelqu'un, mais pas changer les numéros, les plafonds ni débloquer.
+            return _err(hold_message(held), 423)
         fam.save()
         return Response(_public(fam, user, owner))
     # DELETE : le créateur dissout la famille, un membre la quitte.

@@ -56,6 +56,10 @@ class LoginView(TokenObtainPairView):
             note_login_failure(request, username)
         elif response.status_code < 300:
             note_login_success(request, username, (response.data or {}).get("refresh"))
+            from .hold import HOLD_LOGIN, start_hold
+            u = User.objects.filter(username=username).first()
+            if u:
+                start_hold(u, HOLD_LOGIN, "Nouvelle connexion")
         return response
 
 
@@ -239,6 +243,8 @@ def change_password(request):
     LegacyPassword.objects.filter(user=user).delete()
     from .accounts import revoke_sessions
     revoke_sessions(user)
+    from .hold import HOLD_LOGIN, start_hold
+    start_hold(user, HOLD_LOGIN, "Mot de passe modifié")
     try:
         from .platform_ops import notify
         notify(user, "security", {"message": "Ton mot de passe vient d'être modifié. Les autres sessions ont été fermées."}, ("app", "email"))

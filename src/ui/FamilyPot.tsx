@@ -82,13 +82,16 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
         {st.parent && <Button size="sm" variant="ghost" icon={<ShieldCheck size={14} />} onClick={() => setRules(true)}>Sécurité</Button>}
       </div>
 
+      {st.hold_until && !st.me_blocked && (
+        <p className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:bg-amber-500/10 dark:text-amber-200"><Lock size={14} className="mt-0.5 shrink-0" />Nouvelle connexion : par sécurité, tes paiements reprennent le {new Date(st.hold_until).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.</p>
+      )}
       {st.me_blocked
         ? <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><Lock size={14} />Paiements bloqués par un parent.</p>
         : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `Reste ${PERIOD_WORDS[st.limit_period ?? 'day'].of} : ${fmt(st.left_today, cur)}` : `Plafond atteint. Ça revient ${PERIOD_WORDS[st.limit_period ?? 'day'].again}.`}</p>}
 
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
-        <Button variant="primary" className="h-12" icon={<ArrowDownToLine size={16} />} disabled={!fam.active || st.me_blocked || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('transfert')}>Transférer</Button>
+        <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
+        <Button variant="primary" className="h-12" icon={<ArrowDownToLine size={16} />} disabled={!fam.active || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('transfert')}>Transférer</Button>
       </div>
       <Button className="h-11 w-full" disabled={!fam.active} onClick={() => setGive(true)}>Verser dans la cagnotte</Button>
 

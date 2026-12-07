@@ -11,7 +11,7 @@ export interface PotSpend {
 export interface PotDeposit { reference: string; author: string; amount: number; status: string; test_mode: boolean; created_at: string }
 export interface PotState {
   open: boolean; test_mode: boolean; currency_ok?: boolean; balance: number; parent: boolean;
-  managers: string[]; blocked: string[]; approve_above: number; me_blocked: boolean;
+  managers: string[]; blocked: string[]; approve_above: number; me_blocked: boolean; hold_until?: string | null;
   /** numéro Mobile Money du compte : le seul où « Transférer » peut envoyer */
   my_number: string;
   /** numéro Mobile Money de chaque membre (visible des parents seulement) */

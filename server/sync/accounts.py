@@ -192,6 +192,9 @@ def password_reset_confirm(request):
     r.used = True
     r.save(update_fields=["used"])
     revoke_sessions(user)
+    # Vol de carte SIM : le pirate reçoit le code par SMS. La cagnotte attend 48 h, les autres parents sont prévenus.
+    from .hold import HOLD_RESET, start_hold
+    start_hold(user, HOLD_RESET, "Mot de passe réinitialisé avec un code")
     refresh = RefreshToken.for_user(user)
     return Response({"access": str(refresh.access_token), "refresh": str(refresh)})
 

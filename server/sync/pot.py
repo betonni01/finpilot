@@ -18,6 +18,7 @@ from rest_framework.response import Response
 
 from . import card
 from .card import CardError, start_checkout
+from .hold import hold_message, hold_until
 from .family import benin_number, day_start, family_of, limit_error, own_plan_has_family, period_of, spent_today
 from .identity import display
 from .platform_models import Family, FamilyMember, MoneyTx, PaymentProvider, PotSpend
@@ -154,6 +155,7 @@ def _state(fam, user):
         "open": bool(provider), "test_mode": t, "currency_ok": fam.currency == "XOF", "balance": balance(fam, t), "parent": parent,
         "managers": fam.managers or [], "blocked": fam.blocked or [], "approve_above": fam.approve_above,
         "me_blocked": display(user) in (fam.blocked or []),
+        "hold_until": hold_until(user),
         "my_number": own_number(fam, user),
         "wallets": (fam.wallets or {}) if parent else {},
         "vendors": fam.vendors or [], "vendors_only": fam.vendors_only,
@@ -233,6 +235,9 @@ def spend(request):
         return _err("Montant invalide.")
     if isinstance(request.data.get("amount"), bool) or not MIN_SPEND <= amount <= MAX_AMOUNT:
         return _err(f"Le montant doit faire au moins {MIN_SPEND} F.")
+    held = hold_until(user)
+    if held:
+        return _err(hold_message(held), 423, code="hold")
     kind = str(request.data.get("kind", "achat"))
     if kind not in ("achat", "transfert"):
         return _err("Type de paiement invalide.")
@@ -298,6 +303,9 @@ def spend_action(request, pk):
     elif action in ("accept", "refuse"):
         if not is_parent(fam, user):
             return _err("Seul un parent peut répondre à cette demande.", 403)
+        held = hold_until(user) if action == "accept" else None
+        if held:
+            return _err(hold_message(held), 423, code="hold")
         if action == "accept":
             proof = check_proof(request, request.data.get("proof", ""))
             if proof != "ok":

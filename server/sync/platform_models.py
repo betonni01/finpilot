@@ -112,6 +112,8 @@ class Profile(models.Model):
     last_ip = models.CharField(max_length=64, blank=True)
     last_ua = models.CharField(max_length=200, blank=True)
     pin_reset_until = models.DateTimeField(null=True, blank=True)
+    # Cagnotte en pause pour ce compte jusqu'à cette date (nouvelle connexion, mot de passe changé) : voir sync/hold.py.
+    pot_hold_until = models.DateTimeField(null=True, blank=True)
     trialed = models.BooleanField(default=False)
 
 

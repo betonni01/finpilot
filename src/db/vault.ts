@@ -57,10 +57,20 @@ export async function vaultDelay(): Promise<number> {
   const g = await readGuard();
   return Math.max(0, Math.ceil((g.until - Date.now()) / 1000));
 }
+/** Comme une banque : 3 erreurs, puis une pause qui double à chaque nouvelle série de 3 (30 s, 1 min, 2 min… 15 min au plus). */
+export const VAULT_TRIES = 3;
+export function vaultWait(fails: number): number {
+  return fails >= VAULT_TRIES ? Math.min(900, 30 * 2 ** (Math.floor(fails / VAULT_TRIES) - 1)) : 0;
+}
+/** Essais restants avant la prochaine pause. */
+export async function triesLeft(): Promise<number> {
+  const g = await readGuard();
+  return (VAULT_TRIES - (g.fails % VAULT_TRIES)) % VAULT_TRIES;
+}
 export async function noteVaultFailure(): Promise<number> {
   const g = await readGuard();
   const fails = g.fails + 1;
-  const wait = fails >= 5 ? Math.min(900, 30 * 2 ** (Math.floor(fails / 5) - 1)) : 0;
+  const wait = vaultWait(fails);
   await db.meta.put({ id: GUARD_ID, fails, until: Date.now() + wait * 1000 } as Guard);
   return wait;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Delete, Eye, EyeOff, Fingerprint } from 'lucide-react';
-import { checkCode, checkPassphrase, enableVault, initKeys, lockVault, onVaultLock, unlockVault, vaultDelay, vaultKind, type VaultBoot } from '../db/vault';
+import { checkCode, checkPassphrase, enableVault, initKeys, lockVault, onVaultLock, triesLeft, unlockVault, vaultDelay, vaultKind, type VaultBoot } from '../db/vault';
 import { bioReady, enrollPhrases, hasBiometric, readPhrases } from './biometric';
 import { refreshRates } from '../db/rates';
 import { db } from '../db/db';
@@ -46,18 +46,36 @@ function Screen({ title, text, children, footer }: { title: string; text?: React
   );
 }
 
-/** Six points et un pavé numérique, comme une application bancaire. Le clavier de l'ordinateur marche aussi. */
-function CodePad({ onComplete, busy, error, shakeKey }: { onComplete: (code: string) => void; busy?: boolean; error?: string; shakeKey?: number }) {
+const ORDER = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+/** Chiffres dans un ordre au hasard (tirage sûr), comme le clavier des banques en ligne. */
+function shuffled(): string[] {
+  const d = [...ORDER];
+  const r = crypto.getRandomValues(new Uint32Array(d.length));
+  for (let i = d.length - 1; i > 0; i--) { const j = r[i] % (i + 1); [d[i], d[j]] = [d[j], d[i]]; }
+  return d;
+}
+
+/** Six points et un pavé numérique, comme une application bancaire. Le clavier de l'ordinateur marche aussi.
+ * mix : chiffres mélangés à chaque affichage et après chaque erreur (on ne devine pas le code d'après les gestes ou les traces sur l'écran). */
+function CodePad({ onComplete, busy, locked, error, shakeKey, mix }: { onComplete: (code: string) => void; busy?: boolean; locked?: boolean; error?: string; shakeKey?: number; mix?: boolean }) {
+  const off = busy || locked;
   const [code, setCode] = useState('');
+  const [keys, setKeys] = useState(() => (mix ? shuffled() : ORDER));
+  useEffect(() => { if (mix) setKeys(shuffled()); }, [shakeKey, mix]);
   const done = useRef(onComplete);
   done.current = onComplete;
-  useEffect(() => { setCode(''); }, [shakeKey]);
-  const press = (d: string) => { haptic(); setCode((c) => {
-    if (busy) return c;
+  const cur = useRef('');
+  useEffect(() => { cur.current = ''; setCode(''); }, [shakeKey]);
+  // L'envoi part hors de la mise à jour d'état : un seul essai par code saisi, même quand React rejoue la mise à jour.
+  const press = (d: string) => {
+    haptic();
+    const c = cur.current;
+    if (off) return;
     const next = d === 'del' ? c.slice(0, -1) : c.length < 6 ? c + d : c;
+    cur.current = next;
+    setCode(next);
     if (next.length === 6 && c.length === 5) setTimeout(() => done.current(next), 120);
-    return next;
-  }); };
+  };
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('del'); };
     window.addEventListener('keydown', k);
@@ -68,11 +86,11 @@ function CodePad({ onComplete, busy, error, shakeKey }: { onComplete: (code: str
       <div className="flex justify-center gap-3" aria-label={`${code.length} chiffre(s) sur 6`}>
         {Array.from({ length: 6 }, (_, i) => <span key={i} className={`h-4 w-4 rounded-full transition ${i < code.length ? 'scale-110 bg-brand-600' : 'bg-slate-300'}`} />)}
       </div>
-      <p className={`mt-3 min-h-5 text-center text-sm ${error ? 'text-rose-600' : 'text-slate-500'}`}>{busy ? 'Vérification…' : error}</p>
+      <p className={`mt-3 min-h-5 text-center text-sm ${error ? 'text-rose-600' : 'text-slate-500'}`}>{busy ? 'Vérification…' : locked ? 'Pause de sécurité après 3 erreurs.' : error}</p>
       <div className="mx-auto mt-4 grid w-full max-w-[17.5rem] grid-cols-3 gap-x-5 gap-y-3">
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((d, i) => d === ''
+        {[...keys.slice(0, 9), '', keys[9], 'del'].map((d, i) => d === ''
           ? <span key={i} />
-          : <button key={i} type="button" disabled={busy} onClick={() => press(d)} aria-label={d === 'del' ? 'Effacer' : d}
+          : <button key={i} type="button" disabled={off} onClick={() => press(d)} aria-label={d === 'del' ? 'Effacer' : d}
               className={`flex aspect-[1.25] items-center justify-center rounded-2xl text-2xl font-bold transition active:scale-95 disabled:opacity-50 ${d === 'del' ? 'text-slate-500' : 'bg-slate-50 ring-1 ring-slate-200/80 active:bg-brand-50'}`}>
               {d === 'del' ? <Delete size={24} /> : d}
             </button>)}
@@ -172,7 +190,12 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
     if (busy || wait > 0) return;
     setBusy(true); setErr('');
     try { await unlockVault(secret); await onDone(); }
-    catch (x) { setErr(kind === 'code' ? 'Code incorrect.' : (x as Error).message); setPass(''); setShake((n) => n + 1); setWait(await vaultDelay()); }
+    catch (x) {
+      const left = await triesLeft();
+      const base = kind === 'code' ? 'Code incorrect.' : (x as Error).message;
+      setErr(left > 0 ? `${base} Encore ${left} essai${left > 1 ? 's' : ''} avant une pause.` : base);
+      setPass(''); setShake((n) => n + 1); setWait(await vaultDelay());
+    }
     finally { setBusy(false); }
   }
   async function withBio() {
@@ -200,7 +223,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
       <button type="button" className={`${linkBtn} py-1 text-xs text-slate-500`} onClick={freshStart}>Changer de personne</button>
     </>}>
       {kind === 'code'
-        ? <CodePad busy={busy || wait > 0} error={err} shakeKey={shake} onComplete={(c) => void tryOpen(c)} />
+        ? <CodePad mix busy={busy} locked={wait > 0} error={err} shakeKey={shake} onComplete={(c) => void tryOpen(c)} />
         : kind === 'phrase' && (
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pass) void tryOpen(pass); }}>
             <SecretField autoFocus autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Phrase secrète" />

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import Dexie from 'dexie';
 import { db } from './db';
 import { save, remove } from './repo';
-import { initKeys, enableVault, disableVault, unlockVault, adoptKey, docBlob, storeBlob, vaultDelay } from './vault';
+import { initKeys, enableVault, disableVault, unlockVault, adoptKey, docBlob, storeBlob, vaultDelay, vaultWait } from './vault';
 import { markRemote, setKey, setVaultMode, randomBytes, isVaultOn, b64 } from './secure';
 import { getConfig, updateSyncConfig } from '../sync/sync';
 import type { Account } from '../engine/types';
@@ -108,9 +108,12 @@ describe('coffre chiffré', () => {
   it('bloque les essais de phrase même après oubli de l\'état mémoire', async () => {
     await enableVault('ma phrase secrète 2026');
     setKey(null);
-    for (let i = 0; i < 5; i++) await expect(unlockVault('mauvaise phrase 1')).rejects.toThrow(/incorrecte/);
+    for (let i = 0; i < 3; i++) await expect(unlockVault('mauvaise phrase 1')).rejects.toThrow(/incorrecte/);
     expect(await vaultDelay()).toBeGreaterThan(0);
     await expect(unlockVault('ma phrase secrète 2026')).rejects.toThrow(/Trop d'essais/);
+  });
+  it('3 essais puis une pause qui double, comme une banque', () => {
+    expect([1, 2, 3, 5, 6, 9, 60].map(vaultWait)).toEqual([0, 0, 30, 30, 60, 120, 900]);
   });
   it('chiffre les jetons de session sur le disque', async () => {
     setKey(randomBytes(32));

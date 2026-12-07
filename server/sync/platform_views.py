@@ -389,6 +389,9 @@ def auth_profile(request):
 
 @api_view(["POST"])
 def verify_email(request):
+    from .platform_ops import codes_left
+    if not codes_left(request.user, "email"):
+        return _err("Trop de codes demandés. Réessaie dans une heure.", 429)
     code = issue_code(request.user, "email", digits=6)
     notify(request.user, "security", {"message": f"Code de vérification de l'adresse : {code}. Il expire dans 15 minutes."}, ("email",), force=True)
     out = {"sent": True}
@@ -459,6 +462,9 @@ def pin_reset(request):
         return _err("Vérifie d'abord le numéro de téléphone.")
     if channel == "email" and not prof.email_verified_at:
         return _err("Vérifie d'abord l'adresse e-mail.")
+    from .platform_ops import codes_left, sms_budget_ok
+    if not codes_left(request.user, "pin") or (channel == "sms" and not sms_budget_ok(request.user)):
+        return _err("Trop de codes demandés. Réessaie dans une heure.", 429)
     code = issue_code(request.user, "pin", digits=6)
     notify(request.user, "security", {"message": f"Code de renouvellement du PIN : {code}"}, (channel,), force=True)
     out = {"sent": True}
@@ -496,7 +502,11 @@ def account_request(request):
     kind = str(request.data.get("kind", ""))
     if kind not in ("deletion", "closure"):
         return _err("Demande inconnue.")
-    if not request.user.check_password(str(request.data.get("password", ""))):
+    from .platform_ops import PROOF_BLOCKED, check_proof
+    proof = check_proof(request, request.data.get("password", ""))
+    if proof == "blocked":
+        return _err(PROOF_BLOCKED, 429)
+    if proof != "ok":
         return _err("Mot de passe incorrect.")
     open_account_request(request.user, kind, str(request.data.get("note", "")))
     return Response({"ok": True}, status=201)

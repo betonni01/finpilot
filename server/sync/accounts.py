@@ -25,6 +25,13 @@ User = get_user_model()
 ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sans caractères ambigus
 
 
+def _staff(request, perm):
+    """Les anciennes routes /api/admin/ suivent les mêmes rôles et la même double authentification que le portail
+    (sinon un agent du support pouvait supprimer un compte ou obtenir un code de réinitialisation)."""
+    from .platform_views import guard
+    return guard(request, perm)
+
+
 def new_code(n=10):
     return "".join(secrets.choice(ALPHABET) for _ in range(n))
 
@@ -133,17 +140,20 @@ def password_reset_request(request):
     email = normalize_login(str(request.data.get("email", "")))
     channel = "sms" if str(request.data.get("channel", "email")) == "sms" else "email"
     user = User.objects.filter(username=email, is_active=True).first()
+    # Au plus 5 codes par heure pour un compte : la réponse reste la même, rien de plus ne part.
+    if user and PasswordReset.objects.filter(user=user, created_at__gte=timezone.now() - timedelta(hours=1)).count() >= 5:
+        user = None
     if channel == "sms":
         if user:
-            from .platform_ops import notify, profile_of
+            from .platform_ops import notify, profile_of, sms_budget_ok
             prof = profile_of(user)
-            if prof.phone_verified_at:
+            if prof.phone_verified_at and sms_budget_ok(user):
                 code = _create_reset(user)
                 notify(user, "security", {"message": f"Code de réinitialisation FINPILOT : {code}. Il expire dans une heure."}, ("sms",), force=True)
         return Response({"email_enabled": True, "channel": "sms"})
     if not mail_enabled():
         return Response({"email_enabled": False})
-    if user:
+    if user and user.email:  # compte créé avec un numéro : pas d'adresse, même réponse qu'un inconnu
         code = _create_reset(user)
         try:
             send_reset_code(user.email, code, 1)
@@ -196,6 +206,9 @@ def _user_row(u, stats):
 @api_view(["GET"])
 @permission_classes([IsAdminPortal])
 def admin_users(request):
+    _, deny = _staff(request, "users.view")
+    if deny:
+        return deny
     counts = {r["user"]: r["n"] for r in SyncRecord.objects.values("user").annotate(n=Count("id"))}
     usage = {v.user_id: v.usage_bytes for v in Vault.objects.all()}
     stats = {uid: {"records": counts.get(uid, 0), "usage": usage.get(uid, 0)} for uid in set(counts) | set(usage)}
@@ -206,12 +219,25 @@ def admin_users(request):
 @api_view(["PATCH", "DELETE"])
 @permission_classes([IsAdminPortal])
 def admin_user(request, pk):
+    if request.method == "DELETE":
+        need = "users.delete"
+    elif "is_staff" in request.data:
+        need = "roles.manage"
+    else:
+        need = "users.suspend"
+    _, deny = _staff(request, need)
+    if deny:
+        return deny
     u = User.objects.filter(pk=pk).first()
     if not u:
         return Response({"detail": "Introuvable."}, status=404)
     if u.pk == request.user.pk:
         return Response({"detail": "Impossible de modifier ou supprimer ton propre compte ici."}, status=400)
+    if (u.is_superuser or u.is_staff) and not request.user.is_superuser:
+        return Response({"detail": "Seul un super administrateur agit sur un compte de l'équipe."}, status=403)
+    from .platform_ops import audit
     if request.method == "DELETE":
+        audit(request, "user.delete", "user", u.pk)
         u.delete()
         return Response(status=204)
     if "is_active" in request.data:
@@ -220,17 +246,27 @@ def admin_user(request, pk):
             revoke_sessions(u)
     if "is_staff" in request.data:
         u.is_staff = bool(request.data["is_staff"])
+        if not u.is_staff:
+            from .platform_models import AdminMembership
+            AdminMembership.objects.filter(user=u).update(active=False)
     u.save()
+    audit(request, "user.update", "user", u.pk, after={"is_active": u.is_active, "is_staff": u.is_staff})
     return Response(_user_row(u, {}))
 
 
 @api_view(["POST"])
 @permission_classes([IsAdminPortal])
 def admin_reset_code(request, pk):
-    """Code de réinitialisation à transmettre soi-même (valable 24 h), quand aucun e-mail n'est configuré."""
+    """Code de réinitialisation à transmettre soi-même (valable 24 h), quand aucun e-mail n'est configuré.
+    Ce code ouvre le compte : réservé au super administrateur."""
+    _, deny = _staff(request, "roles.manage")
+    if deny:
+        return deny
     u = User.objects.filter(pk=pk, is_active=True).first()
     if not u:
         return Response({"detail": "Introuvable ou désactivé."}, status=404)
+    from .platform_ops import audit
+    audit(request, "user.reset_code", "user", u.pk)
     code = _create_reset(u, hours=24)
     emailed = False
     if mail_enabled():
@@ -246,6 +282,9 @@ def admin_reset_code(request, pk):
 @permission_classes([IsAdminPortal])
 def admin_mail(request):
     """Expéditeur unique de l'application. Les codes partent ensuite vers l'adresse de chaque compte."""
+    _, deny = _staff(request, "settings.view" if request.method == "GET" else "settings.manage")
+    if deny:
+        return deny
     box, _ = Mailbox.objects.get_or_create(pk=1)
     if request.method == "PUT":
         email = str(request.data.get("from_email", "")).strip()
@@ -275,6 +314,9 @@ def _mail_state(box):
 @api_view(["POST"])
 @permission_classes([IsAdminPortal])
 def admin_mail_test(request):
+    _, deny = _staff(request, "settings.manage")
+    if deny:
+        return deny
     if not mail_enabled():
         return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé Resend."}, status=400)
     try:
@@ -287,6 +329,9 @@ def admin_mail_test(request):
 @api_view(["GET", "POST"])
 @permission_classes([IsAdminPortal])
 def admin_invites(request):
+    _, deny = _staff(request, "settings.view" if request.method == "GET" else "settings.manage")
+    if deny:
+        return deny
     if request.method == "POST":
         try:
             uses = max(1, min(1000, int(request.data.get("max_uses", 1))))
@@ -302,5 +347,8 @@ def admin_invites(request):
 @api_view(["DELETE"])
 @permission_classes([IsAdminPortal])
 def admin_invite(request, pk):
+    _, deny = _staff(request, "settings.manage")
+    if deny:
+        return deny
     Invite.objects.filter(pk=pk).update(revoked=True)
     return Response({"ok": True})

@@ -284,6 +284,22 @@ def dev_codes() -> bool:
     return bool(settings.DEBUG or getattr(settings, "FINPILOT_DEV_CODES", False))
 
 
+# Codes envoyés : au plus 5 par heure et 8 par jour vers un même compte (chaque SMS coûte, et un inconnu
+# ne doit pas pouvoir faire pleuvoir les messages sur le téléphone de quelqu'un).
+CODES_PER_HOUR, SMS_PER_DAY = 5, 8
+
+
+def sms_budget_ok(user) -> bool:
+    now = timezone.now()
+    sms = OutboundMessage.objects.filter(user=user, channel="sms")
+    return (sms.filter(created_at__gte=now - timedelta(hours=1)).count() < CODES_PER_HOUR
+            and sms.filter(created_at__gte=now - timedelta(days=1)).count() < SMS_PER_DAY)
+
+
+def codes_left(user, purpose) -> bool:
+    return VerifyCode.objects.filter(user=user, purpose=purpose, created_at__gte=timezone.now() - timedelta(hours=1)).count() < CODES_PER_HOUR
+
+
 def issue_code(user, purpose, digits=6, minutes=15) -> str:
     code = "".join(secrets.choice("0123456789") for _ in range(digits))
     VerifyCode.objects.filter(user=user, purpose=purpose, used=False).update(used=True)
@@ -456,6 +472,25 @@ def gate_login(email: str, ip: str = ""):
     return ""
 
 
+PROOF_MAX, PROOF_MINUTES = 10, 15
+
+
+def check_proof(request, given) -> str:
+    """Routes qui redemandent le mot de passe (changer la clé, effacer, supprimer le compte…) : renvoie "ok", "bad"
+    ou "blocked". Avec une session volée, on ne peut pas essayer des milliers de mots de passe."""
+    mark = f"#preuve:{request.user.pk}"
+    since = timezone.now() - timedelta(minutes=PROOF_MINUTES)
+    if LoginAttempt.objects.filter(email=mark, ok=False, at__gte=since).count() >= PROOF_MAX:
+        return "blocked"
+    if request.user.check_password(str(given or "")):
+        return "ok"
+    LoginAttempt.objects.create(email=mark, ok=False, ip=client_ip(request))
+    return "bad"
+
+
+PROOF_BLOCKED = f"Trop d'essais de mot de passe. Réessaie dans {PROOF_MINUTES} minutes."
+
+
 def note_login_failure(request, email: str):
     try:
         LoginAttempt.objects.create(email=email.strip().lower()[:200], ok=False, ip=client_ip(request))
@@ -530,6 +565,12 @@ def apply_promo(amount, currency, plan, code: str):
     elif promo.amount_off and (not promo.currency or promo.currency == currency):
         amount = max(0, amount - promo.amount_off)
     return amount, promo, ""
+
+
+def take_promo(promo) -> bool:
+    """Compte une utilisation du code, sans dépasser le maximum même avec deux demandes simultanées."""
+    from django.db.models import F, Q
+    return bool(PromoCode.objects.filter(pk=promo.pk).filter(Q(max_uses=0) | Q(uses__lt=F("max_uses"))).update(uses=F("uses") + 1))
 
 
 def current_subscription(user):
@@ -828,11 +869,15 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         prof.save(update_fields=["trialed"])
         SubscriptionEvent.objects.create(subscription=sub, kind="trial", new=end.date().isoformat())
         return {"trial": True, "subscription": sub_public(sub)}, ""
+    if promo and not take_promo(promo):
+        return None, "Ce code a atteint son nombre d'utilisations."
     if amount == 0:
         sub = current_subscription(user) or Subscription(user=user, payer_email=user.email, started_at=timezone.now())
-        sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "active", "free"
+        sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "active", "promo" if promo else "free"
         sub.country, sub.currency, sub.price_amount = country, row.currency, 0
-        sub.current_period_end = None
+        # Une formule payante offerte par un code dure une période, pas pour toujours.
+        sub.current_period_end = add_cycle(timezone.now(), cycle) if promo else None
+        sub.grace_until, sub.cancel_at_period_end = None, False
         sub.save()
         return {"subscription": sub_public(sub)}, ""
     if not phone and method != "card":

@@ -112,10 +112,18 @@ def keyinfo(request):
         if v.wrapped_key and not request.data.get("replace"):
             return Response({"detail": "Une clé existe déjà pour ce compte."}, status=409)
         # Remplacer la clé rend les données illisibles pour les autres appareils : le mot de passe est exigé, pas seulement la session.
-        if v.wrapped_key and not request.user.check_password(str(request.data.get("proof", ""))):
-            return Response({"detail": "Mot de passe requis pour changer la clé."}, status=403)
+        if v.wrapped_key:
+            from .platform_ops import PROOF_BLOCKED, check_proof
+            proof = check_proof(request, request.data.get("proof", ""))
+            if proof == "blocked":
+                return Response({"detail": PROOF_BLOCKED}, status=429)
+            if proof != "ok":
+                return Response({"detail": "Mot de passe requis pour changer la clé."}, status=403)
         salt, wrapped = str(request.data.get("salt", "")), str(request.data.get("wrapped", ""))
-        it = int(request.data.get("iter", 600_000))
+        try:
+            it = int(request.data.get("iter", 600_000))
+        except (TypeError, ValueError):
+            return Response({"detail": "Paramètres de clé invalides."}, status=400)
         if not salt or not wrapped or it < 100_000:
             return Response({"detail": "Paramètres de clé invalides."}, status=400)
         v.kdf_salt, v.kdf_iter, v.wrapped_key = salt, it, wrapped
@@ -155,6 +163,8 @@ def push(request):
         with transaction.atomic():
             v = Vault.objects.select_for_update().get_or_create(user=request.user)[0]
             for r in records:
+                if not isinstance(r, dict):
+                    raise _PushAbort("Enregistrement invalide.", 400)
                 table, key = str(r.get("table", "")), str(r.get("key", ""))
                 if not TABLE_RE.match(table) or not key or len(key) > 128:
                     raise _PushAbort(f"Enregistrement invalide : {table}/{key}", 400)
@@ -187,7 +197,11 @@ def push(request):
 @api_view(["POST"])
 def reset_data(request):
     """Efface les données synchronisées (la clé est conservée sauf demande). Demande le mot de passe, pas seulement la session."""
-    if not request.user.check_password(str(request.data.get("proof", ""))):
+    from .platform_ops import PROOF_BLOCKED, check_proof
+    proof = check_proof(request, request.data.get("proof", ""))
+    if proof == "blocked":
+        return Response({"detail": PROOF_BLOCKED}, status=429)
+    if proof != "ok":
         return Response({"detail": "Mot de passe incorrect."}, status=403)
     SyncRecord.objects.filter(user=request.user).delete()
     v = _vault(request.user)
@@ -209,7 +223,11 @@ def logout_all(request):
 @api_view(["POST"])
 def change_password(request):
     user = request.user
-    if not user.check_password(str(request.data.get("old_password", ""))):
+    from .platform_ops import PROOF_BLOCKED, check_proof
+    proof = check_proof(request, request.data.get("old_password", ""))
+    if proof == "blocked":
+        return Response({"detail": PROOF_BLOCKED}, status=429)
+    if proof != "ok":
         return Response({"detail": "Mot de passe actuel incorrect."}, status=400)
     new = str(request.data.get("new_password", ""))
     try:
@@ -231,7 +249,11 @@ def change_password(request):
 
 @api_view(["DELETE"])
 def delete_account(request):
-    if not request.user.check_password(str(request.data.get("password", ""))):
+    from .platform_ops import PROOF_BLOCKED, check_proof
+    proof = check_proof(request, request.data.get("password", ""))
+    if proof == "blocked":
+        return Response({"detail": PROOF_BLOCKED}, status=429)
+    if proof != "ok":
         return Response({"detail": "Mot de passe incorrect."}, status=400)
     request.user.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)
@@ -269,6 +291,10 @@ def subscribe(request):
     keys = sub.get("keys") or {}
     if not _push_host_ok(endpoint) or not keys.get("p256dh") or not keys.get("auth") or len(endpoint) > 1000:
         return Response({"detail": "Abonnement invalide."}, status=400)
+    # Un abonnement d'un autre compte ne change de propriétaire que depuis le même navigateur (mêmes clés).
+    other = PushSubscription.objects.filter(endpoint=endpoint).exclude(user=request.user).first()
+    if other and (other.p256dh != keys["p256dh"] or other.auth != keys["auth"]):
+        return Response({"detail": "Abonnement invalide."}, status=409)
     PushSubscription.objects.update_or_create(endpoint=endpoint, defaults={"user": request.user, "p256dh": keys["p256dh"], "auth": keys["auth"], "device": str(request.data.get("device", ""))[:64]})
     return Response({"ok": True}, status=201)
 

@@ -33,7 +33,7 @@ from .platform_ops import (
     gate_login, instructions, issue_code, mask_phone, member_of, mfa_token_for, mfa_token_ok, new_totp_secret,
     note_login_failure, note_login_success,
     notify, open_account_request, price_for, profile_of, provider_public, public_tx, report_rows,
-    new_reference, otpauth_uri, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, test_payments_allowed, token_portal, totp_ok,
+    new_reference, otpauth_uri, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, test_payments_allowed, token_portal, totp_ok, totp_take,
 )
 from .secrets import hint, open_secret, seal
 from .throttles import AuthThrottle
@@ -114,7 +114,7 @@ def pilot_login(request):
     code = request.data.get("code", "")
     if not str(code).strip():
         return _err("Code d'authentification requis.", 401)
-    if not totp_ok(open_secret(member.totp_enc), code):
+    if not totp_take(user, open_secret(member.totp_enc), code):
         note_login_failure(request, username)
         return _err("Code incorrect.", 401)
     refresh = RefreshToken.for_user(user)
@@ -1160,7 +1160,7 @@ def mfa_confirm(request):
     if not member or not member.totp_pending_enc:
         return _err("Lance d'abord la configuration.")
     secret = open_secret(member.totp_pending_enc)
-    if not totp_ok(secret, request.data.get("code", "")):
+    if not totp_take(request.user, secret, request.data.get("code", "")):
         return _err("Code incorrect.")
     member.totp_enc = member.totp_pending_enc
     member.totp_pending_enc = ""
@@ -1183,7 +1183,7 @@ def mfa_verify(request):
     member = member_of(request.user)
     if not member or not member.totp_enabled:
         return _err("Double authentification inactive.")
-    if not totp_ok(open_secret(member.totp_enc), request.data.get("code", "")):
+    if not totp_take(request.user, open_secret(member.totp_enc), request.data.get("code", "")):
         return _err("Code incorrect.")
     return Response({"token": mfa_token_for(request.user)})
 

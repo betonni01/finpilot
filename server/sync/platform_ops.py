@@ -429,6 +429,15 @@ def totp_ok(secret_b32: str, code: str) -> bool:
     return any(hmac.compare_digest(totp_now(secret_b32, d), code) for d in (-1, 0, 1))
 
 
+def totp_take(user, secret_b32: str, code: str) -> bool:
+    """Comme totp_ok, mais un code accepté ne resert pas : un code vu par-dessus l'épaule ne rouvre pas le portail."""
+    from django.core.cache import cache
+    digits = "".join(ch for ch in str(code or "") if ch.isdigit())
+    if not totp_ok(secret_b32, digits):
+        return False
+    return cache.add(f"finpilot-totp-used:{user.pk}:{digits}", 1, timeout=120)
+
+
 def new_totp_secret() -> str:
     return base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
 
@@ -717,6 +726,9 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
     if not method:
         return None, "Ce moyen de paiement n'est pas disponible dans ce pays."
     provider = method.provider
+    if provider.code == "fedapay" and currency.upper() != "XOF":
+        # FedaPay n'accepte que le franc CFA (XOF) : jamais de montant en centimes d'euro envoyé comme des euros.
+        return None, "Le paiement par carte n'est possible qu'en francs CFA pour le moment."
     if provider.mode == "test" and not test_payments_allowed(user):
         return None, "Ce moyen de paiement n'est pas disponible dans ce pays."
     if provider.mode == "live" and not provider.webhook_enc and provider.code != "fedapay":

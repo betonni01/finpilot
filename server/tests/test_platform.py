@@ -206,7 +206,7 @@ def test_admin_login_requires_authenticator():
     assert session.get("/api/pilotage/dashboard/").status_code == 200
     missing = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD}, format="json")
     assert missing.status_code == 401
-    again = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": totp_now(first.data["secret"])}, format="json")
+    again = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": totp_now(first.data["secret"], 1)}, format="json")
     assert again.status_code == 200 and again.data.get("mfa") and not again.data.get("enrollment")
 
 

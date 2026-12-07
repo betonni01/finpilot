@@ -131,3 +131,30 @@ def test_malformed_input_gives_400_not_500():
     c = auth(reg("m@x.fr"))
     assert c.put("/api/sync/keyinfo/", {"salt": "s", "wrapped": "w", "iter": "abc"}, format="json").status_code == 400
     assert c.post("/api/sync/push/", {"records": ["pas un objet"]}, format="json").status_code == 400
+
+
+@pytest.mark.django_db
+def test_totp_code_cannot_be_replayed():
+    """Un code de double authentification déjà utilisé ne rouvre pas le portail."""
+    from sync.platform_ops import open_secret, totp_now
+    reg("admin@x.fr")
+    portal("admin@x.fr")
+    member = AdminMembership.objects.get(user__username="admin@x.fr")
+    code = totp_now(open_secret(member.totp_enc), 1)  # pas encore utilisé (l'activation a pris le code courant)
+    first = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": code}, format="json")
+    replay = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": code}, format="json")
+    assert first.status_code == 200
+    assert replay.status_code == 401
+
+
+@pytest.mark.django_db
+def test_card_payment_only_in_cfa_francs():
+    """FedaPay n'accepte que le franc CFA : pas de prix en centimes d'euro envoyé comme des euros."""
+    from sync.platform_models import PaymentProvider
+    from sync.platform_ops import ensure_catalog
+    ensure_catalog()
+    PaymentProvider.objects.filter(code="fedapay").update(active=True)
+    c = auth(reg("fr@x.fr"))
+    r = c.post("/api/billing/subscribe/", {"plan": "pro", "cycle": "monthly", "country": "FR", "method": "card"}, format="json")
+    assert r.status_code == 400 and "francs CFA" in r.data["detail"]
+

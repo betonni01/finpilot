@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home as HomeIcon, Link2, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { useData } from '../state';
+import { activeProfile } from '../db/profiles';
 import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Progress, Select, Skeleton, Toggle, cx, useUI } from '../ui/ui';
 import { Upsell } from '../ui/PlanGate';
 import { refreshPlan } from '../plan';
@@ -63,7 +64,8 @@ export default function Famille() {
     const sc = good && s.family ? readSettings(good.key, s.family.payload)?.currency : null;
     if (s.family?.owner && sc && s.family.currency !== sc) syncFamilyCurrency(sc).then(() => getFamily().then(setSt)).catch(() => {});
     // Chacun donne son prénom à la famille (chiffré), pour qu'on voie « Awa » et non un numéro.
-    const mine = (data.settings.userName ?? '').trim();
+    const prof = activeProfile().name;
+    const mine = (data.settings.userName || (prof !== 'Mon profil' ? prof : '')).trim();
     if (good && s.family && mine) {
       readNames(good.key, s.family);
       if (who(s.family.me) !== mine) saveMyName(good.key, mine).then((f) => setSt((x) => (x ? { ...x, family: f } : x))).catch(() => {});
@@ -233,7 +235,7 @@ export default function Famille() {
           <ul className="space-y-1.5 text-sm">{fam.members.map((m) => (
             <li key={m.email} className="flex items-center justify-between gap-2">
               <span className="truncate" title={m.email}>{who(m.email)}{limitFor(settings, m.email) > 0 && <span className="ml-1 text-xs text-slate-500">· {fmt(limitFor(settings, m.email), cur)}/{PERIOD_WORDS[periodFor(settings, m.email)].per}</span>}{m.owner && <Badge tone="green" className="ml-2">créateur</Badge>}{m.status === 'pending' && <Badge tone="gold" className="ml-2">invité</Badge>}</span>
-              {fam.owner && !m.owner && <button aria-label={`Retirer ${m.email}`} className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: `Retirer ${m.email} ?`, danger: true }))) return; await uninvite(m.email); load(); }}><Trash2 size={15} /></button>}
+              {fam.owner && !m.owner && <button aria-label={`Retirer ${who(m.email)}`} className="p-1 text-slate-500 hover:text-rose-600" onClick={async () => { if (!(await ui.confirm({ title: `Retirer ${who(m.email)} ?`, danger: true }))) return; await uninvite(m.email); load(); }}><Trash2 size={15} /></button>}
             </li>))}</ul>
           {fam.owner && fam.members.length < fam.max && (
             <form className="mt-3 flex gap-2" onSubmit={async (e) => { e.preventDefault(); try { await invite(email.trim()); setLastInvite(email.trim()); setEmail(''); load(); } catch (err) { ui.toast((err as Error).message, 'err'); } }}>
@@ -289,8 +291,8 @@ export default function Famille() {
           <div className="space-y-2">
             <p className="text-xs text-slate-500">{who(fam.owner_email)} t'a donné le droit de régler les plafonds. Ton plafond et le sien restent réglés par lui.</p>
             {fam.members.filter((m) => !m.owner && m.email !== fam.me && m.status === 'active').map((m) => (
-              <div key={m.email} className="grid grid-cols-[1fr_8.5rem_7rem] items-center gap-2">
-                <span className="truncate text-sm font-medium">{who(m.email)}</span>
+              <div key={m.email} className="grid grid-cols-[1fr_8rem] items-center gap-x-2 gap-y-1">
+                <span className="col-span-2 truncate text-sm font-medium">{who(m.email)}</span>
                 <MoneyInput value={lims[m.email] ?? null} onChange={(v) => setLims((x) => ({ ...x, [m.email]: v }))} currency={cur} placeholder="Aucun" />
                 <Select aria-label={`Période du plafond de ${who(m.email)}`} value={pers[m.email] ?? 'day'} onChange={(e) => setPers((x) => ({ ...x, [m.email]: e.target.value as LimitPeriod }))} options={[{ value: 'day', label: 'par jour' }, { value: 'week', label: 'par semaine' }, { value: 'month', label: 'par mois' }]} />
               </div>
@@ -325,8 +327,8 @@ export default function Famille() {
             <div className="text-sm font-semibold">Plafond de dépense</div>
             <p className="text-xs text-slate-500">Par jour, par semaine (du lundi au dimanche) ou par mois. Une fois son plafond atteint, la personne ne peut plus dépenser jusqu'à la période suivante. Laisse vide pour ne pas limiter.</p>
             {fam.members.map((m) => (
-              <div key={m.email} className="grid grid-cols-[1fr_8.5rem_7rem] items-center gap-2">
-                <span className="truncate text-sm font-medium">{m.owner ? `${who(m.email)} (toi)` : who(m.email)}</span>
+              <div key={m.email} className="grid grid-cols-[1fr_8rem] items-center gap-x-2 gap-y-1">
+                <span className="col-span-2 truncate text-sm font-medium">{m.owner ? `${who(m.email)} (toi)` : who(m.email)}</span>
                 <MoneyInput value={lims[m.email] ?? null} onChange={(v) => setLims((x) => ({ ...x, [m.email]: v }))} currency={cur} placeholder="Aucun" />
                 <Select aria-label={`Période du plafond de ${who(m.email)}`} value={pers[m.email] ?? 'day'} onChange={(e) => setPers((x) => ({ ...x, [m.email]: e.target.value as LimitPeriod }))} options={[{ value: 'day', label: 'par jour' }, { value: 'week', label: 'par semaine' }, { value: 'month', label: 'par mois' }]} />
               </div>
@@ -335,7 +337,7 @@ export default function Famille() {
           <div className="space-y-2 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
             <div className="text-sm font-semibold">Qui tient la caisse</div>
             <p className="text-xs text-slate-500">Les membres envoient leur part directement sur son numéro Mobile Money, puis cette personne confirme. FinPilot ne touche pas l'argent.</p>
-            <Field label="Membre"><Select value={holder} onChange={(e) => setHolder(e.target.value)} options={fam.members.filter((m) => m.status === 'active').map((m) => ({ value: m.email, label: m.owner ? `${m.email} (toi)` : m.email }))} /></Field>
+            <Field label="Membre"><Select value={holder} onChange={(e) => setHolder(e.target.value)} options={fam.members.filter((m) => m.status === 'active').map((m) => ({ value: m.email, label: m.owner ? `${who(m.email)} (toi)` : who(m.email) }))} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Nom affiché"><Input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="ex. Maman" /></Field>
               <Field label="Réseau"><Select value={op} onChange={(e) => setOp(e.target.value as MomoOperator)} options={Object.entries(OPERATORS).map(([value, o]) => ({ value, label: o.label }))} /></Field>

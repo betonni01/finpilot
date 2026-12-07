@@ -16,7 +16,7 @@ const NOW = { day: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois-ci' } a
  * Cagnotte de la famille : les parents versent, chacun paie un vendeur avec son numéro Mobile Money.
  * L'enfant n'a pas d'argent sur lui ; le serveur applique le plafond (jour, semaine ou mois), l'accord d'un parent et le blocage.
  */
-export function FamilyPot({ fam, onSettings }: { fam: FamilyInfo; onSettings?: () => void }) {
+export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSettings?: () => void; onFcfa?: () => void }) {
   const ui = useUI();
   const [st, setSt] = useState<PotState | null>(null);
   const [pay, setPay] = useState<null | 'achat' | 'transfert'>(null);
@@ -49,8 +49,8 @@ export function FamilyPot({ fam, onSettings }: { fam: FamilyInfo; onSettings?: (
     return (
       <div className="soft space-y-2 rounded-3xl bg-white p-5 dark:bg-panel">
         <div className="flex items-center gap-2 text-sm font-bold"><Wallet size={16} />Cagnotte de la famille</div>
-        <p className="text-sm text-slate-500">La cagnotte fonctionne en francs CFA. {onSettings ? "Choisis le FCFA comme devise de la famille pour l'utiliser." : `Demande à ${who(fam.owner_email)} de choisir le FCFA comme devise de la famille.`}</p>
-        {onSettings && <Button size="sm" onClick={onSettings}>Choisir la devise</Button>}
+        <p className="text-sm text-slate-500">{onFcfa || onSettings ? 'Elle marche en FCFA.' : `Elle marche en FCFA : demande à ${who(fam.owner_email)} de passer la famille en FCFA.`}</p>
+        {onFcfa ? <Button size="sm" variant="primary" onClick={onFcfa}>Passer en FCFA</Button> : onSettings && <Button size="sm" onClick={onSettings}>Choisir la devise</Button>}
       </div>
     );
   }

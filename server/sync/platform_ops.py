@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, F, Sum
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -309,15 +309,12 @@ def issue_code(user, purpose, digits=6, minutes=15) -> str:
 
 def take_code(user, purpose, code) -> bool:
     row = VerifyCode.objects.filter(user=user, purpose=purpose, used=False, expires_at__gt=timezone.now()).order_by("-created_at").first()
-    if not row or row.attempts >= 5:
+    # Essai compté avant la vérification, en une écriture : pas de rafale d'essais en parallèle.
+    if not row or not VerifyCode.objects.filter(pk=row.pk, used=False, attempts__lt=5).update(attempts=F("attempts") + 1):
         return False
     if not check_password(str(code).strip(), row.code_hash):
-        row.attempts += 1
-        row.save(update_fields=["attempts"])
         return False
-    row.used = True
-    row.save(update_fields=["used"])
-    return True
+    return bool(VerifyCode.objects.filter(pk=row.pk, used=False).update(used=True))
 
 
 def _render(kind, channel, ctx) -> tuple[str, str]:
@@ -489,11 +486,13 @@ def check_proof(request, given) -> str:
     ou "blocked". Avec une session volée, on ne peut pas essayer des milliers de mots de passe."""
     mark = f"#preuve:{request.user.pk}"
     since = timezone.now() - timedelta(minutes=PROOF_MINUTES)
-    if LoginAttempt.objects.filter(email=mark, ok=False, at__gte=since).count() >= PROOF_MAX:
+    # L'essai est noté avant la vérification : une rafale d'essais envoyés en même temps est comptée en entier.
+    row = LoginAttempt.objects.create(email=mark, ok=False, ip=client_ip(request))
+    if LoginAttempt.objects.filter(email=mark, ok=False, at__gte=since).count() > PROOF_MAX:
         return "blocked"
     if request.user.check_password(str(given or "")):
+        row.delete()
         return "ok"
-    LoginAttempt.objects.create(email=mark, ok=False, ip=client_ip(request))
     return "bad"
 
 

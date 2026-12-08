@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, F
 from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
@@ -175,22 +175,23 @@ def password_reset_confirm(request):
     if not user:
         return err
     r = PasswordReset.objects.filter(user=user, used=False, expires_at__gt=timezone.now()).order_by("-created_at").first()
-    if not r or r.attempts >= 5:
+    # L'essai est compté AVANT la vérification, en une seule écriture : 100 essais envoyés en même temps
+    # ne passent pas plus que 5 (sinon chacun lirait « 0 essai » avant que les autres soient comptés).
+    if not r or not PasswordReset.objects.filter(pk=r.pk, used=False, attempts__lt=5).update(attempts=F("attempts") + 1):
         return err
     if not check_password(code, r.code_hash):
-        r.attempts += 1
-        r.save(update_fields=["attempts"])
         return err
     try:
         password_validation.validate_password(new, user)
     except ValidationError as e:
         return Response({"detail": " ".join(e.messages)}, status=400)
+    # Un code ne sert qu'une fois, même si deux demandes arrivent ensemble.
+    if not PasswordReset.objects.filter(pk=r.pk, used=False).update(used=True):
+        return err
     user.set_password(new)
     user.save()
     from .models import LegacyPassword
     LegacyPassword.objects.filter(user=user).delete()
-    r.used = True
-    r.save(update_fields=["used"])
     revoke_sessions(user)
     # Vol de carte SIM : le pirate reçoit le code par SMS. La cagnotte attend 48 h, les autres parents sont prévenus.
     from .hold import HOLD_RESET, start_hold

@@ -103,6 +103,8 @@ class Profile(models.Model):
     phone = models.CharField(max_length=24, blank=True)
     # Famille affichée en ce moment (le compte peut en avoir plusieurs) ; vide = la première.
     active_family = models.CharField(max_length=64, blank=True, default="")
+    # Téléphones déjà connus (empreinte de l'identifiant d'appareil) : s'y reconnecter ne met pas la cagnotte en pause.
+    known_devices = models.JSONField(default=list, blank=True)
     phone_verified_at = models.DateTimeField(null=True, blank=True)
     email_verified_at = models.DateTimeField(null=True, blank=True)
     country = models.ForeignKey(Country, null=True, blank=True, on_delete=models.SET_NULL)

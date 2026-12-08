@@ -136,17 +136,27 @@ export interface ConnectOpts {
   restart?: boolean;
 }
 
+/** Identifiant de ce téléphone (tiré au hasard une fois) : le serveur reconnaît un appareil déjà utilisé. */
+export function deviceId(): string {
+  const K = 'finpilot-device';
+  try {
+    let v = localStorage.getItem(K);
+    if (!v) { v = (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9-]/g, '') + '-' + Math.random().toString(36).slice(2, 10); localStorage.setItem(K, v); }
+    return v;
+  } catch { return ''; }
+}
+
 async function login(server: string, id: string, password: string) {
   const secret = await authSecret(password, id);
   try {
-    return await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret }) });
+    return await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret, device: deviceId() }) });
   } catch (e) {
     // Seul un compte créé avant la connexion simplifiée (le serveur le signale) reçoit le mot de passe tel quel, une seule fois.
     if (!(e instanceof ApiError) || e.status !== 401 || !e.data.legacy) throw e;
     // Compte créé avant la connexion simplifiée : le serveur connaît encore le mot de passe lui-même. On le remplace par le dérivé.
-    const old = await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password }) }).catch(() => { throw e; });
+    const old = await raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password, device: deviceId() }) }).catch(() => { throw e; });
     await raw(server, '/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: password, new_password: secret }) }, old.access);
-    return raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret }) });
+    return raw(server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: secret, device: deviceId() }) });
   }
 }
 
@@ -154,7 +164,7 @@ export async function connect(o: ConnectOpts): Promise<'new' | 'joined'> {
   const server = o.server.replace(/\/$/, '');
   const id = normalizeLogin(o.login);
   const tokens = o.create
-    ? await raw(server, '/auth/register/', { method: 'POST', body: JSON.stringify({ email: id, password: await authSecret(o.password, id), invite: o.invite ?? '' }) })
+    ? await raw(server, '/auth/register/', { method: 'POST', body: JSON.stringify({ email: id, password: await authSecret(o.password, id), invite: o.invite ?? '', device: deviceId() }) })
     : await login(server, id, o.password);
   const prev = await getConfig();
   // la synchro automatique reste coupée tant que la clé n'est pas en place
@@ -214,7 +224,7 @@ export async function changePassword(oldPassword: string, newPassword: string) {
   const info = await api('/sync/keyinfo/');
   if (info.has_key) await unwrapKey(oldPassword, info).catch(() => { throw new Error('Mot de passe actuel incorrect.'); });
   await api('/auth/password/', { method: 'POST', body: JSON.stringify({ old_password: await authSecret(oldPassword, id), new_password: await authSecret(newPassword, id) }) });
-  const t = await raw(c.server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: await authSecret(newPassword, id) }) });
+  const t = await raw(c.server, '/auth/token/', { method: 'POST', body: JSON.stringify({ username: id, password: await authSecret(newPassword, id), device: deviceId() }) });
   await setConfig({ access: t.access, refresh: t.refresh });
   await api('/sync/keyinfo/', { method: 'PUT', body: JSON.stringify({ ...(await wrapKey(newPassword, key)), replace: true, proof: await authSecret(newPassword, id) }) });
 }

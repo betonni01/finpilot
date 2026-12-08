@@ -56,10 +56,14 @@ class LoginView(TokenObtainPairView):
             note_login_failure(request, username)
         elif response.status_code < 300:
             note_login_success(request, username, (response.data or {}).get("refresh"))
-            from .hold import HOLD_LOGIN, start_hold
+            from .hold import HOLD_LOGIN, known_device, remember_device, start_hold
             u = User.objects.filter(username=username).first()
             if u:
-                start_hold(u, HOLD_LOGIN, "Nouvelle connexion")
+                # Se reconnecter sur son propre téléphone ne bloque rien ; un nouvel appareil (SIM volée, faux site) oui.
+                device = request.data.get("device")
+                if not known_device(u, device):
+                    start_hold(u, HOLD_LOGIN, "Connexion depuis un nouvel appareil")
+                remember_device(u, device)
         return response
 
 
@@ -105,6 +109,8 @@ def register(request):
     except ValueError as e:
         return Response({"detail": str(e)}, status=400)
     LoginAttempt.objects.create(email=SIGNUP_MARK, ok=True, ip=ip)
+    from .hold import remember_device
+    remember_device(user, request.data.get("device"))
     refresh = RefreshToken.for_user(user)
     return Response({"access": str(refresh.access_token), "refresh": str(refresh), "is_staff": user.is_staff}, status=201)
 

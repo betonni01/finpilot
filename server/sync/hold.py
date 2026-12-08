@@ -69,6 +69,36 @@ def _warn_family(user, why, until):
                                          "Si ce n'est pas toi, préviens tout de suite un parent."}, ("app", "email"), force=True)
 
 
+MAX_DEVICES = 10
+
+
+def _device_hash(raw) -> str:
+    import hashlib
+    raw = str(raw or "")
+    if not 16 <= len(raw) <= 128:
+        return ""
+    return hashlib.sha256(("finpilot-device|" + raw).encode()).hexdigest()
+
+
+def known_device(user, raw) -> bool:
+    from .platform_models import Profile
+    h = _device_hash(raw)
+    p = Profile.objects.filter(user=user).only("known_devices").first()
+    return bool(h and p and h in (p.known_devices or []))
+
+
+def remember_device(user, raw):
+    """Retient ce téléphone pour ce compte (les 10 derniers)."""
+    from .platform_models import Profile
+    h = _device_hash(raw)
+    if not h:
+        return
+    p, _ = Profile.objects.get_or_create(user=user)
+    devices = [d for d in (p.known_devices or []) if d != h] + [h]
+    p.known_devices = devices[-MAX_DEVICES:]
+    p.save(update_fields=["known_devices"])
+
+
 def guarded_change(before: dict, fam) -> bool:
     """Vrai si un réglage protégé a changé, ou si quelqu'un a été débloqué."""
     for f in GUARDED:

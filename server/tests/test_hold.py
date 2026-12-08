@@ -49,7 +49,7 @@ def test_new_login_pauses_the_pot_and_warns_the_other_parent():
     assert pirate.put("/api/family/", {"payload": "QUJDRA"}, format="json").status_code == 200
 
     # Maman est prévenue, et peut payer et bloquer le compte de papa.
-    assert Notice.objects.filter(user__username="maman@x.fr", body__contains="Nouvelle connexion").exists()
+    assert Notice.objects.filter(user__username="maman@x.fr", body__contains="nouvel appareil").exists()
     assert maman.post("/api/family/pot/spend/", {"proof": PWD, "amount": 500, "phone": VENDEUR}, format="json").status_code == 201
 
     # Le délai passé, papa paie normalement.
@@ -93,3 +93,19 @@ def test_signup_does_not_pause_the_pot():
     topup_sandbox(papa, 5000)
     assert kid.get("/api/family/pot/").data["hold_until"] is None
     assert kid.post("/api/family/pot/spend/", {"proof": PWD, "amount": 500, "phone": VENDEUR}, format="json").status_code == 201
+
+
+@pytest.mark.django_db
+def test_logging_in_again_on_a_known_phone_does_not_pause():
+    """Beto, 8 déc : se reconnecter sur son propre téléphone ne doit pas bloquer la cagnotte 24 h."""
+    APIClient().post("/api/auth/register/", {"email": "papa@x.fr", "password": PWD, "device": "telephone-de-papa-0001"}, format="json")
+    r = APIClient().post("/api/auth/token/", {"username": "papa@x.fr", "password": PWD, "device": "telephone-de-papa-0001"}, format="json")
+    assert r.status_code == 200
+    assert Profile.objects.get(user__username="papa@x.fr").pot_hold_until is None
+    # Un autre appareil (SIM volée, faux site) : pause.
+    APIClient().post("/api/auth/token/", {"username": "papa@x.fr", "password": PWD, "device": "telephone-du-pirate-99"}, format="json")
+    assert Profile.objects.get(user__username="papa@x.fr").pot_hold_until is not None
+    # Sans identifiant d'appareil (ancienne version de l'app) : pause aussi.
+    end_hold("papa@x.fr")
+    APIClient().post("/api/auth/token/", {"username": "papa@x.fr", "password": PWD}, format="json")
+    assert Profile.objects.get(user__username="papa@x.fr").pot_hold_until > timezone.now()

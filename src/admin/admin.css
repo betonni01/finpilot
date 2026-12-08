@@ -382,3 +382,9 @@
 .admin-notif p { margin: 2px 0 0; color: #475569; font-size: 12px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 1100px) { .admin-compose { grid-template-columns: 1fr; } .admin-preview { position: static; max-width: 340px; } }
 @media (max-width: 560px) { .admin-channels { grid-template-columns: 1fr; } .admin-seg { display: flex; } .admin-seg button { flex: 1; justify-content: center; } }
+
+/* Listes déroulantes : options lisibles en clair comme en sombre (la liste native ne suit pas toujours le thème). */
+.admin-root select { cursor: pointer; }
+.admin-root select option, .admin-root select optgroup { background-color: var(--panel); color: var(--ink); }
+.admin-root select option:checked { background-color: var(--accent-soft); color: var(--ink); }
+.admin-root select:disabled { cursor: default; opacity: .6; }

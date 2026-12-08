@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, Bell, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Menu, RefreshCw, ScrollText, Search, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Activity, ArrowUpRight, Bell, CheckCircle2, ChevronsLeft, ChevronsRight, Moon, Sun, X, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Menu, RefreshCw, ScrollText, Search, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
-import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
+import { adminApi, adminServer, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
 import logoMark from '../assets/logo-mark.webp';
 
@@ -54,34 +54,6 @@ const dayLabel = (value: unknown) => {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}` : String(value);
 };
 
-function Trend({ data, xKey, yKey, color, kind }: { data: Record<string, unknown>[]; xKey: string; yKey: string; color: string; kind: 'line' | 'bar' }) {
-  if (!data.length) return <p className="text-sm text-slate-500">Pas encore de données sur cette période.</p>;
-  const axis = { fontSize: 11, fill: '#64748b' };
-  return (
-    <div className="h-64 w-full">
-      <ResponsiveContainer width="100%" height="100%">
-        {kind === 'line' ? (
-          <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.18} vertical={false} />
-            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={24} tickFormatter={dayLabel} />
-            <YAxis tick={axis} tickLine={false} axisLine={false} width={56} allowDecimals={false} />
-            <Tooltip labelFormatter={(v) => dayLabel(v)} />
-            <Line type="monotone" dataKey={yKey} stroke={color} strokeWidth={2} dot={false} isAnimationActive={false} />
-          </LineChart>
-        ) : (
-          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.18} vertical={false} />
-            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={16} tickFormatter={dayLabel} />
-            <YAxis tick={axis} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
-            <Tooltip labelFormatter={(v) => dayLabel(v)} />
-            <Bar dataKey={yKey} fill={color} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
-          </BarChart>
-        )}
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 function usePilot(path: string) {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState('');
@@ -91,6 +63,176 @@ function usePilot(path: string) {
   }, [path]);
   useEffect(() => { load(); }, [load]);
   return { data, err, load };
+}
+
+const tip = {
+  contentStyle: { borderRadius: 12, border: '1px solid var(--line)', background: 'var(--panel)', color: 'var(--ink)', boxShadow: '0 12px 30px -12px rgba(15,23,42,.25)', fontSize: 12, padding: '8px 12px' },
+  labelStyle: { color: 'var(--muted)', fontWeight: 600, marginBottom: 2 },
+};
+const NAMES: Record<string, string> = { inscriptions: 'Inscriptions', montant: 'Montant', n: 'Nombre' };
+
+function Trend({ data, xKey, yKey, color, kind, unit }: { data: Record<string, unknown>[]; xKey: string; yKey: string; color: string; kind: 'line' | 'bar'; unit?: string }) {
+  if (!data.length) return <p className="admin-muted">Pas encore de données sur cette période.</p>;
+  const axis = { fontSize: 11, fill: '#8a97a8' };
+  const id = `g-${yKey}-${color.replace('#', '')}`;
+  const fmtV = (v: unknown) => [`${Number(v).toLocaleString('fr-FR')}${unit ? ` ${unit}` : ''}`, NAMES[yKey] ?? yKey] as [string, string];
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        {kind === 'line' ? (
+          <AreaChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.22} /><stop offset="100%" stopColor={color} stopOpacity={0} /></linearGradient></defs>
+            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
+            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={24} tickFormatter={dayLabel} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={56} allowDecimals={false} tickFormatter={(v) => Number(v).toLocaleString('fr-FR')} />
+            <Tooltip {...tip} cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }} labelFormatter={(v) => dayLabel(v)} formatter={fmtV} />
+            <Area type="monotone" dataKey={yKey} stroke={color} strokeWidth={2} fill={`url(#${id})`} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
+          </AreaChart>
+        ) : (
+          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
+            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={16} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
+            <Tooltip {...tip} cursor={{ fill: 'rgba(148,163,184,.12)' }} formatter={fmtV} />
+            <Bar dataKey={yKey} fill={color} radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
+          </BarChart>
+        )}
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/** Mini courbe sous un chiffre clé. */
+function Spark({ data, k, color }: { data: Record<string, unknown>[]; k: string; color: string }) {
+  if (!data?.length) return null;
+  const id = `s-${k}`;
+  return (
+    <div className="admin-spark">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
+          <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.25} /><stop offset="100%" stopColor={color} stopOpacity={0} /></linearGradient></defs>
+          <Area type="monotone" dataKey={k} stroke={color} strokeWidth={1.75} fill={`url(#${id})`} dot={false} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function Delta({ pct }: { pct: number | null }) {
+  if (pct == null) return null;
+  return <span className={`admin-delta ${pct >= 0 ? 'up' : 'down'}`}>{pct >= 0 ? '↑' : '↓'} {Math.abs(pct)} %</span>;
+}
+
+function Kpi({ label, value, hint, icon, spark, tone = 'brand' }: { label: string; value: ReactNode; hint?: ReactNode; icon: ReactNode; spark?: ReactNode; tone?: 'brand' | 'amber' | 'red' | 'sky' | 'violet' }) {
+  return (
+    <div className={`admin-kpi t-${tone}`}>
+      <div className="admin-kpi-top"><span className="admin-ic">{icon}</span><span>{label}</span></div>
+      <div className="admin-kpi-val">{value}</div>
+      {hint && <div className="admin-kpi-hint">{hint}</div>}
+      {spark}
+    </div>
+  );
+}
+
+function Mini({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+  return <div className="admin-mini"><span>{label}</span><b>{value}</b>{hint && <small>{hint}</small>}</div>;
+}
+
+function Skeleton() {
+  return <div className="space-y-4"><div className="admin-skel" style={{ height: 96 }} /><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="admin-skel" style={{ height: 150 }} />)}</div><div className="admin-skel" style={{ height: 300 }} /></div>;
+}
+
+/** Ce qui attend une action de l'équipe. -1 : pas le droit de voir. */
+function useTodo() {
+  const [todo, setTodo] = useState<Record<string, number> | null>(null);
+  const load = useCallback(async () => {
+    const safe = async (p: string, f: (r: any) => number) => { try { return f(await pilot(p)); } catch { return -1; } };
+    const [declared, tickets, incidents, failed] = await Promise.all([
+      safe('/payments/?status=declared&fund=', (r) => r.payments.length),
+      safe('/tickets/', (r) => r.tickets.filter((t: any) => !['resolved', 'closed'].includes(t.status)).length),
+      safe('/incidents/', (r) => r.incidents.filter((i: any) => i.status !== 'resolved').length),
+      safe('/messages/', (r) => r.messages.filter((m: any) => m.status === 'failed').length),
+    ]);
+    setTodo({ declared, tickets, incidents, failed });
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  return { todo, reload: load };
+}
+
+function Tableau() {
+  const nav = useNavigate();
+  const { data, err, load } = usePilot('/dashboard/');
+  const { todo, reload } = useTodo();
+  if (err) return <Err text={err} />;
+  if (!data) return <Skeleton />;
+  const days: Record<string, number>[] = data.curves?.days ?? [];
+  const money = (rows: { currency: string; amount?: number; gross?: number; net?: number }[], key: 'amount' | 'gross' | 'net') => rows.map((r) => `${(r[key] ?? 0).toLocaleString('fr-FR')} ${r.currency}`).join(' · ') || '0';
+  const week = (k: string) => {
+    const sum = (a: Record<string, number>[]) => a.reduce((s, d) => s + (Number(d[k]) || 0), 0);
+    const now = sum(days.slice(-7)); const before = sum(days.slice(-14, -7));
+    return { now, pct: before ? Math.round(((now - before) / before) * 100) : null };
+  };
+  const ins = week('inscriptions');
+  const ca = week('montant');
+  const conv = data.users.total ? Math.round((data.subscribers / data.users.total) * 100) : 0;
+  const items = todo ? [
+    { k: 'declared', label: 'Paiements à valider', hint: 'Déclarés par Mobile Money', icon: <Wallet />, to: '/paiements', tone: 'amber' },
+    { k: 'tickets', label: 'Demandes d’aide', hint: 'Ouvertes ou en cours', icon: <LifeBuoy />, to: '/support', tone: 'sky' },
+    { k: 'incidents', label: 'Incidents ouverts', hint: 'Service à surveiller', icon: <TriangleAlert />, to: '/incidents', tone: 'red' },
+    { k: 'failed', label: 'Envois échoués', hint: 'E-mails ou SMS à renvoyer', icon: <Bell />, to: '/notifications', tone: 'violet' },
+  ].filter((i) => todo[i.k] >= 0) : [];
+  const pending = items.reduce((s, i) => s + (todo?.[i.k] ?? 0), 0) + data.alerts.length;
+  return (
+    <div className="space-y-7">
+      <section>
+        <div className="admin-sec"><h2>À traiter</h2><span className={`admin-pill ${pending ? 'warn' : 'ok'}`}>{todo ? (pending ? `${pending} en attente` : 'Tout est à jour') : '…'}</span><button className="admin-link-btn" onClick={() => { load(); reload(); }}><RefreshCw />Actualiser</button></div>
+        <div className="admin-todo-grid">
+          {items.map((i) => { const n = todo?.[i.k] ?? 0; return (
+            <button key={i.k} className={`admin-todo t-${i.tone}${n ? '' : ' done'}`} onClick={() => nav(i.to)}>
+              <span className="admin-ic">{n ? i.icon : <CheckCircle2 />}</span>
+              <div><b>{n}</b><span>{i.label}</span><small>{n ? i.hint : 'Rien en attente'}</small></div>
+              <ArrowUpRight className="admin-todo-go" />
+            </button>
+          ); })}
+          {!todo && [0, 1, 2, 3].map((i) => <div key={i} className="admin-skel" style={{ height: 92 }} />)}
+        </div>
+        {data.alerts.length > 0 && <div className="admin-alerts">{data.alerts.map((a: any, i: number) => <div key={i}><TriangleAlert />{a.title}</div>)}</div>}
+      </section>
+
+      <section>
+        <div className="admin-sec"><h2>Croissance</h2><span className="admin-sec-hint">7 derniers jours comparés aux 7 précédents</span></div>
+        <div className="admin-kpi-grid">
+          <Kpi label="Utilisateurs" icon={<Users />} value={data.users.total.toLocaleString('fr-FR')} hint={<><Delta pct={ins.pct} /> {ins.now} inscription(s) en 7 jours</>} spark={<Spark data={days} k="inscriptions" color="#10b981" />} />
+          <Kpi label="Abonnés payants" icon={<UserCheck />} tone="violet" value={data.subscribers.toLocaleString('fr-FR')} hint={`${conv} % des comptes paient`} />
+          {!data.money_hidden && <Kpi label="Revenu mensuel (MRR)" icon={<TrendingUp />} tone="sky" value={money(data.mrr, 'amount')} hint={<><Delta pct={ca.pct} /> annuel {money(data.arr, 'amount')}</>} spark={<Spark data={days} k="montant" color="#0ea5e9" />} />}
+          <Kpi label="Résiliation" icon={<Activity />} tone="red" value={data.churn_rate == null ? '-' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
+        </div>
+        <div className="admin-mini-grid">
+          <Mini label="Actifs" value={data.users.active.toLocaleString('fr-FR')} hint={`${data.users.new} nouveaux`} />
+          <Mini label="Inactifs" value={data.users.inactive.toLocaleString('fr-FR')} />
+          {!data.money_hidden && <>
+            <Mini label="Chiffre d’affaires" value={money(data.revenue, 'gross')} hint="Abonnements confirmés" />
+            <Mini label="Revenu net" value={money(data.revenue, 'net')} hint="Après frais" />
+            <Mini label="Paiements" value={`${data.payments.succeeded} réussis`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
+            <Mini label="Fonds de tontine" value={(data.group_funds as any[]).map((r) => `${r.gross.toLocaleString('fr-FR')} ${r.currency}`).join(' · ') || '0'} hint="En transit, hors CA" />
+          </>}
+        </div>
+      </section>
+
+      <div className="grid gap-4 xl:grid-cols-5">
+        <Card className="xl:col-span-3" title="Inscriptions" subtitle="30 derniers jours" action={<Delta pct={ins.pct} />}><Trend data={days} xKey="date" yKey="inscriptions" color="#10b981" kind="line" /></Card>
+        <Card className="xl:col-span-2" title="Abonnements par état"><Bars rows={Object.entries(data.subscriptions).map(([k, n]) => [fr(k), Number(n)])} /></Card>
+      </div>
+      <div className="grid gap-4 xl:grid-cols-5">
+        {!data.money_hidden && <Card className="xl:col-span-3" title="Chiffre d’affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}, hors fonds de tontine`} action={<Delta pct={ca.pct} />}><Trend data={days} xKey="date" yKey="montant" color="#0ea5e9" kind="line" unit={data.curves?.currency || 'XOF'} /></Card>}
+        <Card className={data.money_hidden ? 'xl:col-span-5' : 'xl:col-span-2'} title="Abonnés par formule"><Bars rows={(data.by_plan as any[]).map((r) => [r.plan__code, Number(r.n)])} /></Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Utilisateurs par pays"><Bars rows={(data.by_country as any[]).map((r) => [r.country || '?', Number(r.n)])} /></Card>
+        <Card title="Usage des fonctions" subtitle="Enregistrements synchronisés. Le contenu reste chiffré."><Bars rows={(data.usage as any[]).map((u) => [u.table, Number(u.n)])} /></Card>
+      </div>
+    </div>
+  );
 }
 
 function MfaBox({ onReady }: { onReady: () => void }) {
@@ -107,42 +249,6 @@ function MfaBox({ onReady }: { onReady: () => void }) {
   );
 }
 
-function Tableau() {
-  const { data, err, load } = usePilot('/dashboard/');
-  if (err) return <Err text={err} />;
-  if (!data) return null;
-  const money = (rows: { currency: string; amount?: number; gross?: number; net?: number }[], key: 'amount' | 'gross' | 'net') => rows.map((r) => `${(r[key] ?? 0).toLocaleString('fr-FR')} ${r.currency}`).join(' · ') || '-';
-  return (
-    <div className="space-y-5">
-      <div className="admin-hero"><div className="admin-hero-row"><div><h2>{data.users.new ? `${data.users.new} nouvelle(s) inscription(s) récemment` : 'Tout est calme aujourd’hui'}</h2><p>{data.users.total} comptes, {data.subscribers} abonnés payants{data.alerts.length ? `, ${data.alerts.length} alerte(s) à regarder` : ', aucune alerte ouverte'}.</p></div><button onClick={load}><RefreshCw />Actualiser</button></div></div>
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <Stat label="Utilisateurs" icon={<Users />} value={String(data.users.total)} hint={`${data.users.active} actifs · ${data.users.new} nouveaux`} />
-        <Stat label="Inactifs" icon={<UserMinus />} tone="warn" value={String(data.users.inactive)} />
-        <Stat label="Abonnés payants" icon={<UserCheck />} value={String(data.subscribers)} />
-        <Stat label="Résiliation" icon={<Activity />} tone="bad" value={data.churn_rate == null ? '-' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
-        {!data.money_hidden && <>
-        <Stat label="Chiffre d'affaires" icon={<TrendingUp />} tone="good" value={money(data.revenue, 'gross')} hint="Abonnements confirmés, hors fonds de tontine" />
-        <Stat label="Revenu net" icon={<Wallet />} value={money(data.revenue, 'net')} />
-        <Stat label="MRR" icon={<CreditCard />} tone="gold" value={money(data.mrr, 'amount')} hint={`ARR ${money(data.arr, 'amount')}`} />
-        <Stat label="Paiements" icon={<Landmark />} value={`${data.payments.succeeded} ok`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
-        </>}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Inscriptions" subtitle="30 derniers jours"><Trend data={data.curves?.days ?? []} xKey="date" yKey="inscriptions" color="#0f9d58" kind="line" /></Card>
-        {!data.money_hidden && <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#16243d" kind="line" /></Card>}
-        <Card title="Utilisateurs par pays"><Trend data={data.by_country} xKey="country" yKey="n" color="#24406b" kind="bar" /></Card>
-        <Card title="Abonnements par formule"><Trend data={(data.by_plan as any[]).map((r) => ({ formule: r.plan__code, n: r.n }))} xKey="formule" yKey="n" color="#0f9d58" kind="bar" /></Card>
-        <Card title="Abonnements"><Bars rows={Object.entries(data.subscriptions).map(([k, n]) => [fr(k), Number(n)])} /></Card>
-        {!data.money_hidden && <Card title="Fonds de groupe" subtitle="En transit pour les tontines. Ce n'est pas le chiffre d'affaires.">{data.group_funds.map((r: any) => <div key={r.currency} className="text-sm">{r.gross.toLocaleString('fr-FR')} {r.currency}</div>)}{!data.group_funds.length && <p className="text-sm text-slate-500">Aucun.</p>}</Card>}
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Alertes"><div className="admin-rows">{data.alerts.length ? data.alerts.map((a: any, i: number) => <div key={i} className="admin-row"><span className="admin-row-main"><span className="admin-dot bad" /><b>{a.title}</b></span></div>) : <div className="admin-row"><span className="admin-row-main"><span className="admin-dot ok" />Aucune alerte ouverte.</span></div>}</div></Card>
-        <Card title="Usage des fonctions" subtitle="Enregistrements synchronisés par table. Le contenu reste chiffré."><Bars rows={(data.usage as any[]).map((u) => [u.table, Number(u.n)])} /></Card>
-      </div>
-    </div>
-  );
-}
-
 /** Petites barres horizontales : un libellé, un nombre, la part du plus grand. */
 function Bars({ rows }: { rows: [string, number][] }) {
   if (!rows.length) return <p className="admin-muted">Rien pour l’instant.</p>;
@@ -156,7 +262,7 @@ function Err({ text }: { text: string }) {
 
 function Utilisateurs() {
   const ui = useUI();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => new URLSearchParams(useLocation().search).get('q') ?? '');
   const [rows, setRows] = useState<any[]>([]);
   const [one, setOne] = useState<any>(null);
   const [reason, setReason] = useState('');
@@ -164,6 +270,7 @@ function Utilisateurs() {
   const load = async () => { const r = await pilot(`/users/?q=${encodeURIComponent(q)}`); setRows(r.users); };
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
   const open = async (id: number) => setOne(await pilot(`/users/${id}/`));
+  useEffect(() => { if (!one) return; const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setOne(null); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [one]);
   const act = async (action: string) => {
     if (!one) return;
     try { setOne(await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action, reason }) })); setReason(''); load(); if (action === 'end_hold') await open(one.id); ui.toast('Compte mis à jour'); }
@@ -173,7 +280,10 @@ function Utilisateurs() {
     <div className="space-y-4">
       <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button></form>
       <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Compte', 'Pays', 'Formule', 'Vérifié', 'État', '']}>{rows.map((u) => <tr key={u.id}><td className={td}><span className="flex items-center gap-2.5"><span className="admin-avatar-sm">{initials(u.email)}</span><span className="font-medium">{u.email}</span></span></td><td className={td}>{u.country || '-'}</td><td className={td}>{u.family_plan ? <>{u.family_plan} <span className="text-xs text-slate-500">(famille)</span></> : u.plan_name || u.plan || '-'}</td><td className={td}><span className="flex gap-1">{u.email_verified && <Badge tone="blue">e-mail</Badge>}{u.phone_verified && <Badge tone="blue">tél.</Badge>}{!u.email_verified && !u.phone_verified && <span className="text-slate-400">-</span>}</span></td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
-      {one && <Card title={one.email} subtitle={`Inscrit ${when(one.date_joined)} · dernière connexion ${when(one.last_login)} · téléphone ${one.phone || '-'}`}>
+      {one && <div className="admin-drawer-wrap" onClick={() => setOne(null)}><aside className="admin-drawer" role="dialog" aria-label="Fiche du compte" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-drawer-head"><span className="admin-avatar lg">{initials(one.email)}</span><div className="min-w-0 flex-1"><h3>{one.email}</h3><p>{one.phone || 'Pas de téléphone'}</p></div><button className="admin-icon-btn" aria-label="Fermer" onClick={() => setOne(null)}><X size={18} /></button></div>
+        <div className="admin-facts"><div><span>Inscrit</span><b>{when(one.date_joined)}</b></div><div><span>Dernière connexion</span><b>{when(one.last_login)}</b></div><div><span>Paiements</span><b>{(one.payments ?? []).length}</b></div><div><span>Cagnotte</span><b>{one.pot_hold_until ? 'En pause' : 'Normale'}</b></div></div>
+        <div className="admin-drawer-body">
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
         <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -186,7 +296,8 @@ function Utilisateurs() {
         <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => { await pilot(`/users/${one.id}/notes/`, { method: 'POST', body: JSON.stringify({ body: note }) }); setNote(''); open(one.id); }}>Noter</Button></div>
         <div className="mt-3 space-y-1 text-sm">{one.notes?.map((n: any) => <p key={n.id}>{when(n.at)} · {n.body}</p>)}{one.requests?.map((r: any) => <p key={r.id}><Badge>{r.kind}</Badge> {fr(r.status)}. {r.note} <Button size="sm" onClick={async () => { await pilot(`/requests/${r.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); open(one.id); }}>Clore</Button></p>)}</div>
         <Table head={['Paiement', 'Fonds', 'Montant', 'Statut']} className="mt-3">{(one.payments ?? []).map((p: any) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{fr(p.status)}</td></tr>)}</Table>
-      </Card>}
+      </div>
+      </aside></div>}
     </div>
   );
 }
@@ -275,7 +386,7 @@ function Abonnements() {
 
 function Familles() {
   const ui = useUI();
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => new URLSearchParams(useLocation().search).get('q') ?? '');
   const [rows, setRows] = useState<any[]>([]);
   const load = async () => { const r = await pilot(`/families/?q=${encodeURIComponent(q)}`); setRows(r.families); };
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
@@ -567,9 +678,54 @@ function Invitations() {
 
 const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, prestataires: Prestataires, pays: Pays, fonctions: Fonctions, notifications: Notifications, support: Support, roles: Roles, journal: Journal, incidents: Incidents, parametres: Parametres, rapports: Rapports, sauvegardes: Sauvegardes, invitations: Invitations };
 
+type PalItem = { key: string; label: string; hint: string; icon: typeof Shield; to: string };
+const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** Recherche rapide (Ctrl+K) : aller à une page, chercher un compte ou une famille. */
+function Palette({ pages, onClose, go }: { pages: string[]; onClose: () => void; go: (to: string) => void }) {
+  const [q, setQ] = useState('');
+  const [i, setI] = useState(0);
+  const t = q.trim();
+  const list: PalItem[] = [
+    ...(t && pages.includes('utilisateurs') ? [{ key: 'u', label: `Chercher « ${t} » dans les utilisateurs`, hint: 'Compte', icon: Users, to: `/utilisateurs?q=${encodeURIComponent(t)}` }] : []),
+    ...(t && pages.includes('familles') ? [{ key: 'f', label: `Chercher « ${t} » dans les familles`, hint: 'Famille', icon: House, to: `/familles?q=${encodeURIComponent(t)}` }] : []),
+    ...pages.filter((id) => norm(`${LABEL[id]} ${SUB[id] ?? ''} ${GROUP_OF[id] ?? ''}`).includes(norm(t))).map((id) => ({ key: id, label: LABEL[id], hint: GROUP_OF[id] ?? '', icon: ICONS[id] ?? Shield, to: id === 'tableau' ? '/' : `/${id}` })),
+  ];
+  const sel = Math.min(i, Math.max(0, list.length - 1));
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setI((sel + 1) % Math.max(1, list.length)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setI((sel - 1 + list.length) % Math.max(1, list.length)); }
+    else if (e.key === 'Enter' && list[sel]) go(list[sel].to);
+    else if (e.key === 'Escape') onClose();
+  };
+  return (
+    <div className="admin-palette-wrap" onClick={onClose}>
+      <div className="admin-palette" role="dialog" aria-label="Recherche rapide" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-palette-in"><Search /><input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setI(0); }} onKeyDown={onKey} placeholder="Page, e-mail, téléphone, nom de famille…" /><kbd>Échap</kbd></div>
+        <div className="admin-palette-list">
+          {list.map((it, n) => { const I = it.icon; return <button key={it.key} className={n === sel ? 'on' : ''} onMouseEnter={() => setI(n)} onClick={() => go(it.to)}><I /><span>{it.label}</span><small>{it.hint}</small></button>; })}
+          {!list.length && <p>Aucun résultat.</p>}
+        </div>
+        <div className="admin-palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> choisir</span><span><kbd>Entrée</kbd> ouvrir</span><span><kbd>Ctrl</kbd><kbd>K</kbd> ouvrir ou fermer</span></div>
+      </div>
+    </div>
+  );
+}
+
 export default function Pilotage() {
   const loc = useLocation();
+  const nav = useNavigate();
   const [open, setOpen] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('finpilot.admin.collapsed') === '1'; } catch { return false; } });
+  const [dark, setDark] = useState(() => { try { return localStorage.getItem('finpilot.admin.theme') === 'dark'; } catch { return false; } });
+  useEffect(() => { document.documentElement.classList.toggle('dark', dark); try { localStorage.setItem('finpilot.admin.theme', dark ? 'dark' : 'light'); } catch { /* privé */ } }, [dark]);
+  useEffect(() => { try { localStorage.setItem('finpilot.admin.collapsed', collapsed ? '1' : '0'); } catch { /* privé */ } }, [collapsed]);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); } };
+    addEventListener('keydown', h);
+    return () => removeEventListener('keydown', h);
+  }, []);
   // Le menu ne montre que les pages que ce rôle peut ouvrir (sans réponse du serveur : tout, comme avant).
   const [perms, setPerms] = useState<string[] | null>(null);
   const [me, setMe] = useState<{ email?: string; role_name?: string } | null>(null);
@@ -578,32 +734,46 @@ export default function Pilotage() {
   const allowed = (id: string) => !perms || perms.includes(NEEDS[id]);
   const key = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
   const Page = PAGES[key] ?? Tableau;
+  const live = /onrender\.com|finpilot/i.test(adminServer());
+  const pages = NAV.map(([id]) => id as string).filter(allowed);
   return (
-    <div className="admin-app">
+    <div className={`admin-app${collapsed ? ' collapsed' : ''}`}>
       {open && <button className="admin-backdrop" aria-label="Fermer le menu" onClick={() => setOpen(false)} />}
       <aside className={`admin-side no-print${open ? ' open' : ''}`}>
-        <div className="admin-brand"><span className="admin-mark"><img src={logoMark} alt="FinPilot" /></span><div><strong>FINPILOT</strong><span>Console d’administration</span></div></div>
+        <div className="admin-brand">
+          <span className="admin-mark"><img src={logoMark} alt="FinPilot" /></span>
+          <div className="admin-hide"><strong>FINPILOT</strong><span>Console d’administration</span></div>
+          <button className="admin-collapse" aria-label={collapsed ? 'Déplier le menu' : 'Replier le menu'} title={collapsed ? 'Déplier le menu' : 'Replier le menu'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</button>
+        </div>
         <nav className="admin-nav" onClick={() => setOpen(false)}>
           {GROUPS.map((g) => ({ ...g, ids: g.ids.filter(allowed) })).filter((g) => g.ids.length).map((g) => (
             <div key={g.label} className="admin-group">
               <p>{g.label}</p>
               {g.ids.map((id) => {
                 const Icon = ICONS[id] ?? Shield;
-                return <NavLink key={id} to={id === 'tableau' ? '/' : `/${id}`} end className={({ isActive }) => `admin-link${isActive ? ' active' : ''}`}><Icon />{LABEL[id]}</NavLink>;
+                return <NavLink key={id} to={id === 'tableau' ? '/' : `/${id}`} end title={LABEL[id]} className={({ isActive }) => `admin-link${isActive ? ' active' : ''}`}><Icon /><span>{LABEL[id]}</span></NavLink>;
               })}
             </div>
           ))}
         </nav>
-        <div className="admin-user"><span className="admin-avatar">{initials(me?.email)}</span><div><strong>{me?.email || 'Équipe FINPILOT'}</strong><span>{me?.role_name || 'Connecté'}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
+        <div className="admin-user"><span className="admin-avatar">{initials(me?.email)}</span><div className="admin-hide"><strong>{me?.email || 'Équipe FINPILOT'}</strong><span>{me?.role_name || 'Connecté'}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
       </aside>
       <div className="admin-column">
-        <header className="admin-header"><div className="admin-header-inner">
+        <header className="admin-top no-print">
           <button className="admin-menu" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Menu size={18} /></button>
-          <div className="min-w-0"><p className="admin-crumb">{GROUP_OF[key] ?? 'Opérations'}</p><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p className="admin-sub">{SUB[key] ?? SUB.tableau}</p></div>
-          <span className="admin-chip" title="Les coffres personnels restent illisibles pour l’équipe"><ShieldCheck />Coffres chiffrés</span>
-        </div></header>
-        <main className="admin-main"><div className="admin-main-inner"><Page /></div></main>
+          <button className="admin-search" onClick={() => setPalette(true)}><Search /><span>Rechercher une page, un compte…</span><kbd>Ctrl K</kbd></button>
+          <div className="admin-top-right">
+            <span className={`admin-env${live ? ' live' : ''}`} title={adminServer()}><i />{live ? 'Production' : 'Local'}</span>
+            <span className="admin-env" title="Les coffres personnels restent illisibles pour l’équipe"><ShieldCheck size={14} />Coffres chiffrés</span>
+            <button className="admin-icon-btn" aria-label={dark ? 'Mode clair' : 'Mode sombre'} title={dark ? 'Mode clair' : 'Mode sombre'} onClick={() => setDark(!dark)}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
+          </div>
+        </header>
+        <main className="admin-main"><div className="admin-main-inner">
+          <div className="admin-head"><p className="admin-crumb">{GROUP_OF[key] ?? 'Opérations'}</p><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p className="admin-sub">{SUB[key] ?? SUB.tableau}</p></div>
+          <Page key={key + loc.search} />
+        </div></main>
       </div>
+      {palette && <Palette pages={pages} onClose={() => setPalette(false)} go={(to) => { nav(to); setPalette(false); setOpen(false); }} />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Bell, CreditCard, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, Menu, ScrollText, Settings, Shield, SlidersHorizontal, Ticket, TriangleAlert, Users, Wallet } from 'lucide-react';
+import { Activity, Bell, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Menu, RefreshCw, ScrollText, Search, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
 import { adminApi, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
@@ -20,6 +20,16 @@ const GROUPS: { label: string; ids: string[] }[] = [
   { label: 'Contrôle', ids: ['roles', 'journal', 'incidents', 'rapports', 'sauvegardes', 'parametres'] },
 ];
 const LABEL = Object.fromEntries(NAV) as Record<string, string>;
+const SUB: Record<string, string> = {
+  tableau: 'Vue d’ensemble de la plateforme, en temps réel.', utilisateurs: 'Rechercher un compte, le suspendre, lever une pause.', abonnements: 'Formules, prix, attributions et codes de réduction.',
+  familles: 'Les familles créées et leurs membres.', paiements: 'Tous les paiements, à valider ou rembourser.', invitations: 'Codes d’invitation à l’application.',
+  prestataires: 'Mobile Money et autres moyens d’encaissement.', pays: 'Pays ouverts, devises et moyens de paiement.', fonctions: 'Activer ou couper une fonction de l’application.',
+  notifications: 'Messages envoyés et modèles.', support: 'Demandes d’aide des utilisateurs.', roles: 'Comptes de l’équipe et double authentification.',
+  journal: 'Chaque action de l’équipe, tracée.', incidents: 'Pannes ouvertes et contrôles du service.', parametres: 'Réglages généraux et documents légaux.',
+  rapports: 'Exports CSV et Excel.', sauvegardes: 'Suivi des copies de la base.',
+};
+const GROUP_OF = Object.fromEntries(GROUPS.flatMap((g) => g.ids.map((id) => [id, g.label]))) as Record<string, string>;
+const initials = (s?: string) => (s || '?').replace(/@.*/, '').split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 /** Permission qu'il faut pour ouvrir chaque page (la même que celle vérifiée par le serveur). */
 const NEEDS: Record<string, string> = {
   tableau: 'dashboard.view', utilisateurs: 'users.view', familles: 'users.view', abonnements: 'subscriptions.view', paiements: 'payments.view',
@@ -103,32 +113,41 @@ function Tableau() {
   if (!data) return null;
   const money = (rows: { currency: string; amount?: number; gross?: number; net?: number }[], key: 'amount' | 'gross' | 'net') => rows.map((r) => `${(r[key] ?? 0).toLocaleString('fr-FR')} ${r.currency}`).join(' · ') || '-';
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end"><Button onClick={load}>Actualiser</Button></div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Utilisateurs" value={String(data.users.total)} hint={`${data.users.active} actifs · ${data.users.new} nouveaux`} />
-        <Stat label="Inactifs" value={String(data.users.inactive)} />
-        <Stat label="Abonnés payants" value={String(data.subscribers)} />
-        <Stat label="Résiliation" value={data.churn_rate == null ? '-' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
+    <div className="space-y-5">
+      <div className="admin-hero"><div className="admin-hero-row"><div><h2>{data.users.new ? `${data.users.new} nouvelle(s) inscription(s) récemment` : 'Tout est calme aujourd’hui'}</h2><p>{data.users.total} comptes, {data.subscribers} abonnés payants{data.alerts.length ? `, ${data.alerts.length} alerte(s) à regarder` : ', aucune alerte ouverte'}.</p></div><button onClick={load}><RefreshCw />Actualiser</button></div></div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Stat label="Utilisateurs" icon={<Users />} value={String(data.users.total)} hint={`${data.users.active} actifs · ${data.users.new} nouveaux`} />
+        <Stat label="Inactifs" icon={<UserMinus />} tone="warn" value={String(data.users.inactive)} />
+        <Stat label="Abonnés payants" icon={<UserCheck />} value={String(data.subscribers)} />
+        <Stat label="Résiliation" icon={<Activity />} tone="bad" value={data.churn_rate == null ? '-' : `${Math.round(data.churn_rate * 100)} %`} hint={data.renewal_rate == null ? 'Pas encore de renouvellement mesurable' : `Renouvellement ${Math.round(data.renewal_rate * 100)} %`} />
         {!data.money_hidden && <>
-        <Stat label="Chiffre d'affaires" value={money(data.revenue, 'gross')} hint="Abonnements confirmés, hors fonds de tontine" />
-        <Stat label="Revenu net" value={money(data.revenue, 'net')} />
-        <Stat label="MRR" value={money(data.mrr, 'amount')} hint={`ARR ${money(data.arr, 'amount')}`} />
-        <Stat label="Paiements" value={`${data.payments.succeeded} ok`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
+        <Stat label="Chiffre d'affaires" icon={<TrendingUp />} tone="good" value={money(data.revenue, 'gross')} hint="Abonnements confirmés, hors fonds de tontine" />
+        <Stat label="Revenu net" icon={<Wallet />} value={money(data.revenue, 'net')} />
+        <Stat label="MRR" icon={<CreditCard />} tone="gold" value={money(data.mrr, 'amount')} hint={`ARR ${money(data.arr, 'amount')}`} />
+        <Stat label="Paiements" icon={<Landmark />} value={`${data.payments.succeeded} ok`} hint={`${data.payments.failed} échoués · ${data.payments.pending} en attente`} />
         </>}
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Inscriptions" subtitle="30 derniers jours"><Trend data={data.curves?.days ?? []} xKey="date" yKey="inscriptions" color="#0f9d58" kind="line" /></Card>
         {!data.money_hidden && <Card title="Chiffre d'affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}. Hors fonds de tontine.`}><Trend data={data.curves?.days ?? []} xKey="date" yKey="montant" color="#16243d" kind="line" /></Card>}
         <Card title="Utilisateurs par pays"><Trend data={data.by_country} xKey="country" yKey="n" color="#24406b" kind="bar" /></Card>
         <Card title="Abonnements par formule"><Trend data={(data.by_plan as any[]).map((r) => ({ formule: r.plan__code, n: r.n }))} xKey="formule" yKey="n" color="#0f9d58" kind="bar" /></Card>
-        <Card title="Abonnements">{Object.entries(data.subscriptions).map(([k, n]) => <div key={k} className="flex justify-between text-sm"><span>{k}</span><span>{String(n)}</span></div>)}</Card>
+        <Card title="Abonnements"><Bars rows={Object.entries(data.subscriptions).map(([k, n]) => [fr(k), Number(n)])} /></Card>
         {!data.money_hidden && <Card title="Fonds de groupe" subtitle="En transit pour les tontines. Ce n'est pas le chiffre d'affaires.">{data.group_funds.map((r: any) => <div key={r.currency} className="text-sm">{r.gross.toLocaleString('fr-FR')} {r.currency}</div>)}{!data.group_funds.length && <p className="text-sm text-slate-500">Aucun.</p>}</Card>}
       </div>
-      <Card title="Alertes">{data.alerts.length ? data.alerts.map((a: any, i: number) => <p key={i} className="text-sm">{a.title}</p>) : <p className="text-sm text-slate-500">Aucune alerte ouverte.</p>}</Card>
-      <Card title="Usage des fonctions" subtitle="Nombre d'enregistrements synchronisés par table. Le contenu reste chiffré.">{data.usage.map((u: any) => <div key={u.table} className="flex justify-between text-sm"><span>{u.table}</span><span>{u.n}</span></div>)}</Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Alertes"><div className="admin-rows">{data.alerts.length ? data.alerts.map((a: any, i: number) => <div key={i} className="admin-row"><span className="admin-row-main"><span className="admin-dot bad" /><b>{a.title}</b></span></div>) : <div className="admin-row"><span className="admin-row-main"><span className="admin-dot ok" />Aucune alerte ouverte.</span></div>}</div></Card>
+        <Card title="Usage des fonctions" subtitle="Enregistrements synchronisés par table. Le contenu reste chiffré."><Bars rows={(data.usage as any[]).map((u) => [u.table, Number(u.n)])} /></Card>
+      </div>
     </div>
   );
+}
+
+/** Petites barres horizontales : un libellé, un nombre, la part du plus grand. */
+function Bars({ rows }: { rows: [string, number][] }) {
+  if (!rows.length) return <p className="admin-muted">Rien pour l’instant.</p>;
+  const max = Math.max(1, ...rows.map((r) => r[1]));
+  return <div className="space-y-3">{rows.map(([k, n]) => <div key={k}><div className="flex justify-between text-sm"><span className="font-medium">{k}</span><span className="font-semibold tabular-nums">{n.toLocaleString('fr-FR')}</span></div><div className="admin-bar"><i style={{ width: `${Math.max(3, (n / max) * 100)}%` }} /></div></div>)}</div>;
 }
 
 function Err({ text }: { text: string }) {
@@ -152,8 +171,8 @@ function Utilisateurs() {
   };
   return (
     <div className="space-y-4">
-      <div className="flex gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button onClick={load}>Chercher</Button></div>
-      <Card pad={false}><div className="px-4 pb-3 sm:px-5"><Table head={['E-mail', 'Pays', 'Formule', 'Vérifié', 'État', '']} className="mt-3">{rows.map((u) => <tr key={u.id}><td className={td}>{u.email}</td><td className={td}>{u.country || '-'}</td><td className={td}>{u.family_plan ? <>{u.family_plan} <span className="text-xs text-slate-500">(famille)</span></> : u.plan_name || u.plan || '-'}</td><td className={td}>{u.email_verified ? 'e-mail ' : ''}{u.phone_verified ? 'tél.' : ''}</td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
+      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button></form>
+      <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Compte', 'Pays', 'Formule', 'Vérifié', 'État', '']}>{rows.map((u) => <tr key={u.id}><td className={td}><span className="flex items-center gap-2.5"><span className="admin-avatar-sm">{initials(u.email)}</span><span className="font-medium">{u.email}</span></span></td><td className={td}>{u.country || '-'}</td><td className={td}>{u.family_plan ? <>{u.family_plan} <span className="text-xs text-slate-500">(famille)</span></> : u.plan_name || u.plan || '-'}</td><td className={td}><span className="flex gap-1">{u.email_verified && <Badge tone="blue">e-mail</Badge>}{u.phone_verified && <Badge tone="blue">tél.</Badge>}{!u.email_verified && !u.phone_verified && <span className="text-slate-400">-</span>}</span></td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
       {one && <Card title={one.email} subtitle={`Inscrit ${when(one.date_joined)} · dernière connexion ${when(one.last_login)} · téléphone ${one.phone || '-'}`}>
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
         <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -239,7 +258,7 @@ function Abonnements() {
       </Card>
       <Card title="Abonnements en cours">
         <Select className="mb-3 max-w-xs" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Tous les états' }, { value: 'active', label: 'Actif' }, { value: 'trialing', label: 'Essai' }, { value: 'grace', label: 'Grâce' }, { value: 'suspended', label: 'Suspendu' }, { value: 'cancelled', label: 'Résilié' }]} />
-        <div className="space-y-3">{subs.map((s) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-sm"><span>{s.email} · {s.plan_name} · {fr(s.status)} · {when(s.expires_at)}</span><span className="flex flex-wrap gap-1"><Button size="sm" onClick={() => touch(s.id, { action: 'extend', days: 30, reason: 'prolongation' })}>+ 30 jours</Button><Button size="sm" onClick={() => touch(s.id, { action: 'suspend', reason: 'suspension' })}>Suspendre</Button><Button size="sm" onClick={() => touch(s.id, { action: 'reactivate', reason: 'réactivation' })}>Réactiver</Button><Button size="sm" variant="ghost" onClick={() => touch(s.id, { action: 'cancel', reason: 'résiliation' })}>Résilier</Button></span></div>)}{!subs.length && <p className="text-sm text-slate-500">Aucun abonnement pour ce filtre.</p>}</div>
+        <div className="admin-rows">{subs.map((s) => <div key={s.id} className="admin-row"><span className="admin-row-main"><span className="admin-avatar-sm">{initials(s.email)}</span><span><b>{s.email}</b><small>{s.plan_name} · jusqu’au {when(s.expires_at)}</small></span><Badge tone={s.status === 'active' ? 'green' : s.status === 'trialing' ? 'blue' : s.status === 'grace' ? 'amber' : 'slate'}>{fr(s.status)}</Badge></span><span className="admin-row-act"><Button size="sm" onClick={() => touch(s.id, { action: 'extend', days: 30, reason: 'prolongation' })}>+ 30 jours</Button><Button size="sm" onClick={() => touch(s.id, { action: 'suspend', reason: 'suspension' })}>Suspendre</Button><Button size="sm" onClick={() => touch(s.id, { action: 'reactivate', reason: 'réactivation' })}>Réactiver</Button><Button size="sm" variant="ghost" onClick={() => touch(s.id, { action: 'cancel', reason: 'résiliation' })}>Résilier</Button></span></div>)}{!subs.length && <p className="text-sm text-slate-500">Aucun abonnement pour ce filtre.</p>}</div>
       </Card>
       <Card title="Codes de réduction">
         <div className="grid gap-2 sm:grid-cols-4">
@@ -248,7 +267,7 @@ function Abonnements() {
           <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={[{ value: '', label: 'Toutes' }, ...planOptions]} /></Field>
           <div className="flex items-end"><Button onClick={async () => { try { await pilot('/promos/', { method: 'POST', body: JSON.stringify({ code, percent: Number(percent) || 0, plan }) }); setCode(''); ui.toast('Code créé.'); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></div>
         </div>
-        <div className="mt-3 space-y-2">{(promos.data?.promos ?? []).map((p: any) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{p.code} · {p.percent ? `${p.percent} %` : `${p.amount_off} ${p.currency}`} · {p.uses}/{p.max_uses || '∞'} · {p.plan || 'toutes'}</span><Button size="sm" onClick={async () => { try { await pilot(`/promos/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) }); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.active ? 'Désactiver' : 'Activer'}</Button></div>)}</div>
+        <div className="admin-rows mt-3">{(promos.data?.promos ?? []).map((p: any) => <div key={p.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${p.active ? ' ok' : ''}`} /><span><b className="font-mono">{p.code}</b><small>{p.percent ? `${p.percent} %` : `${p.amount_off} ${p.currency}`} · utilisé {p.uses}/{p.max_uses || '∞'} · {p.plan || 'toutes les formules'}</small></span></span><Button size="sm" onClick={async () => { try { await pilot(`/promos/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) }); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.active ? 'Désactiver' : 'Activer'}</Button></div>)}</div>
       </Card>
     </div>
   );
@@ -262,12 +281,12 @@ function Familles() {
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
   return (
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">Formule Famille : 5 personnes au plus. Le budget commun est chiffré, seuls les membres le lisent.</p>
-      <div className="flex gap-2"><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom de famille ou e-mail d'un membre" /><Button onClick={load}>Chercher</Button></div>
+      <p className="text-sm text-slate-500">Famille : 5 personnes incluses, 50 F par personne en plus. Le budget commun est chiffré, seuls les membres le lisent.</p>
+      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom de famille ou e-mail d'un membre" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button></form>
       {!rows.length && <Card><Empty icon={<House size={32} />} title="Aucune famille" text="Les familles apparaissent ici quand un client Famille crée la sienne." /></Card>}
       {rows.map((f) => (
         <Card key={f.id} title={f.name} subtitle={`Créée le ${when(f.created_at)} par ${f.owner_email} · ${f.entries} ligne(s) de budget commun`} action={<Badge tone={f.active ? 'green' : 'amber'}>{f.active ? 'Formule active' : 'Formule inactive'}</Badge>}>
-          <Table head={['Membre', 'État', 'Rejoint le']}>{f.members.map((m: any) => <tr key={m.email}><td className={td}>{m.email}{m.owner ? ' (créateur)' : ''}</td><td className={td}>{m.status === 'active' ? 'Membre' : 'Invité'}</td><td className={td}>{when(m.joined_at)}</td></tr>)}</Table>
+          <Table head={['Membre', 'État', 'Rejoint le']}>{f.members.map((m: any) => <tr key={m.email}><td className={td}>{m.email}{m.owner ? ' (créateur)' : ''}</td><td className={td}>{m.status === 'active' ? <Badge tone="green">Membre</Badge> : <Badge tone="amber">Invité</Badge>}</td><td className={td}>{when(m.joined_at)}</td></tr>)}</Table>
         </Card>
       ))}
     </div>
@@ -285,8 +304,8 @@ function Paiements() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Les lignes « group » appartiennent aux tontines. Elles sont séparées du chiffre d'affaires FINPILOT.</p>
-      <div className="flex gap-2"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v ? fr(v) : 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
-      <Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']} className="mt-2">{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}>{fr(p.status)}{p.disputed ? ' · litige' : ''}</td><td className={td + ' whitespace-nowrap'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>
+      <div className="admin-toolbar"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v ? fr(v) : 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
+      <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']}>{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}><Badge tone={p.status === 'succeeded' ? 'green' : p.status === 'failed' ? 'red' : p.status === 'refunded' ? 'violet' : 'amber'}>{fr(p.status)}</Badge>{p.disputed ? <Badge tone="red" className="ml-1">litige</Badge> : null}</td><td className={td + ' whitespace-nowrap space-x-1'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>{!rows.length && <p className="admin-muted px-3 py-6 text-center">Aucun paiement pour ce filtre.</p>}</div></Card>
     </div>
   );
 }
@@ -433,7 +452,7 @@ function Notifications() {
   return <div className="space-y-4">
     <Card title="Message à un utilisateur"><div className="flex gap-2"><Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="Identifiant" /><Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" /><Button onClick={async () => { try { await pilot('/notify/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), body }) }); ui.toast('Message envoyé.'); setBody(''); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Envoyer</Button></div></Card>
     <Card title="Modèles de messages">{(tpl.data?.templates ?? []).map((t: any) => <TemplateCard key={t.id} t={t} onSaved={tpl.load} />)}</Card>
-    <Card title="Envois">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="flex justify-between gap-2 text-xs"><span>{m.channel} · {m.kind} · {m.destination} · {fr(m.status)} {m.error}</span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}</Card>
+    <Card title="Envois"><div className="admin-rows">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${m.status === 'sent' ? ' ok' : m.status === 'failed' ? ' bad' : ''}`} /><span><b>{m.kind}</b> <Badge>{m.channel}</Badge><small>{m.destination} · {fr(m.status)}{m.error ? ` · ${m.error}` : ''}</small></span></span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}{!(msg.data?.messages ?? []).length && <p className="admin-muted">Aucun envoi.</p>}</div></Card>
   </div>;
 }
 
@@ -442,7 +461,7 @@ function Support() {
   const [open, setOpen] = useState<any>(null);
   const [text, setText] = useState('');
   if (!data) return null;
-  return <div className="space-y-3">{data.tickets.map((t: any) => <button key={t.id} className="block w-full rounded-xl bg-white p-3 text-left text-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" onClick={async () => setOpen(await pilot(`/tickets/${t.id}/`))}><b>{t.subject}</b> · {t.email} · {fr(t.status)} · {t.priority}</button>)}
+  return <div className="space-y-3">{data.tickets.map((t: any) => <button key={t.id} className="admin-ticket" onClick={async () => setOpen(await pilot(`/tickets/${t.id}/`))}><span className="admin-avatar-sm">{initials(t.email)}</span><div><b>{t.subject}</b><div className="text-xs text-slate-500">{t.email} · priorité {t.priority}</div></div><Badge tone={t.status === 'open' ? 'amber' : t.status === 'resolved' || t.status === 'closed' ? 'green' : 'blue'}>{fr(t.status)}</Badge></button>)}{!data.tickets.length && <Card><Empty icon={<LifeBuoy size={32} />} title="Aucune demande" text="Les demandes d’aide des utilisateurs arrivent ici." /></Card>}
     {open && <Card title={open.subject}><div className="space-y-2 text-sm">{open.messages.map((m: any, i: number) => <p key={i} className={m.internal ? 'text-slate-400' : ''}>{m.internal ? 'Note interne · ' : ''}{m.body}</p>)}<Textarea value={text} onChange={(e) => setText(e.target.value)} /><div className="flex gap-2"><Button onClick={async () => { await pilot(`/tickets/${open.id}/`, { method: 'POST', body: JSON.stringify({ body: text, status: 'progress' }) }); setText(''); setOpen(await pilot(`/tickets/${open.id}/`)); load(); }}>Répondre</Button><Button onClick={async () => { await pilot(`/tickets/${open.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); load(); }}>Résolu</Button></div></div></Card>}</div>;
 }
 
@@ -452,7 +471,7 @@ function Roles() {
   const ui = useUI();
   if (err?.includes('MFA')) return <MfaBox onReady={load} />;
   if (!data) return err ? <Err text={err} /> : null;
-  return <div className="space-y-3"><Card title="Comptes d'administration">{data.staff.map((s: any) => <div key={s.id} className="flex justify-between text-sm"><span>{s.email} · {s.role_name} {s.mfa ? '· MFA' : ''}</span><Button size="sm" onClick={() => pilot(`/staff/${s.id}/`, { method: 'PATCH', body: JSON.stringify({ active: false }) }).then(load)}>Désactiver</Button></div>)}</Card>
+  return <div className="space-y-3"><Card title="Comptes d'administration"><div className="admin-rows">{data.staff.map((s: any) => <div key={s.id} className="admin-row"><span className="admin-row-main"><span className="admin-avatar-sm">{initials(s.email)}</span><span><b>{s.email}</b><small>{s.role_name}</small></span>{s.mfa ? <Badge tone="green"><ShieldCheck size={12} />Double vérification</Badge> : <Badge tone="amber">Sans double vérification</Badge>}</span><Button size="sm" onClick={() => pilot(`/staff/${s.id}/`, { method: 'PATCH', body: JSON.stringify({ active: false }) }).then(load)}>Désactiver</Button></div>)}</div></Card>
     <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail ou téléphone" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
     <MfaBox onReady={load} /></div>;
 }
@@ -460,7 +479,7 @@ function Roles() {
 function Journal() {
   const { data } = usePilot('/audit/');
   if (!data) return null;
-  return <Table head={['Quand', 'Qui', 'Action', 'Cible', 'Motif']}>{data.entries.map((a: any) => <tr key={a.id}><td className={td + ' text-xs'}>{when(a.at)}</td><td className={td + ' text-xs'}>{a.actor}</td><td className={td}>{a.action}</td><td className={td + ' text-xs'}>{a.target_type} {a.target_id}</td><td className={td + ' text-xs'}>{a.reason}</td></tr>)}</Table>;
+  return <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Quand', 'Qui', 'Action', 'Cible', 'Motif']}>{data.entries.map((a: any) => <tr key={a.id}><td className={td + ' whitespace-nowrap text-xs text-slate-500'}>{when(a.at)}</td><td className={td + ' text-xs'}>{a.actor}</td><td className={td}><Badge tone="slate" className="font-mono">{a.action}</Badge></td><td className={td + ' text-xs'}>{a.target_type} {a.target_id}</td><td className={td + ' text-xs'}>{a.reason}</td></tr>)}</Table></div></Card>;
 }
 
 function Incidents() {
@@ -468,9 +487,9 @@ function Incidents() {
   const checks = usePilot('/checks/');
   const [title, setTitle] = useState('');
   if (!data) return null;
-  return <div className="space-y-3"><div className="flex gap-2"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Nouvel incident" /><Button onClick={async () => { await pilot('/incidents/', { method: 'POST', body: JSON.stringify({ title, service: 'api', severity: 'warn' }) }); setTitle(''); load(); }}>Ouvrir</Button><Button onClick={() => { pilot('/checks/', { method: 'POST', body: '{}' }).then(checks.load); }}>Contrôler</Button></div>
+  return <div className="space-y-4"><div className="admin-toolbar"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Décrire un nouvel incident" /><Button onClick={async () => { await pilot('/incidents/', { method: 'POST', body: JSON.stringify({ title, service: 'api', severity: 'warn' }) }); setTitle(''); load(); }}>Ouvrir</Button><Button onClick={() => { pilot('/checks/', { method: 'POST', body: '{}' }).then(checks.load); }}>Contrôler</Button></div>
     {data.incidents.map((i: any) => <Card key={i.id} title={i.title} subtitle={`${i.service} · ${i.severity} · ${fr(i.status)}`} action={i.status !== 'resolved' ? <Button size="sm" onClick={() => pilot(`/incidents/${i.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }).then(load)}>Résoudre</Button> : undefined}><p className="text-sm">{i.detail}</p></Card>)}
-    <Card title="Contrôles">{(checks.data?.checks ?? []).map((c: any, n: number) => <p key={n} className="text-sm">{c.ok ? 'OK' : 'Échec'} · {c.service} · {c.detail}</p>)}</Card></div>;
+    <Card title="Contrôles"><div className="admin-rows">{(checks.data?.checks ?? []).map((c: any, n: number) => <div key={n} className="admin-row"><span className="admin-row-main"><span className={`admin-dot ${c.ok ? 'ok' : 'bad'}`} /><span><b>{c.service}</b><small>{c.detail}</small></span></span><Badge tone={c.ok ? 'green' : 'red'}>{c.ok ? 'OK' : 'Échec'}</Badge></div>)}{!(checks.data?.checks ?? []).length && <p className="admin-muted">Lance un contrôle pour voir l’état des services.</p>}</div></Card></div>;
 }
 
 function Parametres() {
@@ -525,7 +544,7 @@ function Rapports() {
   const kinds = ['activity', 'signups', 'subscriptions', 'revenue', 'payments', 'refunds', 'fees', 'countries', 'features', 'cancellations'];
   const names: Record<string, string> = { activity: 'Activité', signups: 'Inscriptions', subscriptions: 'Abonnements', revenue: "Chiffre d'affaires", payments: 'Paiements', refunds: 'Remboursements', fees: 'Frais', countries: 'Pays', features: 'Fonctions', cancellations: 'Résiliations' };
   const ui = useUI();
-  return <div className="flex flex-wrap gap-2">{kinds.map((k) => <span key={k} className="flex gap-1"><Button onClick={async () => { try { await downloadReport(k); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{names[k] ?? k} · CSV</Button><Button variant="ghost" onClick={() => downloadReport(k, true).catch((e) => ui.toast((e as Error).message, 'err'))}>Excel</Button></span>)}</div>;
+  return <div className="admin-reports">{kinds.map((k) => <div key={k} className="admin-report"><b><FileBarChart />{names[k] ?? k}</b><div><Button size="sm" icon={<Download size={13} />} onClick={async () => { try { await downloadReport(k); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>CSV</Button><Button size="sm" variant="soft" icon={<Download size={13} />} onClick={() => downloadReport(k, true).catch((e) => ui.toast((e as Error).message, 'err'))}>Excel</Button></div></div>)}</div>;
 }
 
 function Sauvegardes() {
@@ -543,7 +562,7 @@ function Invitations() {
   const [note, setNote] = useState('');
   const load = async () => setRows((await adminApi('/admin/invites/')).invites);
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []);
-  return <Card title="Invitations"><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div>{rows.map((i) => <p key={i.id} className="mt-2 font-mono text-sm">{i.code} · {i.note || '-'} · {i.uses}/{i.max_uses} {i.valid ? '' : '· inactive'}</p>)}</Card>;
+  return <Card title="Invitations" subtitle="Un code par personne, valable 14 jours."><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button variant="primary" onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div><div className="admin-rows mt-3">{rows.map((i) => <div key={i.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${i.valid ? ' ok' : ''}`} /><span><b className="font-mono">{i.code}</b><small>{i.note || '-'}</small></span></span><Badge tone={i.valid ? 'green' : 'slate'}>{i.uses}/{i.max_uses}{i.valid ? '' : ' · inactive'}</Badge></div>)}</div></Card>;
 }
 
 const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, prestataires: Prestataires, pays: Pays, fonctions: Fonctions, notifications: Notifications, support: Support, roles: Roles, journal: Journal, incidents: Incidents, parametres: Parametres, rapports: Rapports, sauvegardes: Sauvegardes, invitations: Invitations };
@@ -553,7 +572,9 @@ export default function Pilotage() {
   const [open, setOpen] = useState(false);
   // Le menu ne montre que les pages que ce rôle peut ouvrir (sans réponse du serveur : tout, comme avant).
   const [perms, setPerms] = useState<string[] | null>(null);
-  useEffect(() => { pilot('/me/').then((r) => setPerms(r.perms)).catch(() => setPerms(null)); }, []);
+  const [me, setMe] = useState<{ email?: string; role_name?: string } | null>(null);
+  useEffect(() => { pilot('/me/').then((r) => { setPerms(r.perms); setMe(r); }).catch(() => setPerms(null)); }, []);
+  const out = () => { clearAdminSession(); location.reload(); };
   const allowed = (id: string) => !perms || perms.includes(NEEDS[id]);
   const key = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
   const Page = PAGES[key] ?? Tableau;
@@ -561,7 +582,7 @@ export default function Pilotage() {
     <div className="admin-app">
       {open && <button className="admin-backdrop" aria-label="Fermer le menu" onClick={() => setOpen(false)} />}
       <aside className={`admin-side no-print${open ? ' open' : ''}`}>
-        <div className="admin-brand"><span className="admin-mark" style={{ background: 'none', overflow: 'hidden' }}><img src={logoMark} alt="FinPilot" style={{ width: '100%', height: '100%', borderRadius: 'inherit' }} /></span><div><strong>FINPILOT</strong><span>Administration</span></div></div>
+        <div className="admin-brand"><span className="admin-mark"><img src={logoMark} alt="FinPilot" /></span><div><strong>FINPILOT</strong><span>Console d’administration</span></div></div>
         <nav className="admin-nav" onClick={() => setOpen(false)}>
           {GROUPS.map((g) => ({ ...g, ids: g.ids.filter(allowed) })).filter((g) => g.ids.length).map((g) => (
             <div key={g.label} className="admin-group">
@@ -573,13 +594,14 @@ export default function Pilotage() {
             </div>
           ))}
         </nav>
+        <div className="admin-user"><span className="admin-avatar">{initials(me?.email)}</span><div><strong>{me?.email || 'Équipe FINPILOT'}</strong><span>{me?.role_name || 'Connecté'}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
       </aside>
       <div className="admin-column">
-        <header className="admin-header">
+        <header className="admin-header"><div className="admin-header-inner">
           <button className="admin-menu" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Menu size={18} /></button>
-          <div><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p>Coffres personnels illisibles · opérations de plateforme uniquement</p></div>
-          <button className="admin-out" onClick={() => { clearAdminSession(); location.reload(); }}>Se déconnecter</button>
-        </header>
+          <div className="min-w-0"><p className="admin-crumb">{GROUP_OF[key] ?? 'Opérations'}</p><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p className="admin-sub">{SUB[key] ?? SUB.tableau}</p></div>
+          <span className="admin-chip" title="Les coffres personnels restent illisibles pour l’équipe"><ShieldCheck />Coffres chiffrés</span>
+        </div></header>
         <main className="admin-main"><div className="admin-main-inner"><Page /></div></main>
       </div>
     </div>

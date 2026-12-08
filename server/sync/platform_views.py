@@ -592,7 +592,7 @@ def pilot_me(request):
         return deny
     from .platform_ops import PERMS
     perms = PERMS if member.role.code == "super" else [p for p in (member.role.permissions or []) if p in PERMS]
-    return Response({"role": member.role.code, "role_name": member.role.name, "perms": perms})
+    return Response({"role": member.role.code, "role_name": member.role.name, "perms": perms, "email": request.user.email or request.user.username})
 
 
 @api_view(["GET"])

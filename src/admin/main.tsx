@@ -8,6 +8,7 @@ import Pilotage from './Pilotage';
 import logoMark from '../assets/logo-mark.webp';
 import { adminAccess, adminApi, rememberMfa, saveAdminSession } from './session';
 import { AuthenticatorQr } from './Authenticator';
+import { BarChart3, Lock, ShieldCheck, Users } from 'lucide-react';
 
 type Enroll = { access: string; secret: string; otpauth: string };
 
@@ -67,10 +68,23 @@ function Login({ onDone }: { onDone: () => void }) {
   };
   return (
     <div className="admin-root admin-login">
+      <aside className="admin-login-side">
+        <div className="admin-brand" style={{ padding: 0, height: 'auto' }}><span className="admin-mark"><img src={logoMark} alt="FinPilot" /></span><div><strong>FINPILOT</strong><span>Console d’administration</span></div></div>
+        <div>
+          <h2>Pilote la plateforme, <em>sans jamais voir les coffres.</em></h2>
+          <ul>
+            <li><BarChart3 />Abonnements, paiements et chiffres clés au même endroit.</li>
+            <li><Users />Aide les utilisateurs : comptes, familles, pauses de sécurité.</li>
+            <li><ShieldCheck />Chaque action est tracée dans le journal.</li>
+          </ul>
+        </div>
+        <footer>© FINPILOT · accès réservé à l’équipe</footer>
+      </aside>
+      <main className="admin-login-main">
       <div className="admin-login-card">
-        <div className="admin-mark" style={{ background: 'none', overflow: 'hidden' }}><img src={logoMark} alt="FinPilot" style={{ width: '100%', height: '100%', borderRadius: 'inherit' }} /></div>
-        <h1>FINPILOT Admin</h1>
-        <p className="hint">{enroll ? 'Scanne le code, puis saisis les 6 chiffres.' : 'Connexion réservée à l\'équipe.'}</p>
+        <div className="admin-mark"><img src={logoMark} alt="FinPilot" /></div>
+        <h1>{enroll ? 'Active la double vérification' : 'Bon retour'}</h1>
+        <p className="hint">{enroll ? 'Scanne le code, puis saisis les 6 chiffres.' : 'Connecte-toi à la console d’administration.'}</p>
         {enroll ? (
           <form onSubmit={activate} className="admin-form">
             <p className="admin-note">Google Authenticator, Microsoft Authenticator ou une autre application TOTP.</p>
@@ -90,7 +104,9 @@ function Login({ onDone }: { onDone: () => void }) {
             <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</Button>
           </form>
         )}
+        <p className="admin-lock"><Lock />Connexion chiffrée, double vérification obligatoire.</p>
       </div>
+      </main>
     </div>
   );
 }

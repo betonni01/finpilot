@@ -387,6 +387,9 @@ class Family(models.Model):
     wallets = models.JSONField(default=dict, blank=True)
     vendors = models.JSONField(default=list, blank=True)
     vendors_only = models.BooleanField(default=False)
+    # Pause de toute la famille (incident) : plus aucun paiement, versement ni dépense tant qu'un parent ne relance pas.
+    suspended_at = models.DateTimeField(null=True, blank=True)
+    suspended_by = models.CharField(max_length=254, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
 

@@ -21,6 +21,7 @@ KINDS = ("depense", "apport", "confirm")
 MAX_SPEND = 100_000_000_00
 # Le jour du plafond suit l'heure du Bénin (UTC+1, sans heure d'été), comme l'app.
 DAY_TZ = dt_timezone(timedelta(hours=1))
+SUSPENDED = "La famille est en pause : aucun paiement ni dépense pour le moment. Un parent peut la relancer dans la page Famille."
 
 
 def day_start(now=None):
@@ -111,7 +112,8 @@ def _public(fam: Family, user, owner: bool):
     return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
             "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner),
             "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user),
-            "managers": fam.managers or [], "limit_managers": fam.limit_managers or [], "currency": fam.currency, "names": fam.names or {}, "can_set_limits": can_set_limits(fam, user)}
+            "managers": fam.managers or [], "limit_managers": fam.limit_managers or [], "currency": fam.currency, "names": fam.names or {}, "can_set_limits": can_set_limits(fam, user),
+            "suspended": {"at": fam.suspended_at, "by": fam.suspended_by} if fam.suspended_at else None}
 
 
 def can_set_limits(fam, user) -> bool:
@@ -320,6 +322,47 @@ def my_name(request):
 
 
 @api_view(["POST"])
+def suspend(request):
+    """Mettre toute la famille en pause (incident, téléphone volé…) ou la relancer.
+    Mettre en pause : tout parent, tout de suite, sans mot de passe (c'est une protection).
+    Relancer : un parent non bloqué, hors pause de sécurité de son compte, avec le mot de passe du compte."""
+    from .hold import hold_message, hold_until
+    from .platform_ops import PROOF_BLOCKED, check_proof, notify
+    from .pot import is_parent
+    user = request.user
+    fam, owner = family_of(user)
+    if not fam:
+        return _err("Aucune famille.", 404)
+    if not is_parent(fam, user):
+        return _err("Seul un parent peut mettre la famille en pause ou la relancer.", 403)
+    on = request.data.get("on") is True
+    me = display(user)
+    if on == bool(fam.suspended_at):
+        return Response(_public(fam, user, owner))
+    if on:
+        Family.objects.filter(pk=fam.pk).update(suspended_at=timezone.now(), suspended_by=me)
+        msg = f"{me} a mis la famille en pause : plus aucun paiement depuis la cagnotte jusqu'à nouvel ordre."
+    else:
+        if me in (fam.blocked or []):
+            return _err("Ton compte est bloqué pour la cagnotte : tu ne peux pas relancer la famille.", 403)
+        held = hold_until(user)
+        if held:
+            return Response({"detail": hold_message(held), "code": "hold"}, status=423)
+        proof = check_proof(request, request.data.get("proof", ""))
+        if proof != "ok":
+            return Response({"detail": PROOF_BLOCKED if proof == "blocked" else "Mot de passe du compte incorrect.", "code": "proof"},
+                            status=429 if proof == "blocked" else 403)
+        Family.objects.filter(pk=fam.pk).update(suspended_at=None, suspended_by="")
+        msg = f"{me} a relancé la famille : les paiements reprennent."
+    fam.refresh_from_db()
+    people = [fam.owner] + [m.user for m in FamilyMember.objects.select_related("user").filter(family=fam, status="active") if m.user_id]
+    for p in people:
+        if p.pk != user.pk:
+            notify(p, "security", {"message": msg}, ("app", "email"), force=True)
+    return Response(_public(fam, user, owner))
+
+
+@api_view(["POST"])
 def join(request):
     user = request.user
     pk = str(request.data.get("id", ""))
@@ -353,6 +396,8 @@ def entries(request):
             return _err("Une nouvelle version de FinPilot est disponible. Ferme complètement l'application puis rouvre-la, et ajoute la ligne de nouveau.", 426)
         if kind not in KINDS:
             return _err("Type de ligne invalide.")
+        if fam.suspended_at:
+            return Response({"detail": SUSPENDED, "code": "suspended"}, status=423)
         if isinstance(spend, bool) or not isinstance(spend, int) or spend < 0 or spend > MAX_SPEND or (kind == "depense") != (spend > 0):
             return _err("Montant invalide.")
         with transaction.atomic():

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PotState } from '../sync/pot';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Home as HomeIcon, Link2, Plus, Trash2, UserPlus, Users } from 'lucide-react';
+import { Home as HomeIcon, Link2, PauseCircle, PlayCircle, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { useData } from '../state';
 import { activeProfile } from '../db/profiles';
 import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, Progress, Select, Skeleton, Toggle, cx, useUI } from '../ui/ui';
@@ -12,12 +12,12 @@ import { convertEntry, curShort, fmt, payCurrencies, sum, toMajor, toMinor } fro
 import { fmtDate, today } from '../engine/date';
 import {
   addEntry, createFamily, deleteEntry, familyLink, getFamily, joinFamily, leaveFamily, listEntries, loadFamilyKey,
-  parseFamilyLink, readNames, readSettings, saveFamilyKey, saveMyName, who, saveLimits, saveSettings, syncFamilyCurrency, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
+  parseFamilyLink, readNames, readSettings, saveFamilyKey, saveMyName, suspendFamily, who, saveLimits, saveSettings, syncFamilyCurrency, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
 } from '../sync/family';
 import { PERIOD_WORDS, beninDay, leftToday, limitFor, overLimit, periodFor, potOf, tampered } from '../engine/familyPot';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
 import { PayShareSheet, StandingPill } from '../ui/PayShare';
-import { FamilyPot } from '../ui/FamilyPot';
+import { FamilyPot, useProof } from '../ui/FamilyPot';
 import type { MomoOperator } from '../engine/types';
 import type { RateRow } from '../engine/money';
 
@@ -89,6 +89,7 @@ export default function Famille() {
   const now = useMemo(() => entries.filter((e) => e.kind !== 'confirm' && e.date.startsWith(month)), [entries, month]);
   // La cagnotte compte toute seule dans le budget de la maison : un paiement envoyé est une dépense, un versement un apport.
   const [potSt, setPotSt] = useState<PotState | null>(null);
+  const proof = useProof();
   const potOn = !!potSt?.open && cur === 'XOF';
   const potSpent = potOn ? sum(potSt!.spends.filter((s) => s.status === 'sent' && s.test_mode === potSt!.test_mode && s.created_at.slice(0, 7) === month).map((s) => s.amount)) : 0;
   const potIn = potOn ? sum(potSt!.deposits.filter((d) => d.status === 'succeeded' && d.test_mode === potSt!.test_mode && d.created_at.slice(0, 7) === month).map((d) => d.amount)) : 0;
@@ -180,10 +181,26 @@ export default function Famille() {
       load();
     } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
+  const isParent = fam.owner || (fam.managers ?? []).includes(fam.me);
+  const setFam = (f: typeof fam) => setSt((x) => (x ? { ...x, family: f } : x));
+  const pause = async () => {
+    if (!(await ui.confirm({ title: 'Suspendre la famille ?', text: 'Plus aucun paiement, versement ni dépense jusqu’à ce qu’un parent relance. Tous les membres sont prévenus.', confirmLabel: 'Suspendre', danger: true }))) return;
+    try { setFam(await suspendFamily(true)); ui.toast('Famille en pause.'); } catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
+  const resume = async () => {
+    try { const f = await proof.withProof((p) => suspendFamily(false, p)); if (f) { setFam(f); ui.toast('La famille reprend.'); } } catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
   return (
     <div className="space-y-5">
       <PageHeader title={fam.name} />
       {!fam.active && <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">La formule Famille de {who(fam.owner_email)} n'est plus active. Le budget commun est en lecture seule.</div>}
+
+      {fam.suspended && (
+        <div className="space-y-2 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">
+          <div className="flex items-start gap-2 font-semibold"><PauseCircle size={18} className="mt-0.5 shrink-0" />Famille en pause depuis le {new Date(fam.suspended.at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} ({who(fam.suspended.by)}). Aucun paiement ni dépense.</div>
+          {isParent && <Button size="sm" variant="primary" icon={<PlayCircle size={16} />} onClick={resume}>Relancer la famille</Button>}
+        </div>
+      )}
 
       <FamilyPot fam={fam} onSettings={fam.owner ? () => openSettings() : undefined} onFcfa={fam.owner && cur !== 'XOF' ? toFcfa : undefined} onState={setPotSt} />
 
@@ -202,8 +219,8 @@ export default function Famille() {
         {myLeft != null && <div className={cx('mt-3 rounded-xl px-3 py-2 text-xs font-semibold', myLeft > 0 ? 'bg-white/15' : 'bg-rose-500/30')}>{myLeft > 0 ? `Reste ${myPer.of} : ${fmt(myLeft, cur)}` : `Plafond atteint. De nouveau possible ${myPer.again}.`}</div>}
         {/* Avec la cagnotte, tout passe par elle (un retrait en liquide = « Transférer ») : rien à noter à la main. */}
         {!potOn && <div className="mt-3 grid grid-cols-2 gap-2">
-          <button disabled={!fam.active || myLeft === 0} onClick={() => setAdd('depense')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold text-brand-700 disabled:opacity-50"><Plus size={16} />Noter une dépense</button>
-          <button disabled={!fam.active} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Noter un apport</button>
+          <button disabled={!fam.active || !!fam.suspended || myLeft === 0} onClick={() => setAdd('depense')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold text-brand-700 disabled:opacity-50"><Plus size={16} />Noter une dépense</button>
+          <button disabled={!fam.active || !!fam.suspended} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Noter un apport</button>
         </div>}
       </div>
 
@@ -289,7 +306,15 @@ export default function Famille() {
         </ul>
       </Card>}
 
-      <div className="text-center"><Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: fam.owner ? 'Supprimer la famille ?' : 'Quitter la famille ?', text: fam.owner ? 'Les membres perdent l\'accès Pro et le budget commun est effacé.' : 'Tu perds l\'accès Pro de la famille. Tes données personnelles restent à toi.', danger: true }))) return; await leaveFamily(); await refreshPlan(); load(); }}>{fam.owner ? 'Supprimer la famille' : 'Quitter la famille'}</Button></div>
+      {/* Actions graves, bien visibles : la pause (réversible) puis la suppression ou le départ (définitifs). */}
+      <div className="space-y-2">
+        {isParent && !fam.suspended && <Button className="h-11 w-full border border-amber-400 text-amber-800 dark:text-amber-200" variant="ghost" icon={<PauseCircle size={16} />} onClick={pause}>Suspendre la famille</Button>}
+        <Button className="h-11 w-full" variant="danger" icon={<Trash2 size={16} />} onClick={async () => {
+          if (!(await ui.confirm({ title: fam.owner ? 'Supprimer la famille ?' : 'Quitter la famille ?', text: fam.owner ? 'Les membres perdent l\'accès Pro et le budget commun est effacé. Pour une pause, utilise plutôt « Suspendre ».' : 'Tu perds l\'accès Pro de la famille. Tes données personnelles restent à toi.', danger: true }))) return;
+          try { await leaveFamily(); await refreshPlan(); load(); } catch (e) { ui.toast((e as Error).message, 'err'); }
+        }}>{fam.owner ? 'Supprimer la famille' : 'Quitter la famille'}</Button>
+      </div>
+      {proof.modal}
 
       <EntryForm kind={add} currency={cur} left={myLeft} of={myPer.of} onClose={() => setAdd(null)} onSave={async (line) => {
         try {

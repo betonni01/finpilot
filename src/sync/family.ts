@@ -17,6 +17,8 @@ export interface FamilyInfo {
   managers?: string[]; limit_managers?: string[];
   /** ce compte peut-il régler les plafonds (créateur, ou parent qui en a reçu le droit) */
   can_set_limits?: boolean;
+  /** famille en pause (incident) : plus aucun paiement ni dépense tant qu'un parent ne relance pas */
+  suspended?: { at: string; by: string } | null;
   /** devise de la famille, connue du serveur (plafonds dans cette devise ; cagnotte en XOF seulement) */
   currency?: string;
   /** prénom de chaque membre, chiffré avec la clé de la famille */
@@ -115,6 +117,10 @@ export async function joinFamily(id: string, key: string) {
   await saveFamilyKey({ id, key });
   return r;
 }
+/** Pause de toute la famille (tout parent, sans mot de passe) ; relancer demande le mot de passe du compte. */
+export const suspendFamily = (on: boolean, proof?: string) =>
+  api('/family/suspend/', { method: 'POST', body: JSON.stringify({ on, proof }) }) as Promise<FamilyInfo>;
+
 export async function leaveFamily() { await api('/family/', { method: 'DELETE', body: '{}' }); await saveFamilyKey(null); }
 
 export async function listEntries(key: string): Promise<FamilyEntry[]> {

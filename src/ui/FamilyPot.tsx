@@ -32,7 +32,7 @@ export function FamilyPot({ fam, onSettings, onFcfa, onState }: { fam: FamilyInf
     onState?.(s);
   }, [onState]);
   // la devise ou les règles de la famille changent : la cagnotte se met à jour
-  useEffect(() => { load(); }, [load, fam.currency, fam.limits, fam.limit_periods]);
+  useEffect(() => { load(); }, [load, fam.currency, fam.limits, fam.limit_periods, fam.suspended?.at]);
   // Une demande qui attend un parent ou un envoi en cours : on regarde de nouveau toutes les 15 s.
   useEffect(() => {
     if (!st?.spends.some((s) => s.status === 'awaiting' || s.status === 'sending')) return;
@@ -98,14 +98,14 @@ export function FamilyPot({ fam, onSettings, onFcfa, onState }: { fam: FamilyInf
       {st.balance <= 0 && (
         <>
           <p className="text-sm text-slate-500">La cagnotte est vide. Commence par y mettre de l'argent.</p>
-          <Button variant="primary" className="h-12 w-full" icon={<Plus size={16} />} disabled={!fam.active} onClick={() => setGive(true)}>Mettre de l'argent</Button>
+          <Button variant="primary" className="h-12 w-full" icon={<Plus size={16} />} disabled={!fam.active || st.suspended} onClick={() => setGive(true)}>Mettre de l'argent</Button>
         </>
       )}
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
-        <Button variant="primary" className="h-12" icon={<ArrowDownToLine size={16} />} disabled={!fam.active || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('transfert')}>Transférer</Button>
+        <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.suspended || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
+        <Button variant="primary" className="h-12" icon={<ArrowDownToLine size={16} />} disabled={!fam.active || st.suspended || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('transfert')}>Transférer</Button>
       </div>
-      {st.balance > 0 && <Button className="h-11 w-full" icon={<Plus size={16} />} disabled={!fam.active} onClick={() => setGive(true)}>Mettre de l'argent</Button>}
+      {st.balance > 0 && <Button className="h-11 w-full" icon={<Plus size={16} />} disabled={!fam.active || st.suspended} onClick={() => setGive(true)}>Mettre de l'argent</Button>}
 
       {mineWaiting.map((s) => (
         <div key={s.id} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs dark:bg-amber-500/10">
@@ -314,7 +314,7 @@ function RulesForm({ open, st, fam, onClose, onDone }: { open: boolean; st: PotS
 }
 
 /** Demande l'empreinte, ou la phrase secrète du compte si l'empreinte n'est pas réglée sur ce téléphone. */
-function useProof() {
+export function useProof() {
   const ui = useUI();
   const [waiting, setWaiting] = useState<null | ((v: string | null) => void)>(null);
   const [phrase, setPhrase] = useState('');

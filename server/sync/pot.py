@@ -19,7 +19,7 @@ from rest_framework.response import Response
 from . import card
 from .card import CardError, start_checkout
 from .hold import hold_message, hold_until
-from .family import benin_number, day_start, family_of, limit_error, own_plan_has_family, period_of, spent_today
+from .family import SUSPENDED, benin_number, day_start, family_of, limit_error, own_plan_has_family, period_of, spent_today
 from .identity import display
 from .platform_models import Family, FamilyMember, MoneyTx, PaymentProvider, PotSpend
 from .platform_ops import MAX_AMOUNT, PROOF_BLOCKED, check_proof, ensure_catalog, fee_of, new_reference, notify, public_tx, settle, test_payments_allowed
@@ -154,7 +154,7 @@ def _state(fam, user):
     return {
         "open": bool(provider), "test_mode": t, "currency_ok": fam.currency == "XOF", "balance": balance(fam, t), "parent": parent,
         "managers": fam.managers or [], "blocked": fam.blocked or [], "approve_above": fam.approve_above,
-        "me_blocked": display(user) in (fam.blocked or []),
+        "me_blocked": display(user) in (fam.blocked or []), "suspended": bool(fam.suspended_at),
         "hold_until": hold_until(user),
         "my_number": own_number(fam, user),
         "wallets": (fam.wallets or {}) if parent else {},
@@ -183,6 +183,8 @@ def topup(request):
         return _err("Aucune famille.", 404)
     if not own_plan_has_family(fam.owner):
         return _err("La formule Famille du créateur n'est plus active.", 403)
+    if fam.suspended_at:
+        return _err(SUSPENDED, 423, code="suspended")
     provider, test = pot_provider(fam)
     if not provider:
         return _err("La cagnotte n'est pas encore ouverte : FINPILOT attend l'accord de son partenaire de paiement.", 403)
@@ -235,6 +237,8 @@ def spend(request):
         return _err("Montant invalide.")
     if isinstance(request.data.get("amount"), bool) or not MIN_SPEND <= amount <= MAX_AMOUNT:
         return _err(f"Le montant doit faire au moins {MIN_SPEND} F.")
+    if fam.suspended_at:
+        return _err(SUSPENDED, 423, code="suspended")
     held = hold_until(user)
     if held:
         return _err(hold_message(held), 423, code="hold")
@@ -265,6 +269,8 @@ def spend(request):
             prev = PotSpend.objects.select_related("author", "decided_by").filter(family=fam, author=user, idempotency_key=idem).first()
             if prev:
                 return Response(_spend_row(prev, True), status=200)
+        if fam.suspended_at:
+            return _err(SUSPENDED, 423, code="suspended")
         if display(user) in (fam.blocked or []):
             return _err("Un parent a bloqué tes paiements depuis la cagnotte. Demande-lui de te débloquer.", 403, code="blocked")
         if PotSpend.objects.filter(family=fam, author=user, created_at__gte=day_start()).count() >= MAX_SPENDS_PER_DAY:
@@ -305,6 +311,8 @@ def spend_action(request, pk):
             return _err("Seul un parent peut répondre à cette demande.", 403)
         if action == "accept" and display(user) in (fam.blocked or []):
             return _err("Ton compte est bloqué pour la cagnotte : tu ne peux pas accepter de paiement.", 403, code="blocked")
+        if action == "accept" and fam.suspended_at:
+            return _err(SUSPENDED, 423, code="suspended")
         held = hold_until(user) if action == "accept" else None
         if held:
             return _err(hold_message(held), 423, code="hold")
@@ -314,6 +322,8 @@ def spend_action(request, pk):
                 return _err(PROOF_BLOCKED if proof == "blocked" else "Mot de passe du compte incorrect.", 429 if proof == "blocked" else 403, code="proof")
         with transaction.atomic():
             locked = PotSpend.objects.select_for_update().get(pk=s.pk)
+            if action == "accept" and Family.objects.filter(pk=fam.pk, suspended_at__isnull=False).exists():
+                return _err(SUSPENDED, 423, code="suspended")
             if locked.status != "awaiting":
                 return _err("Cette demande a déjà une réponse.", 409)
             locked.decided_by = user

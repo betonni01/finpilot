@@ -8,6 +8,7 @@ Règles (prospection) :
 - seul le responsable du service client (droit desk.campaign) envoie une campagne ; tout est noté au journal.
 """
 import os
+import re
 import threading
 from datetime import timedelta
 
@@ -23,7 +24,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .platform_models import Campaign, Country, OutboundMessage, Plan, Ticket, TicketMessage
+from .platform_models import AuditLog, Campaign, Country, OutboundMessage, Plan, Ticket, TicketMessage
 from .platform_ops import audit, mask_phone, notify, profile_of
 
 User = get_user_model()
@@ -35,6 +36,8 @@ CAMPAIGNS_PER_DAY = 5
 TITLE_MAX = 80
 BODY_MAX = 600
 SMS_MAX = 300
+SEARCHES_PER_HOUR = 60
+NEW_PER_AGENT_DAY = 30
 
 
 def _err(msg, status=400, code=""):
@@ -230,19 +233,25 @@ def _customer_row(u):
 
 @api_view(["GET"])
 def desk_customers(request):
-    """Trouver un client par e-mail ou numéro (au moins 4 caractères) pour lui écrire."""
+    """Trouver UN client pour lui écrire : son e-mail complet, ou au moins les 8 derniers chiffres de son numéro.
+    Pas de recherche par morceau d'adresse : un compte d'agent ne doit pas pouvoir parcourir la liste des clients."""
     from .desk import desk_guard
     _, deny = desk_guard(request, "desk.reply")
     if deny:
         return deny
-    q = str(request.query_params.get("q") or "").strip()
-    if len(q) < 4:
-        return Response({"customers": []})
+    q = str(request.query_params.get("q") or "").strip().lower()[:120]
     digits = "".join(ch for ch in q if ch.isdigit())
-    cond = Q(email__icontains=q) | Q(username__icontains=q)
-    if len(digits) >= 6:
-        cond |= Q(profile__phone__contains=digits[-8:]) | Q(username__contains=digits[-8:])
-    rows = User.objects.filter(cond, is_active=True, admin_membership__isnull=True).select_related("profile").order_by("-last_login")[:8]
+    if re.fullmatch(r"[^\s@]+@[^\s@]+\.[a-z]{2,}", q):
+        cond = Q(email__iexact=q) | Q(username__iexact=q)
+    elif len(digits) >= 8 and len(digits) >= len(q.replace(" ", "").replace("+", "")) - 1:
+        cond = Q(profile__phone__endswith=digits[-8:]) | Q(username__endswith=digits[-8:])
+    else:
+        return Response({"customers": [], "hint": "Saisis l'e-mail complet ou le numéro du client (8 chiffres au moins)."})
+    since = timezone.now() - timedelta(hours=1)
+    if AuditLog.objects.filter(actor=request.user, action="desk.search", at__gte=since).count() >= SEARCHES_PER_HOUR:
+        return _err("Trop de recherches de clients cette heure-ci.", 429)
+    rows = list(User.objects.filter(cond, is_active=True, admin_membership__isnull=True, is_superuser=False, is_staff=False).select_related("profile").order_by("-last_login")[:5])
+    audit(request, "desk.search", "user", "", after={"q": mask_phone(q) if digits and "@" not in q else q, "found": len(rows)})
     return Response({"customers": [_customer_row(u) for u in rows]})
 
 
@@ -253,7 +262,7 @@ def desk_new_ticket(request):
     _, deny = desk_guard(request, "desk.reply")
     if deny:
         return deny
-    u = User.objects.filter(pk=request.data.get("customer"), is_active=True, admin_membership__isnull=True).first()
+    u = User.objects.filter(pk=request.data.get("customer"), is_active=True, admin_membership__isnull=True, is_superuser=False, is_staff=False).first()
     if not u:
         return _err("Client introuvable.")
     subject = str(request.data.get("subject") or "").strip()[:160]
@@ -267,7 +276,10 @@ def desk_new_ticket(request):
         ready = _check_files(None, incoming)
     except ValueError as exc:
         return _err(str(exc))
-    if Ticket.objects.filter(user=u, channel="agent", created_at__gte=timezone.now() - timedelta(hours=24)).count() >= 3:
+    day = timezone.now() - timedelta(hours=24)
+    if Ticket.objects.filter(assignee=request.user, channel="agent", created_at__gte=day).count() >= NEW_PER_AGENT_DAY:
+        return _err(f"Tu as déjà ouvert {NEW_PER_AGENT_DAY} conversations aujourd'hui. Pour écrire à beaucoup de clients, passe par une campagne.", 429)
+    if Ticket.objects.filter(user=u, channel="agent", created_at__gte=day).count() >= 3:
         return _err("Ce client a déjà reçu 3 messages de l'équipe aujourd'hui. Continue dans une conversation ouverte.", 429)
     has_voice = any(r["voice"] for r in ready)
     now = timezone.now()

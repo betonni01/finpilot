@@ -42,6 +42,9 @@ MB = 1024 * 1024
 LIMITS = {"image": 5 * MB, "doc": 5 * MB, "audio": 4 * MB, "video": 12 * MB}
 MAX_FILES = 5
 TICKET_BYTES = 40 * MB
+# Par client et par jour : la base gratuite est petite, un seul compte ne doit pas pouvoir la remplir.
+USER_DAY_BYTES = 60 * MB
+USER_MSGS_10MIN = 20
 BODY_MAX = 4000
 
 
@@ -100,6 +103,19 @@ def _incoming(request):
     if request.FILES.get("voice"):
         files.append((request.FILES["voice"], True))
     return files
+
+
+def _user_limits(user, ready):
+    """Freins côté client : messages trop rapprochés, ou trop de fichiers envoyés sur 24 heures. Renvoie un refus ou None."""
+    now = timezone.now()
+    if TicketMessage.objects.filter(ticket__user=user, sender="user", at__gte=now - timedelta(minutes=10)).count() >= USER_MSGS_10MIN:
+        return _err("Tu as envoyé beaucoup de messages en peu de temps. Attends quelques minutes.", 429)
+    new = sum(len(r["data"]) for r in ready)
+    if new:
+        used = TicketFile.objects.filter(ticket__user=user, message__sender="user", created_at__gte=now - timedelta(hours=24)).aggregate(n=Sum("size"))["n"] or 0
+        if used + new > USER_DAY_BYTES:
+            return _err(f"Tu as déjà envoyé beaucoup de fichiers aujourd'hui (maximum {USER_DAY_BYTES // MB} Mo par jour). Réessaie demain ou écris ton message.", 429)
+    return None
 
 
 def _check_files(ticket, incoming):
@@ -231,6 +247,9 @@ def support_tickets(request):
         return _err(str(exc))
     if Ticket.objects.filter(user=request.user, created_at__gte=timezone.now() - timedelta(hours=1)).count() >= 10:
         return _err("Tu as déjà envoyé beaucoup de demandes cette heure-ci. Réponds dans une demande en cours.", 429)
+    refused = _user_limits(request.user, ready)
+    if refused:
+        return refused
     has_voice = any(r["voice"] for r in ready)
     subject = str(request.data.get("subject") or "").strip()[:160] or _subject_from(body, has_voice, category)
     priority = "high" if access_for(request.user).get("features", {}).get("support_priority") else "normal"
@@ -261,6 +280,9 @@ def support_ticket(request, pk):
             ready = _check_files(t, incoming)
         except ValueError as exc:
             return _err(str(exc))
+        refused = _user_limits(request.user, ready)
+        if refused:
+            return refused
         has_voice = any(r["voice"] for r in ready)
         with transaction.atomic():
             msg = TicketMessage.objects.create(ticket=t, author=request.user, sender="user", kind="voice" if has_voice and not body else "file" if ready and not body else "text", body=body)

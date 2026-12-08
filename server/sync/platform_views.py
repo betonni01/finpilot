@@ -101,6 +101,35 @@ def pilot_login(request):
     return portal_login(request, "admin")
 
 
+ENROLL_HOURS = 48
+
+
+def _code_hash(code: str) -> str:
+    clean = "".join(ch for ch in str(code).upper() if ch.isalnum())
+    return hmac.new(settings.SECRET_KEY.encode(), f"enroll:{clean}".encode(), hashlib.sha256).hexdigest()
+
+
+def new_enroll_code(member) -> dict:
+    """Nouveau code d'activation pour ce compte : montré une seule fois à l'administrateur qui le transmet."""
+    import secrets as _s
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    raw = "".join(_s.choice(alphabet) for _ in range(12))
+    member.enroll_hash = _code_hash(raw)
+    member.enroll_until = timezone.now() + timedelta(hours=ENROLL_HOURS)
+    member.save(update_fields=["enroll_hash", "enroll_until"])
+    return {"activation_code": f"{raw[:4]}-{raw[4:8]}-{raw[8:]}", "activation_until": member.enroll_until}
+
+
+def _enroll_ok(member, given: str) -> bool:
+    if not given:
+        return False
+    if member.enroll_hash and member.enroll_until and member.enroll_until > timezone.now():
+        if hmac.compare_digest(_code_hash(given), member.enroll_hash):
+            return True
+    key = settings.FINPILOT_ADMIN_ENROLL_KEY
+    return bool(key) and hmac.compare_digest(given.encode(), key.encode())
+
+
 def portal_login(request, portal):
     """Connexion à un espace de l'équipe (« admin » ou « support ») : mot de passe + double authentification.
     Le jeton reçu porte le nom de l'espace et n'ouvre que lui."""
@@ -123,15 +152,14 @@ def portal_login(request, portal):
     if not member.totp_enabled:
         # Le mot de passe seul ne suffit pas pour activer la double authentification : il faut aussi la clé
         # d'activation réglée sur le serveur (Render › Environment). Un mot de passe volé ne donne donc pas l'admin.
-        key = settings.FINPILOT_ADMIN_ENROLL_KEY
+        # Le code d'activation vient de l'administrateur (un par compte, 48 h) ; la clé FINPILOT_ADMIN_ENROLL_KEY
+        # de Render sert encore au tout premier compte.
         given = str(request.data.get("enroll_key") or "").strip()
-        if not key:
-            return _err("Double authentification pas encore activable : ajoute la variable FINPILOT_ADMIN_ENROLL_KEY sur le serveur.", 403)
         if not given:
-            return Response({"detail": "Saisis la clé d'activation (variable FINPILOT_ADMIN_ENROLL_KEY sur Render).", "need_enroll_key": True}, status=401)
-        if not hmac.compare_digest(given.encode(), key.encode()):
+            return Response({"detail": "Saisis le code d'activation donné par ton administrateur.", "need_enroll_key": True}, status=401)
+        if not _enroll_ok(member, given):
             note_login_failure(request, username)
-            return _err("Clé d'activation incorrecte.", 401)
+            return _err("Code d'activation incorrect ou expiré. Demande un nouveau code à ton administrateur.", 401)
         secret = new_totp_secret()
         member.totp_pending_enc = seal(secret)
         member.save(update_fields=["totp_pending_enc"])
@@ -1300,9 +1328,12 @@ def pilot_staff(request):
         profile_of(user)
     user.is_staff = True
     user.save(update_fields=["is_staff"])
-    AdminMembership.objects.update_or_create(user=user, defaults={"role": role, "active": True})
+    member, _ = AdminMembership.objects.update_or_create(user=user, defaults={"role": role, "active": True})
     audit(request, "staff.grant", "user", user.pk, after={"role": role.code})
-    return Response({"id": user.id, "email": user.email or user.username, "role": role.code}, status=201)
+    body = {"id": user.id, "email": user.email or user.username, "role": role.code}
+    if not member.totp_enabled:
+        body.update(new_enroll_code(member))
+    return Response(body, status=201)
 
 
 @api_view(["PATCH"])
@@ -1320,14 +1351,26 @@ def pilot_staff_one(request, pk):
         if not role:
             return _err("Rôle inconnu.")
         m.role = role
+    if m.role.code == "super" and not request.user.is_superuser:
+        return _err("Seul un super administrateur modifie ce compte.", 403)
     if "active" in request.data:
         m.active = bool(request.data.get("active"))
         if not m.active:
             m.user.is_staff = False
             m.user.save(update_fields=["is_staff"])
+    body = {"ok": True}
+    if request.data.get("reset_mfa") is True:
+        # Appareil perdu ou changé : l'ancien code ne marche plus, la personne réactive avec un nouveau code.
+        if m.user_id == request.user.id:
+            return _err("Change ton propre appareil depuis « Double authentification ».")
+        m.totp_enabled = False
+        m.totp_enc = ""
+        m.totp_pending_enc = ""
     m.save()
-    audit(request, "staff.update", "user", m.user_id, after={"role": m.role.code, "active": m.active})
-    return Response({"ok": True})
+    if request.data.get("reset_mfa") is True or (request.data.get("new_code") is True and not m.totp_enabled):
+        body.update(new_enroll_code(m))
+    audit(request, "staff.update", "user", m.user_id, after={"role": m.role.code, "active": m.active, "reset_mfa": request.data.get("reset_mfa") is True, "new_code": "activation_code" in body})
+    return Response(body)
 
 
 @api_view(["POST"])
@@ -1341,7 +1384,7 @@ def mfa_setup(request):
     member.totp_pending_enc = seal(secret)
     member.save(update_fields=["totp_pending_enc"])
     email = request.user.email
-    return Response({"secret": secret, "otpauth": otpauth_uri(email, secret)})
+    return Response({"secret": secret, "otpauth": otpauth_uri(email, secret), "need_current": member.totp_enabled})
 
 
 @api_view(["POST"])
@@ -1352,12 +1395,18 @@ def mfa_confirm(request):
     member = member_of(request.user)
     if not member or not member.totp_pending_enc:
         return _err("Lance d'abord la configuration.")
+    if member.totp_enabled:
+        # Remplacer l'appareil demande aussi un code de l'ancien : un jeton volé ne suffit pas à s'installer.
+        if not totp_ok(open_secret(member.totp_enc), "".join(ch for ch in str(request.data.get("current") or "") if ch.isdigit())):
+            return _err("Saisis aussi un code de ton appareil actuel.", code="current")
     secret = open_secret(member.totp_pending_enc)
     if not totp_take(request.user, secret, request.data.get("code", "")):
         return _err("Code incorrect.")
     member.totp_enc = member.totp_pending_enc
     member.totp_pending_enc = ""
     member.totp_enabled = True
+    member.enroll_hash = ""
+    member.enroll_until = None
     member.save()
     audit(request, "mfa.enable", "user", request.user.pk)
     body = {"token": mfa_token_for(request.user), "mfa": True}

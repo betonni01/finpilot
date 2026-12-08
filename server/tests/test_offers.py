@@ -74,9 +74,9 @@ def test_team_writes_first_to_a_customer():
     app = auth(reg("awa@x.fr"))
     staff("agent@x.fr", "agent")
     agent = desk("agent@x.fr")
-    found = agent.get("/api/desk/customers/?q=awa@x").data["customers"]
+    found = agent.get("/api/desk/customers/?q=awa@x.fr").data["customers"]
     assert [c["email"] for c in found] == ["awa@x.fr"]
-    assert agent.get("/api/desk/customers/?q=agent@x").data["customers"] == []  # pas l'équipe
+    assert agent.get("/api/desk/customers/?q=agent@x.fr").data["customers"] == []  # pas l'équipe
     r = agent.post("/api/desk/tickets/new/", {"customer": found[0]["id"], "subject": "Ton paiement", "body": "Bonjour, ton paiement est bien arrivé."}, format="multipart")
     assert r.status_code == 201, r.data
     assert [m["from"] for m in r.data["messages"] if m["kind"] != "event"] == ["agent"]

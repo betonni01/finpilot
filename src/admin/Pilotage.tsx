@@ -313,11 +313,13 @@ function MfaBox({ onReady }: { onReady: () => void }) {
   const [secret, setSecret] = useState('');
   const [otpauth, setOtpauth] = useState('');
   const [code, setCode] = useState('');
+  const [needCurrent, setNeedCurrent] = useState(false);
+  const [current, setCurrent] = useState('');
   return (
     <Card title="Double authentification">
       <p className="mb-3 text-sm text-slate-500">Saisis le code à 6 chiffres de ton application d'authentification. Pour remplacer l'appareil, génère un nouveau code à scanner.</p>
       <div className="flex gap-2"><Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" inputMode="numeric" /><Button onClick={async () => { try { const r = await adminApi('/pilotage/mfa/verify/', { method: 'POST', body: JSON.stringify({ code }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Confirmer la session</Button></div>
-      {!secret ? <Button className="mt-3" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/setup/', { method: 'POST', body: '{}' }); setSecret(r.secret); setOtpauth(r.otpauth); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Nouvel appareil</Button> : <div className="mt-3 space-y-2"><AuthenticatorQr otpauth={otpauth} /><p className="break-all text-center font-mono text-xs text-slate-500">{secret}</p><Button variant="primary" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/confirm/', { method: 'POST', body: JSON.stringify({ code }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Activer ce code</Button></div>}
+      {!secret ? <Button className="mt-3" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/setup/', { method: 'POST', body: '{}' }); setSecret(r.secret); setOtpauth(r.otpauth); setNeedCurrent(!!r.need_current); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Nouvel appareil</Button> : <div className="mt-3 space-y-2"><AuthenticatorQr otpauth={otpauth} /><p className="break-all text-center font-mono text-xs text-slate-500">{secret}</p>{needCurrent && <Input value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Code de l'appareil actuel" inputMode="numeric" />}<p className="text-xs text-slate-500">{needCurrent ? 'Saisis en haut le code du nouvel appareil, ici celui de l’appareil actuel.' : 'Saisis en haut le code affiché par le nouvel appareil.'}</p><Button variant="primary" onClick={async () => { try { const r = await adminApi('/pilotage/mfa/confirm/', { method: 'POST', body: JSON.stringify({ code, current }) }); rememberMfa(r.token); onReady(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Activer ce code</Button></div>}
     </Card>
   );
 }
@@ -752,11 +754,22 @@ function Notifications() {
 function Roles() {
   const { data, err, load } = usePilot('/roles/');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [role, setRole] = useState('support');
+  const [given, setGiven] = useState<{ email: string; code: string; until: string } | null>(null);
   const ui = useUI();
   if (err?.includes('MFA')) return <MfaBox onReady={load} />;
   if (!data) return err ? <Err text={err} /> : null;
-  return <div className="space-y-3"><Card title="Comptes d'administration"><div className="admin-rows">{data.staff.map((s: any) => <div key={s.id} className="admin-row"><span className="admin-row-main"><span className="admin-avatar-sm">{initials(s.email)}</span><span><b>{s.email}</b><small>{s.role_name}</small></span>{s.mfa ? <Badge tone="green"><ShieldCheck size={12} />Double vérification</Badge> : <Badge tone="amber">Sans double vérification</Badge>}</span><Button size="sm" onClick={() => pilot(`/staff/${s.id}/`, { method: 'PATCH', body: JSON.stringify({ active: false }) }).then(load)}>Désactiver</Button></div>)}</div></Card>
-    <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail ou téléphone" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
+  const act = async (s: any, body: Record<string, unknown>, ask: string) => {
+    if (!window.confirm(ask)) return;
+    try {
+      const r = await pilot(`/staff/${s.id}/`, { method: 'PATCH', body: JSON.stringify(body) });
+      if (r.activation_code) setGiven({ email: s.email, code: r.activation_code, until: r.activation_until });
+      load();
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
+  return <div className="space-y-3">
+    {given && <Card title="Code d'activation à transmettre"><p className="text-sm text-slate-500">Donne ce code à <b>{given.email}</b> de vive voix ou par un autre canal que son mot de passe. Il sert une seule fois, jusqu'au {new Date(given.until).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}, et ne sera plus affiché.</p><p className="my-3 text-center font-mono text-2xl tracking-widest">{given.code}</p><Button size="sm" onClick={() => setGiven(null)}>C'est transmis</Button></Card>}
+    <Card title="Comptes d'administration"><div className="admin-rows">{data.staff.map((s: any) => <div key={s.id} className="admin-row"><span className="admin-row-main"><span className="admin-avatar-sm">{initials(s.email)}</span><span><b>{s.email}</b><small>{s.role_name}</small></span>{s.mfa ? <Badge tone="green"><ShieldCheck size={12} />Double vérification</Badge> : <Badge tone="amber">Sans double vérification</Badge>}</span><span className="flex gap-1">{s.mfa ? <Button size="sm" variant="soft" onClick={() => act(s, { reset_mfa: true }, `Réinitialiser la double vérification de ${s.email} ? Son appareil actuel ne marchera plus, un nouveau code d'activation sera créé.`)}>Appareil perdu</Button> : <Button size="sm" variant="soft" onClick={() => act(s, { new_code: true }, `Créer un nouveau code d'activation pour ${s.email} ?`)}>Nouveau code</Button>}<Button size="sm" onClick={() => act(s, { active: false }, `Désactiver l'accès de ${s.email} ? Ses sessions s'arrêtent tout de suite.`)}>Désactiver</Button></span></div>)}</div></Card>
+    <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail ou téléphone" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { const r = await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); if (r.activation_code) setGiven({ email: r.email, code: r.activation_code, until: r.activation_until }); setEmail(''); setPassword(''); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
     <MfaBox onReady={load} /></div>;
 }
 

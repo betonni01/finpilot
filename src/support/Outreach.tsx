@@ -126,11 +126,13 @@ export function NewMessage({ open, onClose, onCreated }: { open: boolean; onClos
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => { if (open) { setQ(''); setFound([]); setWho(null); setSubject(''); setBody(''); setTimeout(() => input.current?.focus(), 50); } }, [open]);
+  // Recherche d'un client précis : e-mail complet, ou 8 chiffres au moins du numéro (pas de liste par morceaux).
+  const complete = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(q.trim()) || q.replace(/\D/g, '').length >= 8;
   useEffect(() => {
-    if (who || q.trim().length < 4) { setFound([]); return undefined; }
-    const h = window.setTimeout(() => desk(`/customers/?q=${encodeURIComponent(q.trim())}`).then((r) => setFound(r.customers)).catch(() => {}), 250);
+    if (who || !complete) { setFound([]); return undefined; }
+    const h = window.setTimeout(() => desk(`/customers/?q=${encodeURIComponent(q.trim())}`).then((r) => setFound(r.customers)).catch((e) => ui.toast((e as Error).message, 'err')), 400);
     return () => window.clearTimeout(h);
-  }, [q, who]);
+  }, [q, who, complete]);
   const send = async () => {
     setBusy(true);
     try {
@@ -150,10 +152,11 @@ export function NewMessage({ open, onClose, onCreated }: { open: boolean; onClos
           <div className="desk-new-who"><span className="admin-avatar"><UserRound size={16} /></span><div><b>{who.email}</b><small>{who.phone || 'Pas de numéro'}</small></div><button type="button" className="admin-link-btn" onClick={() => setWho(null)}>Changer</button></div>
         ) : (
           <>
-            <label className="desk-search"><Search size={15} /><input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="E-mail ou numéro du client" /></label>
+            <label className="desk-search"><Search size={15} /><input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="E-mail complet ou numéro du client" /></label>
             <div className="desk-new-list">
               {found.map((c) => <button key={c.id} type="button" onClick={() => setWho(c)}><UserRound size={15} /><span><b>{c.email}</b><small>{c.phone || ''}</small></span></button>)}
-              {q.trim().length >= 4 && !found.length && <p className="desk-muted">Aucun client trouvé.</p>}
+              {complete && !found.length && <p className="desk-muted">Aucun client trouvé.</p>}
+              {!complete && <p className="desk-muted">Saisis l’e-mail complet du client, ou son numéro.</p>}
             </div>
           </>
         )}

@@ -266,6 +266,9 @@ class AdminMembership(models.Model):
     totp_enc = models.TextField(blank=True)
     totp_pending_enc = models.TextField(blank=True)
     totp_enabled = models.BooleanField(default=False)
+    # Code d'activation propre à ce compte (première connexion, ou appareil perdu) : empreinte seulement, valable 48 h.
+    enroll_hash = models.CharField(max_length=64, blank=True)
+    enroll_until = models.DateTimeField(null=True, blank=True)
 
 
 class AuditLog(models.Model):

@@ -144,8 +144,15 @@ def test_grace_declare_lockout_and_mfa():
 
     setup = admin.post("/api/pilotage/mfa/setup/")
     assert setup.status_code == 200 and "secret" in setup.data
+    assert setup.data["need_current"] is True
     code = totp_now(setup.data["secret"])
-    confirmed = admin.post("/api/pilotage/mfa/confirm/", {"code": code}, format="json")
+    # Remplacer l'appareil sans un code de l'ancien : refusé (un jeton volé ne suffit pas).
+    alone = admin.post("/api/pilotage/mfa/confirm/", {"code": code}, format="json")
+    assert alone.status_code == 400 and alone.data["code"] == "current"
+    from sync.platform_models import AdminMembership
+    from sync.secrets import open_secret
+    current = totp_now(open_secret(AdminMembership.objects.get(user__username="admin@x.fr").totp_enc))
+    confirmed = admin.post("/api/pilotage/mfa/confirm/", {"code": code, "current": current}, format="json")
     assert confirmed.status_code == 200
     admin.credentials(HTTP_AUTHORIZATION=f"Bearer {admin.access}")
     blocked = admin.get("/api/pilotage/roles/")
@@ -288,7 +295,10 @@ def test_enrollment_refused_when_server_has_no_key(settings):
     settings.FINPILOT_ADMIN_ENROLL_KEY = ""
     reg("admin@x.fr")
     r = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": "x"}, format="json")
-    assert r.status_code == 403 and "FINPILOT_ADMIN_ENROLL_KEY" in r.data["detail"]
+    assert r.status_code == 401 and "secret" not in r.data
+    # Ni clé sur le serveur ni code du compte : une chaîne vide ne passe pas non plus.
+    r = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": " "}, format="json")
+    assert r.status_code == 401 and "secret" not in r.data
 
 
 @pytest.mark.django_db

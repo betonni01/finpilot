@@ -2,6 +2,7 @@ node_modules
 dist
 dist-single
 dist-admin
+dist-support
 public/ort
 public/models
 .firebase

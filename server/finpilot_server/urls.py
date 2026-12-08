@@ -1,7 +1,7 @@
 from django.urls import path
 from sync.auth import GraceRefreshView
 
-from sync import accounts, family, inbox, platform_views, pot, shares, tick, views
+from sync import accounts, desk, family, inbox, platform_views, pot, shares, tick, views
 
 urlpatterns = [
     path("api/health/", views.health),
@@ -77,7 +77,17 @@ urlpatterns = [
     path("api/auth/sessions/", platform_views.sessions),
     path("api/auth/sessions/<str:jti>/revoke/", platform_views.session_revoke),
     path("api/account/requests/", platform_views.account_request),
-    path("api/support/tickets/", platform_views.support_tickets),
+    path("api/support/tickets/", desk.support_tickets),
+    path("api/support/tickets/<int:pk>/", desk.support_ticket),
+    path("api/support/files/<int:pk>/", desk.support_file),
+    path("api/desk/login/", desk.desk_login),
+    path("api/desk/me/", desk.desk_me),
+    path("api/desk/tickets/", desk.desk_tickets),
+    path("api/desk/tickets/<int:pk>/", desk.desk_ticket),
+    path("api/desk/team/", desk.desk_team),
+    path("api/desk/quick/", desk.desk_quick),
+    path("api/desk/quick/<int:pk>/", desk.desk_quick_one),
+    path("api/pilotage/desk-stats/", desk.pilot_desk_stats),
     path("api/pilotage/login/", platform_views.pilot_login),
     path("api/pilotage/dashboard/", platform_views.pilot_dashboard),
     path("api/pilotage/me/", platform_views.pilot_me),

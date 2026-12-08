@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "build:single": "vite build --mode single",
     "build:admin": "tsc --noEmit && vite build --mode admin",
-    "build:all": "npm run build && vite build --mode admin",
+    "build:support": "tsc --noEmit && vite build --mode support",
+    "build:all": "npm run build && vite build --mode admin && vite build --mode support",
     "preview": "vite preview",
     "test": "vitest run"
   },

@@ -73,7 +73,9 @@ async function raw(server: string, path: string, init: RequestInit = {}, token?:
   let late = false;
   const timer = window.setTimeout(() => { late = true; slow += 1; window.dispatchEvent(new Event(SLOW_EVENT)); }, 5000);
   try {
-    res = await fetch(`${server.replace(/\/$/, '')}/api${path}`, { ...init, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(init.headers ?? {}) } });
+    // Un envoi de fichiers (FormData) fixe lui-même son type.
+    const json: Record<string, string> = init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' };
+    res = await fetch(`${server.replace(/\/$/, '')}/api${path}`, { ...init, headers: { ...json, ...(token ? { Authorization: `Bearer ${token}` } : {}), ...((init.headers as Record<string, string>) ?? {}) } });
   } catch { throw new ApiError('Pas de connexion au serveur. Vérifie ta connexion internet, puis réessaie.', 0); }
   finally {
     window.clearTimeout(timer);
@@ -122,6 +124,17 @@ export async function api(path: string, init: RequestInit = {}) {
     if (!(e instanceof ApiError) || e.status !== 401 || !c.refresh) throw e;
     return raw(c.server, path, init, await renewAccess(c.access));
   }
+}
+
+/** Un fichier privé du compte (pièce jointe d'une demande au service client). */
+export async function apiBlob(path: string): Promise<Blob> {
+  const c = await getConfig();
+  if (!c?.access) throw new ApiError('Non connecté', 401);
+  const get = (token: string) => fetch(`${c.server.replace(/\/$/, '')}/api${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  let res = await get(c.access);
+  if (res.status === 401 && c.refresh) res = await get(await renewAccess(c.access));
+  if (!res.ok) throw new ApiError('Fichier indisponible', res.status);
+  return res.blob();
 }
 
 // ------------------------------------------------------------------ connexion

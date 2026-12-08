@@ -7,35 +7,42 @@ import { adminApi, adminServer, clearAdminSession, downloadReport, pilot, rememb
 import { AuthenticatorQr } from './Authenticator';
 import logoMark from '../assets/logo-mark.webp';
 
+// Audit du 8 déc. 2026 : Prestataires + Pays → « Pays et paiement », Incidents + Sauvegardes → « Santé du service »,
+// Rapports → bouton « Exporter » sur chaque page, Support → site MINIYI Service Client, Invitations masquées si l'inscription est ouverte.
 const NAV = [
   ['tableau', 'Tableau de bord'], ['utilisateurs', 'Utilisateurs'], ['abonnements', 'Abonnements'], ['paiements', 'Paiements'],
-  ['prestataires', 'Prestataires'], ['pays', 'Pays et devises'], ['fonctions', 'Fonctions'], ['notifications', 'Notifications'],
-  ['support', 'Support'], ['roles', 'Rôles'], ['journal', 'Journal'], ['incidents', 'Incidents'],
-  ['parametres', 'Paramètres'], ['rapports', 'Rapports'], ['sauvegardes', 'Sauvegardes'], ['invitations', 'Invitations'], ['familles', 'Familles'],
+  ['pays', 'Pays et paiement'], ['fonctions', 'Fonctions'], ['notifications', 'Notifications'],
+  ['roles', 'Rôles'], ['journal', 'Journal'], ['sante', 'Santé du service'],
+  ['parametres', 'Paramètres'], ['invitations', 'Invitations'], ['familles', 'Familles'],
 ] as const;
 const GROUPS: { label: string; ids: string[] }[] = [
-  { label: 'Opérations', ids: ['tableau', 'utilisateurs', 'abonnements', 'familles', 'paiements', 'invitations'] },
-  { label: 'Offre', ids: ['prestataires', 'pays', 'fonctions'] },
-  { label: 'Communication', ids: ['notifications', 'support'] },
-  { label: 'Contrôle', ids: ['roles', 'journal', 'incidents', 'rapports', 'sauvegardes', 'parametres'] },
+  { label: 'Opérations', ids: ['tableau', 'utilisateurs', 'familles', 'paiements', 'invitations'] },
+  { label: 'Offre', ids: ['abonnements', 'pays'] },
+  { label: 'Communication', ids: ['notifications'] },
+  { label: 'Contrôle', ids: ['roles', 'journal', 'sante', 'parametres', 'fonctions'] },
 ];
+/** Anciennes adresses (favoris, liens) : elles mènent à la page qui a repris la fonction. */
+const ALIAS: Record<string, string> = { prestataires: 'pays', incidents: 'sante', sauvegardes: 'sante', rapports: 'tableau', support: 'tableau' };
+const REPORTS: Record<string, string> = { activity: 'Activité', signups: 'Inscriptions', subscriptions: 'Abonnements', revenue: "Chiffre d'affaires", payments: 'Paiements', refunds: 'Remboursements', fees: 'Frais', countries: 'Pays', features: 'Fonctions', cancellations: 'Résiliations' };
+const EXPORTS: Record<string, string[]> = { tableau: ['activity', 'features'], utilisateurs: ['signups', 'countries'], abonnements: ['subscriptions', 'cancellations'], paiements: ['payments', 'revenue', 'refunds', 'fees'] };
+/** Droits du compte connecté (null : pas encore connus, tout s'affiche comme avant). */
+let PERMS_NOW: string[] | null = null;
+const can = (p: string) => !PERMS_NOW || PERMS_NOW.includes(p);
 const LABEL = Object.fromEntries(NAV) as Record<string, string>;
 const SUB: Record<string, string> = {
   tableau: 'Vue d’ensemble de la plateforme, en temps réel.', utilisateurs: 'Rechercher un compte, le suspendre, lever une pause.', abonnements: 'Formules, prix, attributions et codes de réduction.',
   familles: 'Les familles créées et leurs membres.', paiements: 'Tous les paiements, à valider ou rembourser.', invitations: 'Codes d’invitation à l’application.',
-  prestataires: 'Mobile Money et autres moyens d’encaissement.', pays: 'Pays ouverts, devises et moyens de paiement.', fonctions: 'Activer ou couper une fonction de l’application.',
-  notifications: 'Écrire à une personne, à une liste ou à tout un groupe d’utilisateurs.', support: 'Demandes d’aide des utilisateurs.', roles: 'Comptes de l’équipe et double authentification.',
-  journal: 'Chaque action de l’équipe, tracée.', incidents: 'Pannes ouvertes et contrôles du service.', parametres: 'Réglages généraux et documents légaux.',
-  rapports: 'Exports CSV et Excel.', sauvegardes: 'Suivi des copies de la base.',
+  pays: 'Pays ouverts, devises, prestataires et moyens de paiement.', fonctions: 'Activer ou couper une fonction de l’application, par pays.',
+  notifications: 'Écrire à une personne, à une liste ou à tout un groupe d’utilisateurs.', roles: 'Comptes de l’équipe, agents du service client et double authentification.',
+  journal: 'Chaque action de l’équipe, tracée.', sante: 'Pannes ouvertes, contrôles automatiques et sauvegardes.', parametres: 'Réglages généraux et documents légaux.',
 };
 const GROUP_OF = Object.fromEntries(GROUPS.flatMap((g) => g.ids.map((id) => [id, g.label]))) as Record<string, string>;
 const initials = (s?: string) => (s || '?').replace(/@.*/, '').split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 /** Permission qu'il faut pour ouvrir chaque page (la même que celle vérifiée par le serveur). */
 const NEEDS: Record<string, string> = {
   tableau: 'dashboard.view', utilisateurs: 'users.view', familles: 'users.view', abonnements: 'subscriptions.view', paiements: 'payments.view',
-  invitations: 'settings.view', prestataires: 'providers.view', pays: 'countries.view', fonctions: 'features.view', notifications: 'notifications.view',
-  support: 'support.view', roles: 'roles.view', journal: 'audit.view', incidents: 'incidents.view', rapports: 'reports.view',
-  sauvegardes: 'backups.view', parametres: 'settings.view',
+  invitations: 'settings.view', pays: 'countries.view', fonctions: 'features.view', notifications: 'notifications.view',
+  roles: 'roles.view', journal: 'audit.view', sante: 'incidents.view', parametres: 'settings.view',
 };
 const FR: Record<string, string> = {
   active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', blocked: 'Bloqué',
@@ -45,8 +52,8 @@ const FR: Record<string, string> = {
 const fr = (v?: string | null) => (v ? FR[v] ?? v : '-');
 const ICONS: Record<string, typeof Shield> = {
   tableau: LayoutDashboard, utilisateurs: Users, familles: House, abonnements: CreditCard, paiements: Wallet, invitations: Ticket,
-  prestataires: Landmark, pays: Globe, fonctions: SlidersHorizontal, notifications: Bell, support: LifeBuoy,
-  roles: Shield, journal: ScrollText, incidents: TriangleAlert, rapports: FileBarChart, sauvegardes: Database, parametres: Settings,
+  pays: Globe, fonctions: SlidersHorizontal, notifications: Bell,
+  roles: Shield, journal: ScrollText, sante: Activity, parametres: Settings,
 };
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR') : '-');
 const dayLabel = (value: unknown) => {
@@ -143,13 +150,14 @@ function useTodo() {
   const [todo, setTodo] = useState<Record<string, number> | null>(null);
   const load = useCallback(async () => {
     const safe = async (p: string, f: (r: any) => number) => { try { return f(await pilot(p)); } catch { return -1; } };
-    const [declared, tickets, incidents, failed] = await Promise.all([
+    const [declared, tickets, incidents, failed, holds] = await Promise.all([
       safe('/payments/?status=declared&fund=', (r) => r.payments.length),
-      safe('/tickets/', (r) => r.tickets.filter((t: any) => !['resolved', 'closed'].includes(t.status)).length),
+      safe('/desk-stats/', (r) => r.open + r.progress),
       safe('/incidents/', (r) => r.incidents.filter((i: any) => i.status !== 'resolved').length),
       safe('/messages/', (r) => r.messages.filter((m: any) => m.status === 'failed').length),
+      safe('/users/?hold=1', (r) => r.users.length),
     ]);
-    setTodo({ declared, tickets, incidents, failed });
+    setTodo({ declared, tickets, incidents, failed, holds });
   }, []);
   useEffect(() => { load(); }, [load]);
   return { todo, reload: load };
@@ -175,8 +183,9 @@ function Tableau() {
   const conv = data.users.total ? Math.round((data.subscribers / data.users.total) * 100) : 0;
   const items = todo ? [
     { k: 'declared', label: 'Paiements à valider', hint: 'Déclarés par Mobile Money', icon: <Wallet />, to: '/paiements', tone: 'amber' },
-    { k: 'tickets', label: 'Demandes d’aide', hint: 'Ouvertes ou en cours', icon: <LifeBuoy />, to: '/support', tone: 'sky' },
-    { k: 'incidents', label: 'Incidents ouverts', hint: 'Service à surveiller', icon: <TriangleAlert />, to: '/incidents', tone: 'red' },
+    { k: 'tickets', label: 'Demandes d’aide', hint: 'Traitées dans MINIYI Service Client', icon: <LifeBuoy />, to: DESK, tone: 'sky' },
+    { k: 'holds', label: 'Cagnottes en pause', hint: 'Pause de sécurité à vérifier', icon: <ShieldCheck />, to: '/utilisateurs?hold=1', tone: 'amber' },
+    { k: 'incidents', label: 'Incidents ouverts', hint: 'Service à surveiller', icon: <TriangleAlert />, to: '/sante', tone: 'red' },
     { k: 'failed', label: 'Envois échoués', hint: 'E-mails ou SMS à renvoyer', icon: <Bell />, to: '/notifications', tone: 'violet' },
   ].filter((i) => todo[i.k] >= 0) : [];
   const pending = items.reduce((s, i) => s + (todo?.[i.k] ?? 0), 0) + data.alerts.length;
@@ -186,13 +195,13 @@ function Tableau() {
         <div className="admin-sec"><h2>À traiter</h2><span className={`admin-pill ${pending ? 'warn' : 'ok'}`}>{todo ? (pending ? `${pending} en attente` : 'Tout est à jour') : '…'}</span><button className="admin-link-btn" onClick={() => { load(); reload(); }}><RefreshCw />Actualiser</button></div>
         <div className="admin-todo-grid">
           {items.map((i) => { const n = todo?.[i.k] ?? 0; return (
-            <button key={i.k} className={`admin-todo t-${i.tone}${n ? '' : ' done'}`} onClick={() => nav(i.to)}>
+            <button key={i.k} className={`admin-todo t-${i.tone}${n ? '' : ' done'}`} onClick={() => (i.to.startsWith('http') ? window.open(i.to, '_blank', 'noopener') : nav(i.to))}>
               <span className="admin-ic">{n ? i.icon : <CheckCircle2 />}</span>
               <div><b>{n}</b><span>{i.label}</span><small>{n ? i.hint : 'Rien en attente'}</small></div>
               <ArrowUpRight className="admin-todo-go" />
             </button>
           ); })}
-          {!todo && [0, 1, 2, 3].map((i) => <div key={i} className="admin-skel" style={{ height: 92 }} />)}
+          {!todo && [0, 1, 2, 3, 4].map((i) => <div key={i} className="admin-skel" style={{ height: 92 }} />)}
         </div>
         {data.alerts.length > 0 && <div className="admin-alerts">{data.alerts.map((a: any, i: number) => <div key={i}><TriangleAlert />{a.title}</div>)}</div>}
       </section>
@@ -225,10 +234,76 @@ function Tableau() {
         {!data.money_hidden && <Card className="xl:col-span-3" title="Chiffre d’affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}, hors fonds de tontine`} action={<Delta pct={ca.pct} />}><Trend data={days} xKey="date" yKey="montant" color="#0ea5e9" kind={shape('montant')} unit={data.curves?.currency || 'XOF'} /></Card>}
         <Card className={data.money_hidden ? 'xl:col-span-5' : 'xl:col-span-2'} title="Abonnés par formule"><Bars rows={(data.by_plan as any[]).map((r) => [r.plan__code, Number(r.n)])} /></Card>
       </div>
+      {!data.money_hidden && <RevenueMonths rows={data.revenue_months ?? []} currency={data.curves?.currency || 'XOF'} />}
+      <DeskCard />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Utilisateurs par pays"><Bars rows={(data.by_country as any[]).map((r) => [r.country || '?', Number(r.n)])} /></Card>
         <Card title="Usage des fonctions" subtitle="Enregistrements synchronisés. Le contenu reste chiffré."><Bars rows={(data.usage as any[]).map((u) => [u.table, Number(u.n)])} /></Card>
       </div>
+    </div>
+  );
+}
+
+const DESK = 'https://miniyi-support.web.app/';
+const PLAN_COLORS = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ef4444', '#64748b'];
+
+/** Revenus confirmés des 6 derniers mois, par formule (hors fonds de tontine). */
+function RevenueMonths({ rows, currency }: { rows: { month: string; plan: string; currency: string; amount: number }[]; currency: string }) {
+  const mine = rows.filter((r) => r.currency === currency);
+  const plans = [...new Set(mine.map((r) => r.plan))];
+  const months: Record<string, any>[] = [];
+  for (const r of mine) {
+    let m = months.find((x) => x.month === r.month);
+    if (!m) { m = { month: r.month }; months.push(m); }
+    m[r.plan] = (m[r.plan] ?? 0) + r.amount;
+  }
+  const label = (v: unknown) => { const [y, mo] = String(v).split('-'); return new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }); };
+  const axis = { fontSize: 11, fill: '#8a97a8' };
+  return (
+    <Card title="Revenus par mois et par formule" subtitle={`6 derniers mois, ${currency}, paiements confirmés`}>
+      {!months.length ? <p className="admin-muted">Aucun paiement confirmé sur ces 6 mois.</p> : (
+        <div className="h-64 w-full"><ResponsiveContainer width="100%" height="100%">
+          <BarChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
+            <XAxis dataKey="month" tick={axis} tickLine={false} axisLine={false} tickFormatter={label} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => Number(v).toLocaleString('fr-FR')} />
+            <Tooltip {...tip} cursor={{ fill: 'rgba(148,163,184,.12)' }} labelFormatter={label} formatter={(v, n) => [`${Number(v).toLocaleString('fr-FR')} ${currency}`, String(n)]} />
+            {plans.map((p, i) => <Bar key={p} dataKey={p} stackId="r" fill={PLAN_COLORS[i % PLAN_COLORS.length]} maxBarSize={44} isAnimationActive={false} radius={i === plans.length - 1 ? [4, 4, 0, 0] : undefined} />)}
+          </BarChart>
+        </ResponsiveContainer></div>
+      )}
+      {plans.length > 0 && <div className="admin-legend">{plans.map((p, i) => <span key={p}><i style={{ background: PLAN_COLORS[i % PLAN_COLORS.length] }} />{p}</span>)}</div>}
+    </Card>
+  );
+}
+
+/** Le service client en chiffres. Le travail lui-même se fait sur le site MINIYI Service Client. */
+function DeskCard() {
+  const { data } = usePilot('/desk-stats/');
+  if (!data) return null;
+  const wait = data.first_response_minutes;
+  const fmt = wait == null ? '-' : wait < 60 ? `${wait} min` : `${Math.round(wait / 6) / 10} h`;
+  return (
+    <Card title="Service client MINIYI" subtitle="Lecture seule. Les demandes se traitent sur le site du service client." action={<a className="admin-link-btn" href={data.desk_url || DESK} target="_blank" rel="noopener noreferrer"><ArrowUpRight />Ouvrir</a>}>
+      <div className="admin-mini-grid" style={{ marginTop: 0 }}>
+        <Mini label="Nouvelles" value={data.open} hint={`${data.unassigned} sans agent`} />
+        <Mini label="En cours" value={data.progress} hint={`${data.urgent} urgente(s)`} />
+        <Mini label="En attente du client" value={data.waiting} />
+        <Mini label="Première réponse" value={fmt} hint="Moyenne sur 30 jours" />
+        <Mini label="Résolues" value={data.resolved_week} hint="7 derniers jours" />
+      </div>
+    </Card>
+  );
+}
+
+/** Exports CSV et Excel de la page (ancienne page Rapports). */
+function ExportMenu({ kinds }: { kinds: string[] }) {
+  const ui = useUI();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="admin-export">
+      <Button size="sm" variant="soft" icon={<Download size={14} />} onClick={() => setOpen(!open)}>Exporter</Button>
+      {open && <div className="admin-export-menu" onMouseLeave={() => setOpen(false)}>{kinds.map((k) => <div key={k}><span><FileBarChart size={14} />{REPORTS[k] ?? k}</span><button onClick={() => downloadReport(k).catch((e) => ui.toast((e as Error).message, 'err'))}>CSV</button><button onClick={() => downloadReport(k, true).catch((e) => ui.toast((e as Error).message, 'err'))}>Excel</button></div>)}</div>}
     </div>
   );
 }
@@ -261,13 +336,15 @@ function Err({ text }: { text: string }) {
 function Utilisateurs() {
   const ui = useUI();
   const nav = useNavigate();
-  const [q, setQ] = useState(() => new URLSearchParams(useLocation().search).get('q') ?? '');
+  const search = new URLSearchParams(useLocation().search);
+  const [q, setQ] = useState(() => search.get('q') ?? '');
+  const [hold, setHold] = useState(() => search.get('hold') === '1');
   const [rows, setRows] = useState<any[]>([]);
   const [one, setOne] = useState<any>(null);
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
-  const load = async () => { const r = await pilot(`/users/?q=${encodeURIComponent(q)}`); setRows(r.users); };
-  useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
+  const load = async () => { const r = await pilot(`/users/?q=${encodeURIComponent(q)}${hold ? '&hold=1' : ''}`); setRows(r.users); };
+  useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, [hold]); // eslint-disable-line
   const open = async (id: number) => setOne(await pilot(`/users/${id}/`));
   useEffect(() => { if (!one) return; const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setOne(null); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [one]);
   const act = async (action: string) => {
@@ -277,7 +354,7 @@ function Utilisateurs() {
   };
   return (
     <div className="space-y-4">
-      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button></form>
+      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom, e-mail, téléphone, identifiant" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button><button type="button" className={`admin-filter${hold ? ' on' : ''}`} aria-pressed={hold} onClick={() => setHold(!hold)}><ShieldCheck size={14} />Cagnottes en pause</button></form>
       <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Compte', 'Pays', 'Formule', 'Vérifié', 'État', '']}>{rows.map((u) => <tr key={u.id}><td className={td}><span className="flex items-center gap-2.5"><span className="admin-avatar-sm">{initials(u.email)}</span><span className="font-medium">{u.email}</span></span></td><td className={td}>{u.country || '-'}</td><td className={td}>{u.family_plan ? <>{u.family_plan} <span className="text-xs text-slate-500">(famille)</span></> : u.plan_name || u.plan || '-'}</td><td className={td}><span className="flex gap-1">{u.email_verified && <Badge tone="blue">e-mail</Badge>}{u.phone_verified && <Badge tone="blue">tél.</Badge>}{!u.email_verified && !u.phone_verified && <span className="text-slate-400">-</span>}</span></td><td className={td}>{u.is_active ? <Badge tone="green">{fr(u.status)}</Badge> : <Badge tone="red">{fr(u.status)}</Badge>}</td><td className={td}><Button size="sm" onClick={() => open(u.id)}>Ouvrir</Button></td></tr>)}</Table></div></Card>
       {one && <div className="admin-drawer-wrap" onClick={() => setOne(null)}><aside className="admin-drawer" role="dialog" aria-label="Fiche du compte" onClick={(e) => e.stopPropagation()}>
         <div className="admin-drawer-head"><span className="admin-avatar lg">{initials(one.email)}</span><div className="min-w-0 flex-1"><h3>{one.email}</h3><p>{one.phone || 'Pas de téléphone'}</p></div><button className="admin-icon-btn" aria-label="Fermer" onClick={() => setOne(null)}><X size={18} /></button></div>
@@ -672,15 +749,6 @@ function Notifications() {
   </div>;
 }
 
-function Support() {
-  const { data, load } = usePilot('/tickets/');
-  const [open, setOpen] = useState<any>(null);
-  const [text, setText] = useState('');
-  if (!data) return null;
-  return <div className="space-y-3">{data.tickets.map((t: any) => <button key={t.id} className="admin-ticket" onClick={async () => setOpen(await pilot(`/tickets/${t.id}/`))}><span className="admin-avatar-sm">{initials(t.email)}</span><div><b>{t.subject}</b><div className="text-xs text-slate-500">{t.email} · priorité {t.priority}</div></div><Badge tone={t.status === 'open' ? 'amber' : t.status === 'resolved' || t.status === 'closed' ? 'green' : 'blue'}>{fr(t.status)}</Badge></button>)}{!data.tickets.length && <Card><Empty icon={<LifeBuoy size={32} />} title="Aucune demande" text="Les demandes d’aide des utilisateurs arrivent ici." /></Card>}
-    {open && <Card title={open.subject}><div className="space-y-2 text-sm">{open.messages.map((m: any, i: number) => <p key={i} className={m.internal ? 'text-slate-400' : ''}>{m.internal ? 'Note interne · ' : ''}{m.body}</p>)}<Textarea value={text} onChange={(e) => setText(e.target.value)} /><div className="flex gap-2"><Button onClick={async () => { await pilot(`/tickets/${open.id}/`, { method: 'POST', body: JSON.stringify({ body: text, status: 'progress' }) }); setText(''); setOpen(await pilot(`/tickets/${open.id}/`)); load(); }}>Répondre</Button><Button onClick={async () => { await pilot(`/tickets/${open.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); load(); }}>Résolu</Button></div></div></Card>}</div>;
-}
-
 function Roles() {
   const { data, err, load } = usePilot('/roles/');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [role, setRole] = useState('support');
@@ -756,11 +824,14 @@ function Parametres() {
   </Card></div>;
 }
 
-function Rapports() {
-  const kinds = ['activity', 'signups', 'subscriptions', 'revenue', 'payments', 'refunds', 'fees', 'countries', 'features', 'cancellations'];
-  const names: Record<string, string> = { activity: 'Activité', signups: 'Inscriptions', subscriptions: 'Abonnements', revenue: "Chiffre d'affaires", payments: 'Paiements', refunds: 'Remboursements', fees: 'Frais', countries: 'Pays', features: 'Fonctions', cancellations: 'Résiliations' };
-  const ui = useUI();
-  return <div className="admin-reports">{kinds.map((k) => <div key={k} className="admin-report"><b><FileBarChart />{names[k] ?? k}</b><div><Button size="sm" icon={<Download size={13} />} onClick={async () => { try { await downloadReport(k); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>CSV</Button><Button size="sm" variant="soft" icon={<Download size={13} />} onClick={() => downloadReport(k, true).catch((e) => ui.toast((e as Error).message, 'err'))}>Excel</Button></div></div>)}</div>;
+/** Pays, devises, moyens de paiement et prestataires : un seul endroit pour ouvrir un pays. */
+function PaysPaiement() {
+  return <div className="space-y-6"><Pays />{can('providers.view') && <section><div className="admin-sec"><h2>Prestataires de paiement</h2><span className="admin-sec-hint">Mobile Money, carte et frais</span></div><Prestataires /></section>}</div>;
+}
+
+/** Incidents, contrôles automatiques et sauvegardes : le service va-t-il bien ? */
+function Sante() {
+  return <div className="space-y-6">{can('incidents.view') && <Incidents />}{can('backups.view') && <Sauvegardes />}</div>;
 }
 
 function Sauvegardes() {
@@ -781,7 +852,7 @@ function Invitations() {
   return <Card title="Invitations" subtitle="Un code par personne, valable 14 jours."><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button variant="primary" onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div><div className="admin-rows mt-3">{rows.map((i) => <div key={i.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${i.valid ? ' ok' : ''}`} /><span><b className="font-mono">{i.code}</b><small>{i.note || '-'}</small></span></span><Badge tone={i.valid ? 'green' : 'slate'}>{i.uses}/{i.max_uses}{i.valid ? '' : ' · inactive'}</Badge></div>)}</div></Card>;
 }
 
-const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, prestataires: Prestataires, pays: Pays, fonctions: Fonctions, notifications: Notifications, support: Support, roles: Roles, journal: Journal, incidents: Incidents, parametres: Parametres, rapports: Rapports, sauvegardes: Sauvegardes, invitations: Invitations };
+const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, pays: PaysPaiement, fonctions: Fonctions, notifications: Notifications, roles: Roles, journal: Journal, sante: Sante, parametres: Parametres, invitations: Invitations };
 
 type PalItem = { key: string; label: string; hint: string; icon: typeof Shield; to: string };
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -833,11 +904,14 @@ export default function Pilotage() {
   }, []);
   // Le menu ne montre que les pages que ce rôle peut ouvrir (sans réponse du serveur : tout, comme avant).
   const [perms, setPerms] = useState<string[] | null>(null);
-  const [me, setMe] = useState<{ email?: string; role_name?: string } | null>(null);
+  const [me, setMe] = useState<{ email?: string; role_name?: string; registration?: string } | null>(null);
   useEffect(() => { pilot('/me/').then((r) => { setPerms(r.perms); setMe(r); }).catch(() => setPerms(null)); }, []);
+  PERMS_NOW = perms;
   const out = () => { clearAdminSession(); location.reload(); };
-  const allowed = (id: string) => !perms || perms.includes(NEEDS[id]);
-  const key = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
+  // Les codes d'invitation ne servent que si l'inscription n'est pas ouverte à tous.
+  const allowed = (id: string) => (!perms || perms.includes(NEEDS[id])) && !(id === 'invitations' && me?.registration === 'open');
+  const raw = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
+  const key = ALIAS[raw] ?? raw;
   const Page = PAGES[key] ?? Tableau;
   const live = /onrender\.com|finpilot/i.test(adminServer());
   const pages = NAV.map(([id]) => id as string).filter(allowed);
@@ -874,7 +948,7 @@ export default function Pilotage() {
           </div>
         </header>
         <main className="admin-main"><div className="admin-main-inner">
-          <div className="admin-head"><p className="admin-crumb">{GROUP_OF[key] ?? 'Opérations'}</p><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p className="admin-sub">{SUB[key] ?? SUB.tableau}</p></div>
+          <div className="admin-head admin-head-row"><div><p className="admin-crumb">{GROUP_OF[key] ?? 'Opérations'}</p><h1>{LABEL[key] ?? 'Tableau de bord'}</h1><p className="admin-sub">{SUB[key] ?? SUB.tableau}</p></div>{EXPORTS[key] && (!perms || perms.includes('reports.view')) && <ExportMenu kinds={EXPORTS[key]} />}</div>
           <Page key={key + loc.search} />
         </div></main>
       </div>

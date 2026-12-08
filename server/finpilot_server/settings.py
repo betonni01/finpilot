@@ -93,6 +93,10 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = env_list("FINPILOT_CORS_ORIGINS")
+# Site du service client MINIYI (équipe) : il parle au même serveur que l'application et l'administration.
+FINPILOT_DESK_URL = os.environ.get("FINPILOT_DESK_URL", "https://miniyi-support.web.app").rstrip("/")
+if CORS_ALLOWED_ORIGINS and FINPILOT_DESK_URL and FINPILOT_DESK_URL not in CORS_ALLOWED_ORIGINS:
+    CORS_ALLOWED_ORIGINS.append(FINPILOT_DESK_URL)
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
 CORS_ALLOW_HEADERS = list(default_headers) + ["x-finpilot-mfa"]
 

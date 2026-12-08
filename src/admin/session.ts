@@ -56,7 +56,8 @@ async function doRefresh() {
 
 export async function adminApi(path: string, init: RequestInit = {}, retry = true): Promise<any> {
   const headers = new Headers(init.headers);
-  if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
+  // Un envoi de fichiers (FormData) fixe lui-même son type : on n'y touche pas.
+  if (!headers.has('Content-Type') && init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const access = adminAccess();
   if (access && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${access}`);
   const mfa = sessionStorage.getItem(MFA);
@@ -84,4 +85,20 @@ export async function downloadReport(kind: string, excel = false) {
   });
   if (!res.ok) throw new Error('Export impossible');
   download(await res.blob(), `finpilot-${kind}.${excel ? 'xls' : 'csv'}`);
+}
+
+/** Un fichier privé (pièce jointe, vocal) lu avec la session de l'équipe. */
+export async function teamBlob(path: string, retry = true): Promise<Blob> {
+  const headers = new Headers();
+  const access = adminAccess();
+  if (access) headers.set('Authorization', `Bearer ${access}`);
+  const mfa = sessionStorage.getItem(MFA);
+  if (mfa) headers.set('X-Finpilot-Mfa', mfa);
+  const res = await fetch(`${adminServer()}/api${path}`, { headers });
+  if (res.status === 401 && retry && sessionStorage.getItem(REFRESH)) {
+    const next = await refreshAccess();
+    if (next) return teamBlob(path, false);
+  }
+  if (!res.ok) throw new Error('Fichier indisponible');
+  return res.blob();
 }

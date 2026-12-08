@@ -288,6 +288,13 @@ class Ticket(models.Model):
     priority = models.CharField(max_length=8, default="normal")
     assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_tickets")
     tx_reference = models.CharField(max_length=24, blank=True)
+    # Service client MINIYI : urgence, canal d'arrivée, délais et dernier côté qui a écrit (« user » ou « agent »).
+    urgent = models.BooleanField(default=False)
+    channel = models.CharField(max_length=12, default="app")
+    first_response_at = models.DateTimeField(null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    user_seen_at = models.DateTimeField(null=True, blank=True)
+    last_from = models.CharField(max_length=8, default="user")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -296,8 +303,32 @@ class TicketMessage(models.Model):
     ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="messages")
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
     internal = models.BooleanField(default=False)
-    body = models.TextField()
+    # text | voice | file | event (changement d'état, d'agent ou d'urgence, écrit par le serveur)
+    kind = models.CharField(max_length=8, default="text")
+    body = models.TextField(blank=True)
     at = models.DateTimeField(auto_now_add=True)
+
+
+class TicketFile(models.Model):
+    """Pièce jointe ou message vocal d'une demande. Gardé en base tant qu'aucun stockage externe n'est réglé."""
+    ticket = models.ForeignKey(Ticket, on_delete=models.CASCADE, related_name="files")
+    message = models.ForeignKey(TicketMessage, on_delete=models.CASCADE, related_name="files")
+    kind = models.CharField(max_length=8)  # image | video | audio | doc
+    mime = models.CharField(max_length=60)
+    name = models.CharField(max_length=120, blank=True)
+    size = models.PositiveIntegerField(default=0)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    storage = models.CharField(max_length=8, default="db")
+    key = models.CharField(max_length=200, blank=True)
+    data = models.BinaryField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class QuickReply(models.Model):
+    title = models.CharField(max_length=80)
+    body = models.TextField()
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class AccountRequest(models.Model):

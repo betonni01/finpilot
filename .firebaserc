@@ -5,8 +5,15 @@
   "targets": {
     "finpilot-pilotage": {
       "hosting": {
-        "app": ["finpilot-pilotage"],
-        "admin": ["finpilot-pilotage-admin"]
+        "app": [
+          "finpilot-pilotage"
+        ],
+        "admin": [
+          "finpilot-pilotage-admin"
+        ],
+        "support": [
+          "miniyi-support"
+        ]
       }
     }
   }

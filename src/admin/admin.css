@@ -388,3 +388,20 @@
 .admin-root select option, .admin-root select optgroup { background-color: var(--panel); color: var(--ink); }
 .admin-root select option:checked { background-color: var(--accent-soft); color: var(--ink); }
 .admin-root select:disabled { cursor: default; opacity: .6; }
+
+/* Audit du 8 déc. : exports par page, filtre « cagnottes en pause », légende des revenus par formule. */
+.admin-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.admin-export { position: relative; flex-shrink: 0; }
+.admin-export-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-lg); }
+.admin-export-menu > div { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; }
+.admin-export-menu > div:hover { background: var(--hover); }
+.admin-export-menu span { display: inline-flex; flex: 1; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
+.admin-export-menu span svg { color: var(--muted); }
+.admin-export-menu button { height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); color: var(--ink-2); font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.admin-export-menu button:hover { border-color: var(--accent); color: var(--accent-ink); }
+.admin-filter { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--muted); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.admin-filter.on { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.admin-legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.admin-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.admin-legend i { width: 10px; height: 10px; border-radius: 3px; }
+@media (max-width: 640px) { .admin-head-row { flex-direction: column; } }

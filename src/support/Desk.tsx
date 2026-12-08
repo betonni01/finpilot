@@ -1,0 +1,352 @@
+/** MINIYI Service Client : boîte de réception, conversation, réponses texte, vocales et fichiers. */
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle, ArrowLeft, Check, ChevronsLeft, ChevronsRight, CircleDot, Clock, Inbox, LogOut, Menu, MessageSquareText, Mic, Moon,
+  Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, X, Zap,
+} from 'lucide-react';
+import { Badge, Button, Select, Textarea, useUI } from '../ui/ui';
+import { adminApi, adminServer, clearAdminSession, teamBlob } from '../admin/session';
+import { ACCEPT, Attachment, MAX_FILES, fmtSize, type TicketFileInfo } from '../ui/attachments';
+import { fmtDuration, useVoiceNote, voiceNoteSupported, type VoiceNote } from '../ui/voiceNote';
+
+const desk = (path: string, init: RequestInit = {}) => adminApi(`/desk${path}`, init);
+const loadFile = (id: number) => teamBlob(`/support/files/${id}/`);
+
+type Me = { id: number; email: string; name: string; role_name: string; perms: string[]; statuses: { code: string; label: string }[]; categories: { code: string; label: string }[] };
+type Counts = Record<string, number>;
+
+const STATUS: Record<string, { label: string; tone: 'blue' | 'amber' | 'violet' | 'green' }> = {
+  open: { label: 'Nouvelle', tone: 'blue' }, progress: { label: 'En cours', tone: 'amber' }, waiting: { label: 'En attente de réponse', tone: 'violet' }, resolved: { label: 'Résolue', tone: 'green' },
+};
+const FILTERS: { id: string; label: string; icon: typeof Inbox; q: string }[] = [
+  { id: 'active', label: 'À traiter', icon: Inbox, q: 'status=active' },
+  { id: 'mine', label: 'Mes demandes', icon: UserCheck, q: 'mine=1' },
+  { id: 'urgent', label: 'Urgentes', icon: AlertTriangle, q: 'urgent=1' },
+  { id: 'unassigned', label: 'Sans agent', icon: CircleDot, q: 'unassigned=1' },
+  { id: 'open', label: 'Nouvelles', icon: Zap, q: 'status=open' },
+  { id: 'waiting', label: 'En attente du client', icon: Clock, q: 'status=waiting' },
+  { id: 'resolved', label: 'Résolues', icon: Check, q: 'status=resolved' },
+];
+const initials = (s?: string) => (s || '?').replace(/@.*/, '').split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
+const ago = (s?: string | null) => {
+  if (!s) return '';
+  const d = (Date.now() - new Date(s).getTime()) / 1000;
+  if (d < 60) return 'à l’instant';
+  if (d < 3600) return `il y a ${Math.floor(d / 60)} min`;
+  if (d < 86400) return `il y a ${Math.floor(d / 3600)} h`;
+  return new Date(s).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+};
+const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-');
+const money = (n: number, c: string) => `${n.toLocaleString('fr-FR')} ${c}`;
+
+export function Mark() {
+  return <span className="desk-mark" aria-hidden>M</span>;
+}
+
+// ------------------------------------------------------------------ boîte de réception
+function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
+  const loc = useLocation();
+  const nav = useNavigate();
+  const params = new URLSearchParams(loc.search);
+  const f = params.get('f') || 'active';
+  const id = Number(loc.pathname.match(/^\/t\/(\d+)/)?.[1] || 0);
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [err, setErr] = useState('');
+  const filter = FILTERS.find((x) => x.id === f) ?? FILTERS[0];
+  const load = useCallback(async () => {
+    try {
+      const r = await desk(`/tickets/?${filter.q}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`);
+      setRows(r.tickets); onCounts(r.counts); setErr('');
+    } catch (e) { setErr((e as Error).message); }
+  }, [filter.q, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); const t = window.setInterval(load, 20000); return () => window.clearInterval(t); }, [load]);
+  const open = (tid: number) => nav(`/t/${tid}?f=${f}`);
+  return (
+    <div className={`desk-inbox${id ? ' has-open' : ''}`}>
+      <section className="desk-list">
+        <div className="desk-list-head">
+          <div><h1>{filter.label}</h1><p>{rows ? `${rows.length} demande${rows.length > 1 ? 's' : ''}` : 'Chargement…'}</p></div>
+          <button className="admin-icon-btn" title="Actualiser" aria-label="Actualiser" onClick={load}><RefreshCw size={16} /></button>
+        </div>
+        <form className="desk-search" onSubmit={(e) => { e.preventDefault(); load(); }}>
+          <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="E-mail, téléphone, sujet ou n°" />
+          {q && <button type="button" aria-label="Effacer" onClick={() => setQ('')}><X size={14} /></button>}
+        </form>
+        {err && <p className="desk-err">{err}</p>}
+        <div className="desk-rows">
+          {rows?.map((t) => (
+            <button key={t.id} className={`desk-row${t.id === id ? ' on' : ''}${t.last_from === 'user' && t.status !== 'resolved' ? ' waiting-us' : ''}`} onClick={() => open(t.id)}>
+              <span className="admin-avatar-sm">{initials(t.email)}</span>
+              <span className="desk-row-main">
+                <span className="desk-row-top"><b>{t.email}</b><small>{ago(t.updated_at)}</small></span>
+                <span className="desk-row-subject">{t.urgent && <AlertTriangle size={13} className="desk-urgent-ic" />}{t.subject}</span>
+                <span className="desk-row-preview">{t.preview}</span>
+                <span className="desk-row-tags">
+                  <Badge tone={STATUS[t.status]?.tone ?? 'blue'}>{STATUS[t.status]?.label ?? t.status}</Badge>
+                  <span className="desk-tag">{me.categories.find((c) => c.code === t.category)?.label ?? t.category}</span>
+                  {t.files > 0 && <span className="desk-tag"><Paperclip size={11} />{t.files}</span>}
+                  {t.assignee ? <span className="desk-tag"><User size={11} />{t.assignee.id === me.id ? 'Moi' : t.assignee.email.split('@')[0]}</span> : <span className="desk-tag warn">Sans agent</span>}
+                </span>
+              </span>
+            </button>
+          ))}
+          {rows && !rows.length && <div className="desk-empty"><Inbox /><b>Rien ici</b><span>{f === 'active' ? 'Toutes les demandes sont traitées.' : 'Aucune demande dans ce filtre.'}</span></div>}
+          {!rows && !err && [0, 1, 2, 3].map((i) => <div key={i} className="admin-skel" style={{ height: 92, margin: '6px 10px' }} />)}
+        </div>
+      </section>
+      <section className="desk-conv">
+        {id ? <Conversation key={id} id={id} me={me} onChanged={load} onBack={() => nav(`/?f=${f}`)} /> : (
+          <div className="desk-empty big"><MessageSquareText /><b>Choisis une demande</b><span>La conversation, les vocaux et la fiche du client s’ouvrent ici.</span></div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ conversation
+function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onChanged: () => void; onBack: () => void }) {
+  const ui = useUI();
+  const [t, setT] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [team, setTeam] = useState<any[]>([]);
+  const [quick, setQuick] = useState<any[]>([]);
+  const [showCustomer, setShowCustomer] = useState(false);
+  const thread = useRef<HTMLDivElement>(null);
+  const lastCount = useRef(0);
+  const busy = useRef(false);
+  const manage = me.perms.includes('desk.manage');
+  const load = useCallback(async () => {
+    if (busy.current) return;
+    try { setT(await desk(`/tickets/${id}/`)); setErr(''); } catch (e) { setErr((e as Error).message); }
+  }, [id]);
+  useEffect(() => { load(); const h = window.setInterval(load, 15000); return () => window.clearInterval(h); }, [load]);
+  useEffect(() => { desk('/team/').then((r) => setTeam(r.agents)).catch(() => {}); desk('/quick/').then((r) => setQuick(r.replies)).catch(() => {}); }, []);
+  useEffect(() => {
+    const n = t?.messages?.length ?? 0;
+    if (n !== lastCount.current) { lastCount.current = n; requestAnimationFrame(() => thread.current?.scrollTo({ top: thread.current.scrollHeight })); }
+  }, [t]);
+  const patch = async (body: Record<string, unknown>) => {
+    try { setT(await desk(`/tickets/${id}/`, { method: 'PATCH', body: JSON.stringify(body) })); onChanged(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
+  if (err) return <div className="desk-empty big"><AlertTriangle /><b>Demande indisponible</b><span>{err}</span></div>;
+  if (!t) return <div className="desk-conv-loading"><div className="admin-skel" style={{ height: 64 }} /><div className="admin-skel" style={{ height: 280 }} /></div>;
+  const assignOptions = [{ value: '', label: 'Sans agent' }, ...team.map((a) => ({ value: String(a.id), label: `${a.id === me.id ? 'Moi' : a.name || a.email} · ${a.open} en cours` }))];
+  return (
+    <div className="desk-conv-wrap">
+      <header className="desk-conv-head">
+        <button className="admin-icon-btn desk-back" aria-label="Retour à la liste" onClick={onBack}><ArrowLeft size={18} /></button>
+        <div className="desk-conv-title">
+          <h2>{t.urgent && <AlertTriangle size={16} className="desk-urgent-ic" />}{t.subject}</h2>
+          <p>#{t.id} · {t.email} · {me.categories.find((c) => c.code === t.category)?.label ?? t.category} · ouverte {when(t.created_at)}</p>
+        </div>
+        <button className="admin-icon-btn desk-customer-btn" title="Fiche du client" aria-label="Fiche du client" onClick={() => setShowCustomer(!showCustomer)}><User size={17} /></button>
+      </header>
+      <div className="desk-controls">
+        <label><span>État</span><Select value={t.status} onChange={(e) => patch({ status: e.target.value })} options={me.statuses.map((s) => ({ value: s.code, label: s.label }))} /></label>
+        <label><span>Agent</span><Select value={t.assignee ? String(t.assignee.id) : ''} onChange={(e) => patch({ assignee: e.target.value ? Number(e.target.value) : null })} options={manage ? assignOptions : assignOptions.filter((o) => !o.value || o.value === String(me.id) || o.value === String(t.assignee?.id ?? ''))} /></label>
+        <button className={`desk-urgent${t.urgent ? ' on' : ''}`} aria-pressed={t.urgent} onClick={() => patch({ urgent: !t.urgent })}><AlertTriangle size={14} />{t.urgent ? 'Urgente' : 'Marquer urgente'}</button>
+      </div>
+      <div className="desk-conv-body">
+        <div className="desk-thread-col">
+          <div className="desk-thread" ref={thread}>
+            {t.messages.map((m: any) => <Bubble key={m.id} m={m} />)}
+          </div>
+          <Composer
+            quick={quick}
+            onSend={async (form) => {
+              busy.current = true;
+              try { setT(await desk(`/tickets/${id}/`, { method: 'POST', body: form })); onChanged(); return true; }
+              catch (e) { ui.toast((e as Error).message, 'err'); return false; }
+              finally { busy.current = false; }
+            }}
+          />
+        </div>
+        <aside className={`desk-customer${showCustomer ? ' show' : ''}`}><Customer c={t.customer} t={t} onClose={() => setShowCustomer(false)} /></aside>
+      </div>
+    </div>
+  );
+}
+
+function Bubble({ m }: { m: any }) {
+  if (m.kind === 'event') return <div className="desk-event"><span>{m.body}</span><small>{m.author ? `${m.author.split('@')[0]} · ` : ''}{when(m.at)}</small></div>;
+  const mine = m.from === 'agent';
+  return (
+    <div className={`desk-msg ${mine ? 'agent' : 'user'}${m.internal ? ' note' : ''}`}>
+      <div className="desk-msg-meta">{m.internal ? <><StickyNote size={12} />Note interne · </> : null}{mine ? (m.author?.split('@')[0] || 'Équipe') : 'Client'} · {when(m.at)}</div>
+      <div className="desk-bubble">
+        {m.body && <p>{m.body}</p>}
+        {m.files?.length > 0 && <div className="desk-files">{m.files.map((f: TicketFileInfo) => <Attachment key={f.id} f={f} load={loadFile} mine={mine && !m.internal} />)}</div>}
+      </div>
+    </div>
+  );
+}
+
+function Composer({ quick, onSend }: { quick: any[]; onSend: (form: FormData) => Promise<boolean> }) {
+  const ui = useUI();
+  const [internal, setInternal] = useState(false);
+  const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [voice, setVoice] = useState<VoiceNote | null>(null);
+  const [sending, setSending] = useState(false);
+  const pick = useRef<HTMLInputElement>(null);
+  const rec = useVoiceNote((n) => setVoice(n), (msg) => ui.toast(msg, 'err'));
+  useEffect(() => () => { if (voice) URL.revokeObjectURL(voice.url); }, [voice]);
+  const empty = !text.trim() && !files.length && !voice;
+  const send = async (status?: string) => {
+    if (empty || sending) return;
+    const form = new FormData();
+    form.set('body', text.trim());
+    if (internal) form.set('internal', '1');
+    if (status) form.set('status', status);
+    files.forEach((f) => form.append('files', f, f.name));
+    if (voice) { form.set('voice', voice.blob, voice.name); form.set('voice_ms', String(Math.round(voice.ms))); }
+    setSending(true);
+    const ok = await onSend(form);
+    setSending(false);
+    if (ok) { setText(''); setFiles([]); setVoice(null); }
+  };
+  return (
+    <div className={`desk-composer${internal ? ' note' : ''}`}>
+      <div className="desk-composer-tabs">
+        <button className={!internal ? 'on' : ''} onClick={() => setInternal(false)}><Send size={13} />Répondre au client</button>
+        <button className={internal ? 'on' : ''} onClick={() => setInternal(true)}><StickyNote size={13} />Note interne</button>
+        {quick.length > 0 && <select className="desk-quick" value="" onChange={(e) => { const r = quick.find((x) => String(x.id) === e.target.value); if (r) setText((v) => (v ? `${v}\n${r.body}` : r.body)); }}><option value="">Réponse rapide…</option>{quick.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</select>}
+      </div>
+      <Textarea rows={3} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)} placeholder={internal ? 'Visible seulement par l’équipe.' : 'Ta réponse au client…'} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) send(); }} />
+      {(files.length > 0 || voice) && (
+        <div className="desk-pending">
+          {voice && <span className="desk-chip voice"><Mic size={13} /><audio src={voice.url} controls preload="metadata" /><small>{fmtDuration(voice.ms)}</small><button aria-label="Retirer le vocal" onClick={() => setVoice(null)}><Trash2 size={13} /></button></span>}
+          {files.map((f, i) => <span key={i} className="desk-chip"><Paperclip size={13} /><b>{f.name}</b><small>{fmtSize(f.size)}</small><button aria-label="Retirer" onClick={() => setFiles(files.filter((_, j) => j !== i))}><X size={13} /></button></span>)}
+        </div>
+      )}
+      <div className="desk-composer-bar">
+        <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { const list = [...files, ...Array.from(e.target.files ?? [])].slice(0, MAX_FILES); setFiles(list); e.target.value = ''; }} />
+        <button className="admin-icon-btn" title="Joindre une photo, une vidéo ou un PDF" aria-label="Joindre un fichier" onClick={() => pick.current?.click()} disabled={files.length >= MAX_FILES}><Paperclip size={17} /></button>
+        {voiceNoteSupported() && (rec.recording
+          ? <span className="desk-rec"><i />{fmtDuration(rec.ms)}<button onClick={rec.stop} title="Terminer"><Square size={12} />Terminer</button><button onClick={rec.cancel} title="Annuler"><X size={13} /></button></span>
+          : <button className="admin-icon-btn" title="Répondre par vocal" aria-label="Enregistrer un vocal" onClick={() => { if (voice) setVoice(null); rec.start(); }}><Mic size={17} /></button>)}
+        <span className="desk-hint">Ctrl + Entrée pour envoyer</span>
+        {!internal && <Button size="sm" variant="soft" disabled={empty || sending || rec.recording} onClick={() => send('resolved')}>Envoyer et résoudre</Button>}
+        <Button size="sm" variant="primary" icon={<Send size={14} />} disabled={empty || sending || rec.recording} onClick={() => send()}>{sending ? 'Envoi…' : internal ? 'Ajouter la note' : 'Envoyer'}</Button>
+      </div>
+    </div>
+  );
+}
+
+function Customer({ c, t, onClose }: { c: any; t: any; onClose: () => void }) {
+  const nav = useNavigate();
+  return (
+    <div className="desk-card">
+      <div className="desk-card-head"><span className="admin-avatar">{initials(c.email)}</span><div className="min-w-0"><b>{c.email}</b><small>{c.phone || 'Pas de téléphone'}{c.country ? ` · ${c.country}` : ''}</small></div><button className="admin-icon-btn desk-card-close" aria-label="Fermer" onClick={onClose}><X size={16} /></button></div>
+      {c.id ? <>
+        <dl className="desk-facts">
+          <div><dt>Formule</dt><dd>{c.plan}{c.plan_status ? ` · ${c.plan_status === 'active' ? 'active' : c.plan_status}` : ''}</dd></div>
+          <div><dt>Jusqu’au</dt><dd>{c.until ? new Date(c.until).toLocaleDateString('fr-FR') : '-'}</dd></div>
+          <div><dt>Client depuis</dt><dd>{new Date(c.since).toLocaleDateString('fr-FR')}</dd></div>
+          <div><dt>Dernière connexion</dt><dd>{c.last_login ? ago(c.last_login) : '-'}</dd></div>
+          <div><dt>Première réponse</dt><dd>{t.first_response_at ? when(t.first_response_at) : 'Pas encore'}</dd></div>
+          <div><dt>Compte</dt><dd>{c.status === 'active' ? 'Actif' : c.status}</dd></div>
+        </dl>
+        <h4>Derniers paiements</h4>
+        {c.payments.length ? <ul className="desk-mini-list">{c.payments.map((p: any) => <li key={p.reference}><span><b>{money(p.amount, p.currency)}</b><small>{p.reference} · {when(p.at)}</small></span><Badge tone={p.status === 'succeeded' ? 'green' : p.status === 'failed' ? 'red' : 'amber'}>{p.status === 'succeeded' ? 'Confirmé' : p.status === 'failed' ? 'Échoué' : p.status === 'declared' ? 'Déclaré' : 'En attente'}</Badge></li>)}</ul> : <p className="desk-muted">Aucun paiement.</p>}
+        <h4>Autres demandes</h4>
+        {c.tickets.length ? <ul className="desk-mini-list">{c.tickets.map((o: any) => <li key={o.id}><button onClick={() => nav(`/t/${o.id}`)}><b>{o.subject}</b><small>#{o.id} · {ago(o.updated_at)}</small></button><Badge tone={STATUS[o.status]?.tone ?? 'blue'}>{STATUS[o.status]?.label ?? o.status}</Badge></li>)}</ul> : <p className="desk-muted">Première demande de ce client.</p>}
+        <p className="desk-lock"><ShieldCheck size={13} />Le coffre du client reste chiffré : aucune opération n’est visible ici.</p>
+      </> : <p className="desk-muted">Demande envoyée sans compte FINPILOT.</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ réponses rapides et équipe
+function QuickReplies({ me }: { me: Me }) {
+  const ui = useUI();
+  const [rows, setRows] = useState<any[]>([]);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const manage = me.perms.includes('desk.manage');
+  const load = () => desk('/quick/').then((r) => setRows(r.replies)).catch((e) => ui.toast((e as Error).message, 'err'));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="desk-page">
+      <div className="admin-head"><p className="admin-crumb">Outils</p><h1>Réponses rapides</h1><p className="admin-sub">Des textes prêts pour les questions fréquentes. Ils s’insèrent dans la réponse, à adapter avant d’envoyer.</p></div>
+      {manage && <div className="desk-card desk-form">
+        <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Titre, ex. : Paiement en attente" />
+        <Textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Le texte de la réponse." />
+        <div><Button variant="primary" size="sm" disabled={!title.trim() || !body.trim()} onClick={async () => { try { const r = await desk('/quick/', { method: 'POST', body: JSON.stringify({ title, body }) }); setRows(r.replies); setTitle(''); setBody(''); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Ajouter</Button></div>
+      </div>}
+      <div className="desk-quick-list">
+        {rows.map((r) => <div key={r.id} className="desk-card"><div className="desk-quick-top"><b>{r.title}</b>{manage && <button className="admin-icon-btn" aria-label="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer cette réponse rapide ?', text: r.title })) { await desk(`/quick/${r.id}/`, { method: 'DELETE' }); load(); } }}><Trash2 size={15} /></button>}</div><p>{r.body}</p></div>)}
+        {!rows.length && <p className="desk-muted">Aucune réponse rapide pour l’instant.{manage ? '' : ' Le responsable du service client peut en ajouter.'}</p>}
+      </div>
+    </div>
+  );
+}
+
+function Team() {
+  const [rows, setRows] = useState<any[]>([]);
+  useEffect(() => { desk('/team/').then((r) => setRows(r.agents)).catch(() => {}); }, []);
+  return (
+    <div className="desk-page">
+      <div className="admin-head"><p className="admin-crumb">Outils</p><h1>Équipe</h1><p className="admin-sub">Les agents du service client et leurs demandes en cours. Les comptes se créent dans l’administration, page Rôles.</p></div>
+      <div className="desk-team">{rows.map((a) => <div key={a.id} className="desk-card desk-agent"><span className="admin-avatar">{initials(a.email)}</span><div className="min-w-0"><b>{a.name || a.email}</b><small>{a.email} · {a.role_name}</small></div><span className="desk-agent-n"><b>{a.open}</b><small>en cours</small></span></div>)}</div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ cadre
+export default function Desk() {
+  const loc = useLocation();
+  const [me, setMe] = useState<Me | null>(null);
+  const [err, setErr] = useState('');
+  const [counts, setCounts] = useState<Counts>({});
+  const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('miniyi.desk.collapsed') === '1'; } catch { return false; } });
+  const [dark, setDark] = useState(() => { try { return localStorage.getItem('miniyi.desk.theme') === 'dark'; } catch { return false; } });
+  useEffect(() => { document.documentElement.classList.toggle('dark', dark); try { localStorage.setItem('miniyi.desk.theme', dark ? 'dark' : 'light'); } catch { /* privé */ } }, [dark]);
+  useEffect(() => { try { localStorage.setItem('miniyi.desk.collapsed', collapsed ? '1' : '0'); } catch { /* privé */ } }, [collapsed]);
+  useEffect(() => { desk('/me/').then(setMe).catch((e) => setErr((e as Error).message)); }, []);
+  useEffect(() => { const n = (counts.active ?? 0); document.title = n ? `(${n}) MINIYI Service Client` : 'MINIYI Service Client'; }, [counts]);
+  const out = () => { clearAdminSession(); location.reload(); };
+  const page = loc.pathname.startsWith('/rapides') ? 'quick' : loc.pathname.startsWith('/equipe') ? 'team' : 'inbox';
+  const f = new URLSearchParams(loc.search).get('f') || 'active';
+  const live = /onrender\.com/i.test(adminServer());
+  if (err) return <div className="desk-fatal"><Mark /><h1>Accès impossible</h1><p>{err}</p><Button onClick={out}>Se reconnecter</Button></div>;
+  if (!me) return <div className="desk-fatal"><div className="admin-skel" style={{ height: 40, width: 220 }} /></div>;
+  const link = (to: string, active: boolean, icon: ReactNode, label: string, n?: number) => (
+    <NavLink key={to} to={to} title={label} className={() => `admin-link${active ? ' active' : ''}`}>{icon}<span>{label}</span>{n ? <em className="desk-count">{n}</em> : null}</NavLink>
+  );
+  return (
+    <div className={`admin-app desk-app${collapsed ? ' collapsed' : ''}`}>
+      {open && <button className="admin-backdrop" aria-label="Fermer le menu" onClick={() => setOpen(false)} />}
+      <aside className={`admin-side no-print${open ? ' open' : ''}`}>
+        <div className="admin-brand">
+          <Mark />
+          <div className="admin-hide"><strong>MINIYI</strong><span>Service client</span></div>
+          <button className="admin-collapse" aria-label={collapsed ? 'Déplier le menu' : 'Replier le menu'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}</button>
+        </div>
+        <nav className="admin-nav" onClick={() => setOpen(false)}>
+          <div className="admin-group"><p>Demandes</p>{FILTERS.map((x) => { const I = x.icon; return link(`/?f=${x.id}`, page === 'inbox' && f === x.id, <I />, x.label, x.id === 'resolved' ? undefined : counts[x.id]); })}</div>
+          <div className="admin-group"><p>Outils</p>{link('/rapides', page === 'quick', <MessageSquareText />, 'Réponses rapides')}{link('/equipe', page === 'team', <Users />, 'Équipe')}</div>
+        </nav>
+        <div className="admin-user"><span className="admin-avatar">{initials(me.email)}</span><div className="admin-hide"><strong>{me.name || me.email}</strong><span>{me.role_name}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
+      </aside>
+      <div className="admin-column">
+        <header className="admin-top no-print">
+          <button className="admin-menu" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Menu size={18} /></button>
+          <div className="desk-top-title"><b>FINPILOT</b><span>Demandes des utilisateurs</span></div>
+          <div className="admin-top-right">
+            <span className={`admin-env${live ? ' live' : ''}`} title={adminServer()}><i />{live ? 'Production' : 'Local'}</span>
+            {counts.urgent ? <span className="admin-env desk-env-urgent"><AlertTriangle size={14} />{counts.urgent} urgente{counts.urgent > 1 ? 's' : ''}</span> : null}
+            <button className="admin-icon-btn" aria-label={dark ? 'Mode clair' : 'Mode sombre'} title={dark ? 'Mode clair' : 'Mode sombre'} onClick={() => setDark(!dark)}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
+          </div>
+        </header>
+        <main className={page === 'inbox' ? 'desk-main' : 'admin-main'}>
+          {page === 'inbox' ? <Inbox_ me={me} onCounts={setCounts} /> : <div className="admin-main-inner">{page === 'quick' ? <QuickReplies me={me} /> : <Team />}</div>}
+        </main>
+      </div>
+    </div>
+  );
+}

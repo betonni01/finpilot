@@ -75,10 +75,14 @@ PERMS = [
     "support.view", "support.manage", "roles.view", "roles.manage",
     "audit.view", "audit.export", "incidents.view", "incidents.manage",
     "settings.view", "settings.manage", "reports.view", "reports.export", "backups.view",
+    # Service client MINIYI (site à part) : lire et répondre, puis assigner et gérer les réponses rapides.
+    "desk.view", "desk.reply", "desk.manage",
 ]
+DESK_PERMS = ("desk.view", "desk.reply", "desk.manage")
 ROLES = {
     "super": ("Super administrateur", PERMS),
-    "admin": ("Administrateur", [p for p in PERMS if p != "roles.manage"]),
+    # Un administrateur ne lit pas les conversations du service client sans en avoir le rôle.
+    "admin": ("Administrateur", [p for p in PERMS if p != "roles.manage" and p not in DESK_PERMS]),
     "abonnements": ("Gestionnaire des abonnements", [
         "dashboard.view", "users.view", "subscriptions.view", "subscriptions.manage", "subscriptions.grant",
         "features.view", "reports.view",
@@ -89,7 +93,10 @@ ROLES = {
     ]),
     "support": ("Support client", [
         "dashboard.view", "users.view", "users.note", "support.view", "support.manage", "subscriptions.view",
+        "desk.view", "desk.reply",
     ]),
+    "agent": ("Agent service client", ["desk.view", "desk.reply"]),
+    "desk_lead": ("Responsable service client", ["desk.view", "desk.reply", "desk.manage"]),
     "technique": ("Administrateur technique", [
         "dashboard.view", "incidents.view", "incidents.manage", "notifications.view", "providers.view",
         "backups.view", "audit.view", "settings.view",
@@ -104,6 +111,7 @@ TEMPLATES = {
     "security": ("Alerte de sécurité FINPILOT", "{message}"),
     "account": ("FINPILOT", "{message}"),
     "broadcast": ("{title}", "{message}"),
+    "support_reply": ("Réponse du service client", "Le service client MINIYI a répondu à ta demande « {subject} ». Ouvre Contact et assistance pour la lire."),
 }
 
 
@@ -349,7 +357,7 @@ def _notify(user, kind, ctx, channels=None, force=False):
         dest = user.email if user and channel == "email" else (mask_phone(prof.phone) if prof and channel == "sms" else "application")
         msg = OutboundMessage.objects.create(user=user, channel=channel, kind=kind, destination=dest, subject=subject, body=body if channel != "app" else body[:300], status="queued")
         if channel == "app" and user:
-            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path="/abonnement" if kind in ("payment", "renewal", "expiry") else "/" if kind == "broadcast" else "/parametres")
+            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path="/abonnement" if kind in ("payment", "renewal", "expiry") else "/" if kind == "broadcast" else "/aide" if kind == "support_reply" else "/parametres")
             msg.status, msg.sent_at = "sent", timezone.now()
             msg.save(update_fields=["status", "sent_at"])
         elif channel == "email" and user and mail_enabled():
@@ -1158,6 +1166,10 @@ def dashboard(params):
     stuck = MoneyTx.objects.filter(status="pending", created_at__lt=now - timedelta(minutes=30)).count()
     if stuck:
         alerts.append({"kind": "payments", "title": f"{stuck} paiement(s) bloqué(s)", "severity": "warn"})
+    failed_day = MoneyTx.objects.filter(status="failed", created_at__gte=now - timedelta(hours=24)).count()
+    if failed_day >= 3:
+        # Plusieurs échecs le même jour : souvent un souci chez un prestataire de paiement.
+        alerts.append({"kind": "payments_failed", "title": f"{failed_day} paiements échoués en 24 h : vérifie les prestataires", "severity": "warn"})
     days = []
     # Jours comptés dans le fuseau du serveur, comme TruncDate plus bas (sinon un paiement à 23 h 55 UTC tombe hors courbe).
     cursor = timezone.localtime(start).date()
@@ -1177,6 +1189,14 @@ def dashboard(params):
         revenue_map.setdefault(row["currency"], {})[day_key(row["day"])] = row["amount"] or 0
     curve_currency = max(revenue_map, key=lambda code: sum(revenue_map[code].values())) if revenue_map else "XOF"
     curves = [{"date": day, "inscriptions": signup_map.get(day, 0), "montant": revenue_map.get(curve_currency, {}).get(day, 0)} for day in days]
+    from django.db.models.functions import TruncMonth
+    first = timezone.localtime(now).date().replace(day=1)
+    for _ in range(5):
+        first = (first - timedelta(days=1)).replace(day=1)
+    revenue_months = [
+        {"month": day_key(row["month"])[:7], "plan": row["plan__code"] or "autre", "currency": row["currency"], "amount": row["amount"] or 0}
+        for row in platform.filter(created_at__date__gte=first).annotate(month=TruncMonth("created_at")).values("month", "plan__code", "currency").annotate(amount=Sum("amount")).order_by("month")
+    ]
     return {
         "from": start, "to": end,
         "users": {"total": users.count(), "active": active_users, "inactive": users.filter(is_active=False).count(), "new": period_users.count()},
@@ -1193,6 +1213,7 @@ def dashboard(params):
         "usage": usage,
         "alerts": alerts,
         "curves": {"currency": curve_currency, "days": curves},
+        "revenue_months": revenue_months,
     }
 
 

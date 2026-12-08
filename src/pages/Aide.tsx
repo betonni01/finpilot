@@ -3,6 +3,7 @@ import { Mail, MessageCircle, FileText, Shield } from 'lucide-react';
 import { Card, PageHeader } from '../ui/ui';
 import { LegalSheet } from '../ui/Legal';
 import { defaultServer, getConfig, serverInfo, type ServerInfo } from '../sync/sync';
+import Assistance from './Assistance';
 
 const FAQ: [string, string][] = [
   ["J'ai oublié mon code à 6 chiffres", "Sur l'écran du code, touche « Code oublié ? », puis « Repartir de zéro sur ce téléphone ». Connecte-toi ensuite avec ton numéro et ton mot de passe : tes données reviennent depuis ta sauvegarde en ligne."],
@@ -13,7 +14,7 @@ const FAQ: [string, string][] = [
   ['Comment supprimer mon compte ?', "Dans Paramètres, onglet « Mon compte », bouton « Supprimer le compte ». Tes données en ligne sont alors effacées."],
 ];
 
-/** Aide et contact : questions fréquentes, support WhatsApp ou e-mail, textes légaux. */
+/** Aide et contact : service client MINIYI (texte, vocal, fichiers), questions fréquentes, WhatsApp ou e-mail, textes légaux. */
 export default function Aide() {
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [legal, setLegal] = useState<'terms' | 'privacy' | null>(null);
@@ -25,7 +26,8 @@ export default function Aide() {
   return (
     <div className="anim-page space-y-5">
       <PageHeader title="Aide et contact" subtitle="Une question, un souci ? On te répond." />
-      <Card title="Nous écrire">
+      <Assistance />
+      <Card title="Nous joindre autrement">
         <div className="space-y-2">
           {wa && <a href={`https://wa.me/${wa}?text=${encodeURIComponent('Bonjour, j\'ai une question sur FinPilot : ')}`} target="_blank" rel="noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#25d366] text-sm font-bold text-white"><MessageCircle size={18} />Écrire sur WhatsApp</a>}
           {mail && <a href={`mailto:${mail}?subject=${encodeURIComponent('Question FinPilot')}`} className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-slate-100 text-sm font-bold dark:bg-white/10"><Mail size={18} />{mail}</a>}

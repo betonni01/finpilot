@@ -22,18 +22,18 @@ function copyOrt() {
 }
 const isolation = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
 
-/** Le portail publié n'est pas une page de la PWA : son HTML devient la racine de son propre site. */
-function adminSite() {
+/** Les portails publiés (administration, service client) ne sont pas des pages de la PWA : leur HTML devient la racine de leur propre site. */
+function teamSite(dir: string, page: string) {
   return {
-    name: 'finpilot-admin-site',
+    name: `finpilot-${page}-site`,
     closeBundle() {
-      mkdirSync('dist-admin', { recursive: true });
+      mkdirSync(dir, { recursive: true });
       for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png']) {
-        if (existsSync('public/' + f)) copyFileSync('public/' + f, 'dist-admin/' + f);
+        if (existsSync('public/' + f)) copyFileSync('public/' + f, `${dir}/${f}`);
       }
-      if (existsSync('dist-admin/admin.html')) {
-        copyFileSync('dist-admin/admin.html', 'dist-admin/index.html');
-        unlinkSync('dist-admin/admin.html');
+      if (existsSync(`${dir}/${page}.html`)) {
+        copyFileSync(`${dir}/${page}.html`, `${dir}/index.html`);
+        unlinkSync(`${dir}/${page}.html`);
       }
     },
   };
@@ -42,9 +42,10 @@ function adminSite() {
 export default defineConfig(({ mode }) => {
   const single = mode === 'single';
   const admin = mode === 'admin';
+  const support = mode === 'support';
   return {
     base: './',
-    publicDir: admin ? false : 'public',
+    publicDir: admin || support ? false : 'public',
     resolve: single ? { alias: { 'virtual:pwa-register': '/src/stubs/pwa-register.ts', '@huggingface/transformers': '/src/stubs/transformers.ts' } } : undefined,
     worker: { format: 'es' },
     define: { __SINGLE__: JSON.stringify(single) },
@@ -53,8 +54,8 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       ...(single
         ? [viteSingleFile()]
-        : admin
-          ? [adminSite()]
+        : admin || support
+          ? [admin ? teamSite('dist-admin', 'admin') : teamSite('dist-support', 'support')]
           : [
             copyOrt(),
             VitePWA({
@@ -76,15 +77,15 @@ export default defineConfig(({ mode }) => {
                   { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
                 ],
               },
-              workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['ort/**', 'models/**'], maximumFileSizeToCacheInBytes: 6_000_000, importScripts: ['push-sw.js', 'privacy-nav.js'], navigateFallbackDenylist: [/^\/api\//, /\/confidentialite\.html$/, /\/presentation\.html$/, /admin/], runtimeCaching: [{ urlPattern: ({ url }: { url: URL }) => /\/ort\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'finpilot-ort', expiration: { maxEntries: 8 } } }] },
+              workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,svg,png,woff2}'], globIgnores: ['ort/**', 'models/**'], maximumFileSizeToCacheInBytes: 6_000_000, importScripts: ['push-sw.js', 'privacy-nav.js'], navigateFallbackDenylist: [/^\/api\//, /\/confidentialite\.html$/, /\/presentation\.html$/, /admin/, /support\.html/], runtimeCaching: [{ urlPattern: ({ url }: { url: URL }) => /\/ort\//.test(url.pathname), handler: 'CacheFirst', options: { cacheName: 'finpilot-ort', expiration: { maxEntries: 8 } } }] },
             }),
           ]),
     ],
     build: {
-      outDir: single ? 'dist-single' : admin ? 'dist-admin' : 'dist',
+      outDir: single ? 'dist-single' : admin ? 'dist-admin' : support ? 'dist-support' : 'dist',
       emptyOutDir: true,
       chunkSizeWarningLimit: 3000,
-      rollupOptions: admin ? { input: { admin: resolve('admin.html') } } : undefined,
+      rollupOptions: admin ? { input: { admin: resolve('admin.html') } } : support ? { input: { support: resolve('support.html') } } : undefined,
     },
     server: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },
     preview: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },

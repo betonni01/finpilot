@@ -52,7 +52,7 @@ def guard(request, perm):
     if token_portal(request) != "admin":
         return None, _err("Connexion au portail d'administration requise.", 403)
     member = member_of(request.user)
-    if not member:
+    if not member or not admin_allowed(member):
         return None, _err("Accès réservé à l'administration.", 403)
     if perm and not has_perm(member, perm):
         return None, _err("Permission insuffisante pour cette opération.", 403)
@@ -66,11 +66,31 @@ def guard(request, perm):
     return member, None
 
 
+def admin_allowed(member) -> bool:
+    """Un compte qui n'a que des droits du service client n'entre pas dans l'administration."""
+    from .platform_ops import DESK_PERMS
+    if member.role.code == "super":
+        return True
+    return any(p not in DESK_PERMS for p in (member.role.permissions or []))
+
+
+def portal_allowed(member, portal) -> bool:
+    if portal == "support":
+        return has_perm(member, "desk.view")
+    return admin_allowed(member)
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @throttle_classes([AuthThrottle])
 def pilot_login(request):
     """Connexion réservée au portail. Le jeton de l'application utilisateur est refusé partout ensuite."""
+    return portal_login(request, "admin")
+
+
+def portal_login(request, portal):
+    """Connexion à un espace de l'équipe (« admin » ou « support ») : mot de passe + double authentification.
+    Le jeton reçu porte le nom de l'espace et n'ouvre que lui."""
     from .identity import auth_secret, normalize_login
     username = normalize_login(str(request.data.get("username") or request.data.get("email") or ""))
     password = str(request.data.get("password") or "")
@@ -84,7 +104,7 @@ def pilot_login(request):
         return _err("Identifiants refusés.", 401)
     ensure_catalog()
     member = member_of(user)
-    if not member or not member.active:
+    if not member or not member.active or not portal_allowed(member, portal):
         note_login_failure(request, username)
         return _err("Identifiants refusés.", 401)
     if not member.totp_enabled:
@@ -104,6 +124,7 @@ def pilot_login(request):
         member.save(update_fields=["totp_pending_enc"])
         refresh = RefreshToken.for_user(user)
         refresh["portal"] = "enroll"
+        refresh["target"] = portal
         return Response({
             "enrollment": True,
             "access": str(refresh.access_token),
@@ -118,7 +139,7 @@ def pilot_login(request):
         note_login_failure(request, username)
         return _err("Code incorrect.", 401)
     refresh = RefreshToken.for_user(user)
-    refresh["portal"] = "admin"
+    refresh["portal"] = portal
     note_login_success(request, username, str(refresh))
     return Response({
         "access": str(refresh.access_token),
@@ -528,21 +549,6 @@ def account_request(request):
     return Response({"ok": True}, status=201)
 
 
-@api_view(["GET", "POST"])
-def support_tickets(request):
-    if request.method == "POST":
-        subject = str(request.data.get("subject", "")).strip()[:160]
-        body = str(request.data.get("body", "")).strip()
-        if len(subject) < 3 or len(body) < 3:
-            return _err("Décris ta demande.")
-        priority = "high" if access_for(request.user).get("features", {}).get("support_priority") else "normal"
-        ticket = Ticket.objects.create(user=request.user, requester_email=request.user.email, category=str(request.data.get("category", "autre"))[:32], subject=subject, priority=priority, tx_reference=str(request.data.get("reference", ""))[:24])
-        TicketMessage.objects.create(ticket=ticket, author=request.user, body=body[:4000])
-        return Response({"id": ticket.id, "status": ticket.status}, status=201)
-    rows = Ticket.objects.filter(user=request.user).order_by("-updated_at")[:50]
-    return Response({"tickets": [{"id": t.id, "subject": t.subject, "category": t.category, "status": t.status, "priority": t.priority, "updated_at": t.updated_at} for t in rows]})
-
-
 # ------------------------------------------------------------------ pilotage
 def _user_brief(u):
     prof = getattr(u, "profile", None)
@@ -577,7 +583,7 @@ def pilot_dashboard(request):
     data = dashboard(request.query_params)
     # Le chiffre d'affaires et l'argent des tontines : seulement pour les rôles qui suivent l'argent (pas le support).
     if not (has_perm(member, "payments.view") or has_perm(member, "reports.view")):
-        for k in ("revenue", "group_funds", "mrr", "arr", "payments"):
+        for k in ("revenue", "group_funds", "mrr", "arr", "payments", "revenue_months"):
             data.pop(k, None)
         data["curves"] = {"currency": data["curves"]["currency"], "days": [{"date": d["date"], "inscriptions": d["inscriptions"]} for d in data["curves"]["days"]]}
         data["money_hidden"] = True
@@ -592,7 +598,9 @@ def pilot_me(request):
         return deny
     from .platform_ops import PERMS
     perms = PERMS if member.role.code == "super" else [p for p in (member.role.permissions or []) if p in PERMS]
-    return Response({"role": member.role.code, "role_name": member.role.name, "perms": perms, "email": request.user.email or request.user.username})
+    return Response({"role": member.role.code, "role_name": member.role.name, "perms": perms, "email": request.user.email or request.user.username,
+                     # Les codes d'invitation ne servent que si l'inscription n'est pas ouverte à tous.
+                     "registration": settings.FINPILOT_REGISTRATION, "desk_url": settings.FINPILOT_DESK_URL})
 
 
 @api_view(["GET"])
@@ -613,6 +621,9 @@ def pilot_users(request):
         qs = qs.filter(profile__status=request.query_params["status"])
     if request.query_params.get("plan"):
         qs = qs.filter(subscriptions__plan__code=request.query_params["plan"], subscriptions__status__in=["active", "trialing", "grace"])
+    if request.query_params.get("hold"):
+        # Cagnottes en pause de sécurité (nouvel appareil, numéro ou mot de passe changé).
+        qs = qs.filter(profile__pot_hold_until__gt=timezone.now()).order_by("profile__pot_hold_until")
     return Response({"users": [_user_brief(u) for u in qs.distinct()[:300]]})
 
 
@@ -1329,8 +1340,11 @@ def mfa_confirm(request):
     audit(request, "mfa.enable", "user", request.user.pk)
     body = {"token": mfa_token_for(request.user), "mfa": True}
     if portal == "enroll":
+        target = str(getattr(request, "auth", {}).get("target") or "admin")
+        if target not in ("admin", "support") or not portal_allowed(member, target):
+            return _err("Accès refusé.", 403)
         refresh = RefreshToken.for_user(request.user)
-        refresh["portal"] = "admin"
+        refresh["portal"] = target
         body["access"] = str(refresh.access_token)
         body["refresh"] = str(refresh)
     return Response(body)

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge, Button, Card, Field, Input, Select, Table, td, Toggle, useUI } from '../ui/ui';
 import { api, passwordProof } from '../sync/sync';
 import { hashPin, updateSettings } from '../db/repo';
@@ -14,8 +15,6 @@ export default function AccountOnline() {
   const [code, setCode] = useState('');
   const [sessions, setSessions] = useState<Session[]>([]);
   const [pin, setPin] = useState('');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
   const [off, setOff] = useState(false);
   const load = async () => {
     const [me, cat, ses] = await Promise.all([api('/auth/profile/'), api('/billing/catalog/'), api('/auth/sessions/')]);
@@ -55,7 +54,8 @@ export default function AccountOnline() {
         {p.pin_reset_until ? <div className="space-y-2"><Badge tone="green">Autorisation jusqu'à {new Date(p.pin_reset_until).toLocaleTimeString('fr-FR')}</Badge><Field label="Nouveau code"><Input inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} /></Field><Button variant="primary" onClick={async () => { if (pin.length < 4) return ui.toast('4 chiffres minimum', 'err'); const h = await hashPin(pin); await updateSettings({ pinHash: h.hash, pinSalt: h.salt }, 'Code PIN renouvelé'); setPin(''); ui.toast('Nouveau code PIN enregistré'); }}>Enregistrer le nouveau PIN</Button></div> : <Button onClick={async () => { try { const r = await api('/auth/pin-reset/', { method: 'POST', body: JSON.stringify({ channel: 'email' }) }); const entered = window.prompt(r.dev_code ? `Code d'essai : ${r.dev_code}` : 'Code reçu par e-mail'); if (!entered) return; setP(await api('/auth/pin-reset/confirm/', { method: 'POST', body: JSON.stringify({ code: entered }) })); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Demander une autorisation</Button>}
       </Card>
       <Card title="Assistance">
-        <div className="space-y-2"><Field label="Sujet"><Input value={subject} onChange={(e) => setSubject(e.target.value)} /></Field><Field label="Message"><Input value={body} onChange={(e) => setBody(e.target.value)} /></Field><Button onClick={async () => { try { await api('/support/tickets/', { method: 'POST', body: JSON.stringify({ subject, body, category: 'compte' }) }); setSubject(''); setBody(''); ui.toast('Demande envoyée'); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Envoyer</Button></div>
+        <p className="mb-2 text-sm text-slate-500">Écris ou envoie un vocal au service client, avec des captures si besoin. Tes demandes et les réponses sont dans Aide et contact.</p>
+        <Link to="/aide" className="inline-flex h-10 items-center rounded-xl bg-brand-600 px-4 text-sm font-bold text-white">Contact et assistance</Link>
       </Card>
       <Card title="Fermeture du compte">
         <p className="mb-2 text-xs text-slate-500">La demande est traitée par l'administration. L'anonymisation efface le coffre synchronisé et conserve les pièces comptables sans ton identité.</p>

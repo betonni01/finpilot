@@ -103,6 +103,7 @@ TEMPLATES = {
     "expiry": ("Abonnement bientôt terminé", "Ton abonnement {plan} se termine le {until}. Tu peux le renouveler dans l'application."),
     "security": ("Alerte de sécurité FINPILOT", "{message}"),
     "account": ("FINPILOT", "{message}"),
+    "broadcast": ("{title}", "{message}"),
 }
 
 
@@ -348,7 +349,7 @@ def _notify(user, kind, ctx, channels=None, force=False):
         dest = user.email if user and channel == "email" else (mask_phone(prof.phone) if prof and channel == "sms" else "application")
         msg = OutboundMessage.objects.create(user=user, channel=channel, kind=kind, destination=dest, subject=subject, body=body if channel != "app" else body[:300], status="queued")
         if channel == "app" and user:
-            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path="/abonnement" if kind in ("payment", "renewal", "expiry") else "/parametres")
+            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path="/abonnement" if kind in ("payment", "renewal", "expiry") else "/" if kind == "broadcast" else "/parametres")
             msg.status, msg.sent_at = "sent", timezone.now()
             msg.save(update_fields=["status", "sent_at"])
         elif channel == "email" and user and mail_enabled():

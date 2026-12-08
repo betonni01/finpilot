@@ -102,6 +102,7 @@ urlpatterns = [
     path("api/pilotage/messages/", platform_views.pilot_messages),
     path("api/pilotage/messages/<int:pk>/retry/", platform_views.pilot_message_retry),
     path("api/pilotage/notify/", platform_views.pilot_notify),
+    path("api/pilotage/broadcast/", platform_views.pilot_broadcast),
     path("api/pilotage/tickets/", platform_views.pilot_tickets),
     path("api/pilotage/tickets/<int:pk>/", platform_views.pilot_ticket),
     path("api/pilotage/roles/", platform_views.pilot_roles),

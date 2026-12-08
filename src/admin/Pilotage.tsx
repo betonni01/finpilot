@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, ArrowUpRight, Bell, CheckCircle2, ChevronsLeft, ChevronsRight, Moon, Sun, X, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Menu, RefreshCw, ScrollText, Search, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, CheckCircle2, ChevronsLeft, ChevronsRight, Moon, Sun, X, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Mail, Menu, MessageSquare, RefreshCw, ScrollText, Search, Send, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
 import { adminApi, adminServer, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
@@ -24,7 +24,7 @@ const SUB: Record<string, string> = {
   tableau: 'Vue d’ensemble de la plateforme, en temps réel.', utilisateurs: 'Rechercher un compte, le suspendre, lever une pause.', abonnements: 'Formules, prix, attributions et codes de réduction.',
   familles: 'Les familles créées et leurs membres.', paiements: 'Tous les paiements, à valider ou rembourser.', invitations: 'Codes d’invitation à l’application.',
   prestataires: 'Mobile Money et autres moyens d’encaissement.', pays: 'Pays ouverts, devises et moyens de paiement.', fonctions: 'Activer ou couper une fonction de l’application.',
-  notifications: 'Messages envoyés et modèles.', support: 'Demandes d’aide des utilisateurs.', roles: 'Comptes de l’équipe et double authentification.',
+  notifications: 'Écrire à une personne, à une liste ou à tout un groupe d’utilisateurs.', support: 'Demandes d’aide des utilisateurs.', roles: 'Comptes de l’équipe et double authentification.',
   journal: 'Chaque action de l’équipe, tracée.', incidents: 'Pannes ouvertes et contrôles du service.', parametres: 'Réglages généraux et documents légaux.',
   rapports: 'Exports CSV et Excel.', sauvegardes: 'Suivi des copies de la base.',
 };
@@ -260,6 +260,7 @@ function Err({ text }: { text: string }) {
 
 function Utilisateurs() {
   const ui = useUI();
+  const nav = useNavigate();
   const [q, setQ] = useState(() => new URLSearchParams(useLocation().search).get('q') ?? '');
   const [rows, setRows] = useState<any[]>([]);
   const [one, setOne] = useState<any>(null);
@@ -281,7 +282,7 @@ function Utilisateurs() {
       {one && <div className="admin-drawer-wrap" onClick={() => setOne(null)}><aside className="admin-drawer" role="dialog" aria-label="Fiche du compte" onClick={(e) => e.stopPropagation()}>
         <div className="admin-drawer-head"><span className="admin-avatar lg">{initials(one.email)}</span><div className="min-w-0 flex-1"><h3>{one.email}</h3><p>{one.phone || 'Pas de téléphone'}</p></div><button className="admin-icon-btn" aria-label="Fermer" onClick={() => setOne(null)}><X size={18} /></button></div>
         <div className="admin-facts"><div><span>Inscrit</span><b>{when(one.date_joined)}</b></div><div><span>Dernière connexion</span><b>{when(one.last_login)}</b></div><div><span>Paiements</span><b>{(one.payments ?? []).length}</b></div><div><span>Cagnotte</span><b>{one.pot_hold_until ? 'En pause' : 'Normale'}</b></div></div>
-        <div className="admin-drawer-body">
+        <div className="admin-drawer-body"><Button className="mb-3 w-full" variant="soft" icon={<Send size={15} />} onClick={() => nav(`/notifications?to=${one.id}&email=${encodeURIComponent(one.email)}`)}>Envoyer un message à cette personne</Button>
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
         <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -552,16 +553,122 @@ function TemplateCard({ t, onSaved }: { t: any; onSaved: () => void }) {
   );
 }
 
-function Notifications() {
+const CHANNELS = [
+  { code: 'app', label: 'Dans l’application', icon: Bell },
+  { code: 'email', label: 'E-mail', icon: Mail },
+  { code: 'sms', label: 'SMS', icon: MessageSquare },
+] as const;
+const KIND_FR: Record<string, string> = { broadcast: 'Message de l’équipe', account: 'Compte', security: 'Sécurité', signup: 'Inscription', payment: 'Paiement', renewal: 'Renouvellement', expiry: 'Fin d’abonnement', contribution: 'Cotisation', otp: 'Code' };
+
+/** Écrire à un, plusieurs ou un groupe d'utilisateurs. */
+function Composer({ segments, onSent }: { segments: { code: string; label: string }[]; onSent: () => void }) {
   const ui = useUI();
+  const loc = useLocation();
+  const preset = new URLSearchParams(loc.search);
+  const [mode, setMode] = useState<'group' | 'people'>(preset.get('to') ? 'people' : 'group');
+  const [segment, setSegment] = useState('all');
+  const [plan, setPlan] = useState('');
+  const [country, setCountry] = useState('');
+  const [people, setPeople] = useState<{ id: number; email: string }[]>(preset.get('to') ? [{ id: Number(preset.get('to')), email: preset.get('email') || `#${preset.get('to')}` }] : []);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<any[]>([]);
+  const [channels, setChannels] = useState<string[]>(['app']);
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [count, setCount] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const plans = usePilot('/plans/');
+  const countries = usePilot('/countries/');
+  const audience = mode === 'people' ? { user_ids: people.map((p) => p.id) } : { segment, plan, country };
+  const key = JSON.stringify(audience);
+  useEffect(() => {
+    if (mode === 'people') { setCount(people.length); return; }
+    setCount(null);
+    const t = setTimeout(() => { pilot('/broadcast/', { method: 'POST', body: JSON.stringify({ ...audience, dry_run: true }) }).then((r) => setCount(r.count)).catch(() => setCount(null)); }, 250);
+    return () => clearTimeout(t);
+  }, [key]); // eslint-disable-line
+  useEffect(() => {
+    if (q.trim().length < 2) { setFound([]); return; }
+    const t = setTimeout(() => { pilot(`/users/?q=${encodeURIComponent(q.trim())}`).then((r) => setFound(r.users.slice(0, 6))).catch(() => setFound([])); }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  const toggle = (c: string) => setChannels(channels.includes(c) ? channels.filter((x) => x !== c) : [...channels, c]);
+  const send = async () => {
+    if (!count) return;
+    const ok = await ui.confirm({ title: `Envoyer à ${count} personne${count > 1 ? 's' : ''} ?`, text: `« ${title} » partira ${channels.map((c) => CHANNELS.find((x) => x.code === c)?.label.toLowerCase()).join(', ')}. Un envoi ne se reprend pas.`, ...(count > 100 ? { typed: 'ENVOYER' } : {}) });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      const r = await pilot('/broadcast/', { method: 'POST', body: JSON.stringify({ ...audience, title, body, channels }) });
+      ui.toast(`Message envoyé à ${r.count} personne${r.count > 1 ? 's' : ''}.`);
+      setTitle(''); setBody(''); onSent();
+    } catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  const planOptions = [{ value: '', label: 'Toutes les formules' }, ...((plans.data?.plans ?? []) as any[]).map((p) => ({ value: p.code, label: p.name }))];
+  const countryOptions = [{ value: '', label: 'Tous les pays' }, ...((countries.data?.countries ?? []) as any[]).map((c) => ({ value: c.code, label: c.name }))];
+  return (
+    <div className="admin-compose">
+      <section className="admin-compose-form">
+        <div className="admin-step"><span>1</span><b>Destinataires</b></div>
+        <div className="admin-seg" role="tablist">
+          <button className={mode === 'group' ? 'on' : ''} onClick={() => setMode('group')}><Users size={15} />Un groupe</button>
+          <button className={mode === 'people' ? 'on' : ''} onClick={() => setMode('people')}><UserCheck size={15} />Des personnes choisies</button>
+        </div>
+        {mode === 'group' ? (
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Select value={segment} onChange={(e) => setSegment(e.target.value)} options={segments.map((s) => ({ value: s.code, label: s.label }))} />
+            <Select value={plan} onChange={(e) => setPlan(e.target.value)} options={planOptions} />
+            <Select value={country} onChange={(e) => setCountry(e.target.value)} options={countryOptions} />
+          </div>
+        ) : (
+          <div className="admin-pick">
+            <div className="admin-chips">
+              {people.map((p) => <span key={p.id} className="admin-chip-x">{p.email}<button aria-label="Retirer" onClick={() => setPeople(people.filter((x) => x.id !== p.id))}><X size={12} /></button></span>)}
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={people.length ? 'Ajouter quelqu’un…' : 'Chercher par e-mail ou téléphone…'} />
+            </div>
+            {found.length > 0 && <div className="admin-pick-list">{found.map((u) => { const on = people.some((p) => p.id === u.id); return <button key={u.id} disabled={on} onClick={() => { setPeople([...people, { id: u.id, email: u.email }]); setQ(''); setFound([]); }}><span className="admin-avatar-sm">{initials(u.email)}</span><span>{u.email}</span><small>{on ? 'Déjà ajouté' : u.plan_name || u.family_plan || 'Sans formule'}</small></button>; })}</div>}
+          </div>
+        )}
+        <p className={`admin-reach${count ? '' : ' none'}`}><Users size={14} />{count == null ? 'Calcul…' : count ? <><b>{count.toLocaleString('fr-FR')}</b>&nbsp;personne{count > 1 ? 's' : ''} recevr{count > 1 ? 'ont' : 'a'} ce message</> : 'Personne ne correspond pour l’instant'}</p>
+
+        <div className="admin-step"><span>2</span><b>Canaux</b></div>
+        <div className="admin-channels">
+          {CHANNELS.map((c) => { const I = c.icon; const on = channels.includes(c.code); return <button key={c.code} className={on ? 'on' : ''} aria-pressed={on} onClick={() => toggle(c.code)}><I size={16} />{c.label}{on && <CheckCircle2 size={14} className="admin-check" />}</button>; })}
+        </div>
+        <p className="admin-muted text-xs">Chaque personne ne reçoit que sur les canaux qu’elle a acceptés dans ses réglages. Le SMS demande un numéro vérifié.</p>
+
+        <div className="admin-step"><span>3</span><b>Message</b></div>
+        <Input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} placeholder="Titre, ex. : Nouveau : la cagnotte famille" />
+        <div className="relative mt-2"><Textarea rows={5} maxLength={1000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Ton message, simple et court." /><span className="admin-count">{body.length}/1000</span></div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button variant="primary" icon={<Send size={15} />} disabled={busy || !count || !title.trim() || !body.trim() || !channels.length} onClick={send}>{busy ? 'Envoi…' : count ? `Envoyer à ${count.toLocaleString('fr-FR')} personne${count > 1 ? 's' : ''}` : 'Envoyer'}</Button>
+          <span className="admin-muted text-xs">L’envoi est noté dans le journal.</span>
+        </div>
+      </section>
+      <aside className="admin-preview">
+        <p className="admin-preview-label">Aperçu sur le téléphone</p>
+        <div className="admin-phone">
+          <div className="admin-phone-bar"><span>09:41</span><span>FINPILOT</span></div>
+          <div className="admin-notif"><span className="admin-mark"><img src={logoMark} alt="" /></span><div><b>{title || 'Titre du message'}</b><p>{body || 'Le texte de ton message apparaîtra ici.'}</p></div></div>
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function Notifications() {
   const tpl = usePilot('/templates/');
   const msg = usePilot('/messages/');
-  const [userId, setUserId] = useState('');
-  const [body, setBody] = useState('');
-  return <div className="space-y-4">
-    <Card title="Message à un utilisateur"><div className="flex gap-2"><Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="Identifiant" /><Input value={body} onChange={(e) => setBody(e.target.value)} placeholder="Message" /><Button onClick={async () => { try { await pilot('/notify/', { method: 'POST', body: JSON.stringify({ user_id: Number(userId), body }) }); ui.toast('Message envoyé.'); setBody(''); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Envoyer</Button></div></Card>
-    <Card title="Modèles de messages">{(tpl.data?.templates ?? []).map((t: any) => <TemplateCard key={t.id} t={t} onSaved={tpl.load} />)}</Card>
-    <Card title="Envois"><div className="admin-rows">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${m.status === 'sent' ? ' ok' : m.status === 'failed' ? ' bad' : ''}`} /><span><b>{m.kind}</b> <Badge>{m.channel}</Badge><small>{m.destination} · {fr(m.status)}{m.error ? ` · ${m.error}` : ''}</small></span></span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}{!(msg.data?.messages ?? []).length && <p className="admin-muted">Aucun envoi.</p>}</div></Card>
+  const bc = usePilot('/broadcast/');
+  const segLabel = Object.fromEntries(((bc.data?.segments ?? []) as any[]).map((s) => [s.code, s.label])) as Record<string, string>;
+  const [showTpl, setShowTpl] = useState(false);
+  return <div className="space-y-5">
+    <Card title="Nouveau message" subtitle="À une personne, à une liste ou à tout un groupe."><Composer segments={bc.data?.segments ?? [{ code: 'all', label: 'Tous les comptes' }]} onSent={() => { bc.load(); msg.load(); }} /></Card>
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Card title="Messages envoyés" subtitle="Les 30 derniers envois de l’équipe."><div className="admin-rows">{((bc.data?.history ?? []) as any[]).map((h) => <div key={h.id} className="admin-row"><span className="admin-row-main"><span className="admin-ic"><Send /></span><span><b>{h.title}</b><small>{h.audience === 'liste' ? 'Personnes choisies' : segLabel[h.audience] ?? h.audience}{h.plan ? ` · ${h.plan}` : ''}{h.country ? ` · ${h.country}` : ''} · {(h.channels ?? []).map((c: string) => CHANNELS.find((x) => x.code === c)?.label ?? c).join(', ')}</small><small>{when(h.at)}{h.by ? ` · ${h.by}` : ''}</small></span></span><Badge tone="green">{h.count} pers.</Badge></div>)}{!(bc.data?.history ?? []).length && <p className="admin-muted">Aucun message envoyé pour l’instant.</p>}</div></Card>
+      <Card title="Suivi des envois" subtitle="Chaque e-mail, SMS ou notification, un par personne."><div className="admin-rows">{(msg.data?.messages ?? []).slice(0, 30).map((m: any) => <div key={m.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${m.status === 'sent' ? ' ok' : m.status === 'failed' ? ' bad' : ''}`} /><span><b>{m.subject || KIND_FR[m.kind] || m.kind}</b> <Badge>{CHANNELS.find((x) => x.code === m.channel)?.label ?? m.channel}</Badge><small>{m.destination} · {fr(m.status)}{m.error ? ` · ${m.error}` : ''}</small></span></span>{m.status === 'failed' && <Button size="sm" onClick={() => pilot(`/messages/${m.id}/retry/`, { method: 'POST', body: '{}' }).then(msg.load)}>Renvoyer</Button>}</div>)}{!(msg.data?.messages ?? []).length && <p className="admin-muted">Aucun envoi.</p>}</div></Card>
+    </div>
+    <Card title="Modèles des messages automatiques" subtitle="Inscription, paiement, renouvellement… envoyés par l’application." action={<Button size="sm" onClick={() => setShowTpl(!showTpl)}>{showTpl ? 'Masquer' : 'Modifier les modèles'}</Button>}>{showTpl ? (tpl.data?.templates ?? []).map((t: any) => <TemplateCard key={t.id} t={t} onSaved={tpl.load} />) : <p className="admin-muted">{(tpl.data?.templates ?? []).length} modèle(s). Ouvre-les pour changer un texte.</p>}</Card>
   </div>;
 }
 

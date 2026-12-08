@@ -1078,6 +1078,113 @@ def pilot_notify(request):
     return Response({"ok": True})
 
 
+BROADCAST_MAX = 5000
+SEGMENTS = {
+    "all": "Tous les comptes",
+    "active": "Actifs (connectés depuis 30 jours)",
+    "inactive": "Inactifs (pas de connexion depuis 30 jours)",
+    "paying": "Abonnés payants",
+    "free": "Sans abonnement",
+    "trial": "En essai",
+    "expiring": "Abonnement qui finit dans 7 jours",
+    "family_owners": "Créateurs de famille",
+    "new": "Inscrits depuis 7 jours",
+}
+
+
+def _audience(data):
+    """Les comptes visés par un envoi groupé : une liste choisie, ou un groupe (segment, formule, pays)."""
+    from .platform_models import Subscription
+    now = timezone.now()
+    qs = User.objects.filter(is_active=True, admin_membership__isnull=True)
+    ids = data.get("user_ids")
+    if isinstance(ids, list) and ids:
+        return qs.filter(pk__in=[int(i) for i in ids if str(i).isdigit()][:BROADCAST_MAX])
+    seg = str(data.get("segment") or "all")
+    live = ["active", "trialing", "grace"]
+    if seg == "active":
+        qs = qs.filter(last_login__gte=now - timedelta(days=30))
+    elif seg == "inactive":
+        qs = qs.filter(Q(last_login__lt=now - timedelta(days=30)) | Q(last_login__isnull=True))
+    elif seg == "paying":
+        qs = qs.filter(subscriptions__status__in=["active", "grace"], subscriptions__source="paid")
+    elif seg == "free":
+        qs = qs.exclude(subscriptions__status__in=live)
+    elif seg == "trial":
+        qs = qs.filter(subscriptions__status="trialing")
+    elif seg == "expiring":
+        qs = qs.filter(subscriptions__status__in=live, subscriptions__current_period_end__gte=now, subscriptions__current_period_end__lte=now + timedelta(days=7))
+    elif seg == "family_owners":
+        qs = qs.filter(families_owned__isnull=False)
+    elif seg == "new":
+        qs = qs.filter(date_joined__gte=now - timedelta(days=7))
+    elif seg != "all":
+        return None
+    plan = str(data.get("plan") or "").strip()
+    if plan:
+        qs = qs.filter(subscriptions__plan__code=plan, subscriptions__status__in=live)
+    country = str(data.get("country") or "").strip().upper()
+    if country:
+        qs = qs.filter(profile__country_id=country)
+    _ = Subscription  # le modèle est lié par subscriptions__
+    return qs.distinct()
+
+
+def _deliver_all(user_ids, ctx, channels):
+    for u in User.objects.filter(pk__in=user_ids):
+        notify(u, "broadcast", ctx, channels)
+
+
+@api_view(["GET", "POST"])
+def pilot_broadcast(request):
+    """Envoi à un, plusieurs ou un groupe d'utilisateurs : dans l'application, par e-mail ou SMS (selon leurs préférences)."""
+    _, deny = guard(request, "notifications.view" if request.method == "GET" else "notifications.send")
+    if deny:
+        return deny
+    if request.method == "GET":
+        rows = AuditLog.objects.filter(action="notify.broadcast").select_related("actor").order_by("-at")[:30]
+        return Response({
+            "segments": [{"code": k, "label": v} for k, v in SEGMENTS.items()],
+            "history": [{"id": a.id, "at": a.at, "by": (a.actor.email or a.actor.username) if a.actor_id else "", **(a.after or {})} for a in rows],
+        })
+    data = request.data
+    qs = _audience(data)
+    if qs is None:
+        return _err("Groupe inconnu.")
+    count = qs.count()
+    if request.data.get("dry_run"):
+        return Response({"count": count})
+    title = str(data.get("title") or "").strip()[:120]
+    body = str(data.get("body") or "").strip()[:1000]
+    channels = tuple(c for c in (data.get("channels") or ["app"]) if c in ("app", "email", "sms"))
+    if not title or not body:
+        return _err("Écris un titre et un message.")
+    if not channels:
+        return _err("Choisis au moins un canal.")
+    if not count:
+        return _err("Personne ne correspond à ce choix.")
+    if count > BROADCAST_MAX:
+        return _err(f"Trop de destinataires ({count}). Limite : {BROADCAST_MAX} par envoi.")
+    ids = list(qs.values_list("pk", flat=True))
+    ctx = {"title": title, "message": body}
+    audience = "liste" if data.get("user_ids") else str(data.get("segment") or "all")
+    audit(request, "notify.broadcast", "users", "", after={"title": title, "body": body[:200], "count": count, "channels": list(channels), "audience": audience, "plan": str(data.get("plan") or ""), "country": str(data.get("country") or "")})
+    if count <= 50 and "email" not in channels and "sms" not in channels:
+        _deliver_all(ids, ctx, channels)
+    else:
+        # Les e-mails et SMS prennent du temps : l'envoi continue en arrière-plan, le suivi est dans « Envois ».
+        import threading
+        from django.db import connection
+
+        def run():
+            try:
+                _deliver_all(ids, ctx, channels)
+            finally:
+                connection.close()
+        threading.Thread(target=run, daemon=True).start()
+    return Response({"ok": True, "count": count})
+
+
 @api_view(["GET", "POST"])
 def pilot_tickets(request):
     _, deny = guard(request, "support.view" if request.method == "GET" else "support.manage")

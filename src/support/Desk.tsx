@@ -153,7 +153,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
       <div className="desk-conv-body">
         <div className="desk-thread-col">
           <div className="desk-thread chat" ref={thread}>
-            <ChatThread messages={t.messages} perspective="team" load={loadFile} customer={t.customer?.name || t.email} />
+            <ChatThread messages={t.messages} perspective="team" load={loadFile} customer={t.customer?.name || t.email} me={me.email} />
           </div>
           <Composer
             quick={quick}

@@ -181,3 +181,26 @@ def test_session_refusals_tell_the_interface_what_to_do():
     # Mauvais code à la connexion : simple refus, sans ouvrir de session
     login = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": "000000"}, format="json")
     assert login.status_code == 401 and "access" not in login.data
+
+
+@pytest.mark.django_db
+def test_team_member_testing_with_own_account_keeps_sides():
+    """Un membre de l'équipe qui écrit depuis son propre compte FinPilot puis répond depuis MINIYI : sa réponse est
+    bien du côté équipe (à droite dans MINIYI, à gauche dans l'application)."""
+    from django.contrib.auth import get_user_model
+    r = reg("chef@x.fr")
+    app = auth(r)
+    ensure_catalog()
+    u = get_user_model().objects.get(username="chef@x.fr")
+    AdminMembership.objects.create(user=u, role=AdminRole.objects.get(code="desk_lead"), active=True)
+    t = app.post("/api/support/tickets/", {"category": "payment", "body": "Mon paiement ne passe pas."}, format="multipart")
+    assert t.status_code == 201, t.data
+    tid = t.data["id"]
+    team = desk("chef@x.fr")
+    rep = team.post(f"/api/desk/tickets/{tid}/", {"body": "Bien reçu, on regarde."}, format="multipart")
+    assert rep.status_code == 200, rep.data
+    sides = [(m["from"], m["body"]) for m in rep.data["messages"] if m["kind"] != "event"]
+    assert sides == [("user", "Mon paiement ne passe pas."), ("agent", "Bien reçu, on regarde.")]
+    mine = app.get(f"/api/support/tickets/{tid}/").data["messages"]
+    assert [m["from"] for m in mine] == ["user", "agent"]
+    assert rep.data["customer"]["name"] == "chef@x.fr"

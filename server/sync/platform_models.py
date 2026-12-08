@@ -305,6 +305,8 @@ class TicketMessage(models.Model):
     internal = models.BooleanField(default=False)
     # text | voice | file | event (changement d'état, d'agent ou d'urgence, écrit par le serveur)
     kind = models.CharField(max_length=8, default="text")
+    # Qui parle : « user » (écrit depuis l'application) ou « agent » (écrit depuis le service client), fixé à l'envoi.
+    sender = models.CharField(max_length=8, blank=True, default="")
     body = models.TextField(blank=True)
     at = models.DateTimeField(auto_now_add=True)
 

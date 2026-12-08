@@ -31,8 +31,8 @@ const dayKey = (s: string) => new Date(s).toDateString();
  * perspective « team » : l'équipe à droite, le client à gauche (service client).
  * perspective « user » : la personne à droite, le service client à gauche (application).
  */
-export function ChatThread({ messages, perspective, load, customer, footer }: {
-  messages: ChatMessage[]; perspective: 'team' | 'user'; load: Load; customer?: string; footer?: React.ReactNode;
+export function ChatThread({ messages, perspective, load, customer, me, footer }: {
+  messages: ChatMessage[]; perspective: 'team' | 'user'; load: Load; customer?: string; me?: string; footer?: React.ReactNode;
 }) {
   const rows = useMemo(() => {
     const out: ({ t: 'day'; key: string; label: string } | { t: 'event'; m: ChatMessage } | { t: 'msg'; m: ChatMessage; side: Side; who: string; first: boolean; last: boolean })[] = [];
@@ -61,14 +61,18 @@ export function ChatThread({ messages, perspective, load, customer, footer }: {
       {rows.map((r) => {
         if (r.t === 'day') return <div key={`d${r.key}`} className="chat-day"><span>{r.label}</span></div>;
         if (r.t === 'event') return <div key={r.m.id} className="chat-event"><span>{r.m.body}{r.m.author && perspective === 'team' ? ` · ${r.m.author.split('@')[0]}` : ''} · {hhmm(r.m.at)}</span></div>;
-        return <Bubble key={r.m.id} m={r.m} side={r.side} who={r.who} first={r.first} last={r.last} load={load} perspective={perspective} />;
+        // Comme WhatsApp : le nom de l'interlocuteur sur chacun de ses messages ; pas le sien sur ses propres messages
+        // (sauf un collègue de l'équipe, nommé en tête de sa série).
+        const colleague = perspective === 'team' && r.side === 'out' && !!r.m.author && r.m.author !== me;
+        const named = r.side === 'in' || r.side === 'note' || (colleague && r.first);
+        return <Bubble key={r.m.id} m={r.m} side={r.side} who={r.who} named={named} first={r.first} last={r.last} load={load} perspective={perspective} />;
       })}
       {footer}
     </div>
   );
 }
 
-function Bubble({ m, side, who, first, last, load, perspective }: { m: ChatMessage; side: Side; who: string; first: boolean; last: boolean; load: Load; perspective: 'team' | 'user' }) {
+function Bubble({ m, side, who, named, first, last, load, perspective }: { m: ChatMessage; side: Side; who: string; named: boolean; first: boolean; last: boolean; load: Load; perspective: 'team' | 'user' }) {
   const files = m.files ?? [];
   const media = files.filter((f) => f.kind === 'image' || f.kind === 'video');
   const others = files.filter((f) => f.kind !== 'image' && f.kind !== 'video');
@@ -77,12 +81,12 @@ function Bubble({ m, side, who, first, last, load, perspective }: { m: ChatMessa
   return (
     <div className={`chat-row ${right ? 'right' : 'left'} ${side}${first ? ' first' : ''}${last ? ' last' : ''}`}>
       <div className={`chat-bubble${onlyMedia ? ' media-only' : ''}`}>
-        {first && (
+        {named && (
           <div className="chat-who">
             {side === 'note' && <><StickyNote size={12} />Note interne · </>}
             <b>{who}</b>
             {perspective === 'team' && side === 'in' && <em>client</em>}
-            {perspective === 'team' && side === 'out' && <em>équipe</em>}
+            {perspective === 'team' && side !== 'in' && <em>équipe</em>}
           </div>
         )}
         {media.length > 0 && <div className={`chat-media n${Math.min(media.length, 4)}`}>{media.map((f) => <Media key={f.id} f={f} load={load} />)}</div>}

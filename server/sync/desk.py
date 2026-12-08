@@ -153,6 +153,10 @@ def _file_public(f):
 def _side(m, ticket):
     if m.kind == "event":
         return "system"
+    # Le côté est fixé à l'envoi (application = client, MINIYI = équipe) : un membre de l'équipe qui écrit aussi
+    # depuis son propre compte FinPilot n'a plus ses réponses rangées du côté client.
+    if m.sender in ("user", "agent"):
+        return m.sender
     if m.author_id and m.author_id == ticket.user_id:
         return "user"
     return "agent"
@@ -234,7 +238,7 @@ def support_tickets(request):
         ticket = Ticket.objects.create(user=request.user, requester_email=request.user.email or request.user.username, category=category,
                                        subject=subject, priority=priority, tx_reference=str(request.data.get("reference", ""))[:24],
                                        channel="app", last_from="user", user_seen_at=timezone.now())
-        msg = TicketMessage.objects.create(ticket=ticket, author=request.user, kind="voice" if has_voice and not body else "file" if ready and not body else "text", body=body)
+        msg = TicketMessage.objects.create(ticket=ticket, author=request.user, sender="user", kind="voice" if has_voice and not body else "file" if ready and not body else "text", body=body)
         _save_files(ticket, msg, ready, _duration(request))
     return Response(_user_detail(ticket), status=201)
 
@@ -259,7 +263,7 @@ def support_ticket(request, pk):
             return _err(str(exc))
         has_voice = any(r["voice"] for r in ready)
         with transaction.atomic():
-            msg = TicketMessage.objects.create(ticket=t, author=request.user, kind="voice" if has_voice and not body else "file" if ready and not body else "text", body=body)
+            msg = TicketMessage.objects.create(ticket=t, author=request.user, sender="user", kind="voice" if has_voice and not body else "file" if ready and not body else "text", body=body)
             _save_files(t, msg, ready, _duration(request))
             # Le client répond : la demande revient dans la boîte de l'équipe, même si elle était résolue.
             t.status = "progress" if t.assignee_id else "open"
@@ -385,13 +389,13 @@ def desk_tickets(request):
 def _customer(t):
     u = t.user
     if not u:
-        return {"email": t.requester_email}
+        return {"email": t.requester_email, "name": t.requester_email}
     prof = profile_of(u)
     sub = current_subscription(u)
     pays = MoneyTx.objects.filter(user=u).order_by("-created_at")[:5]
     others = Ticket.objects.filter(user=u).exclude(pk=t.pk).order_by("-updated_at")[:5]
     return {
-        "id": u.id, "email": u.email or u.username, "phone": mask_phone(prof.phone), "country": prof.country_id or "",
+        "id": u.id, "email": u.email or u.username, "name": (u.first_name or "").strip() or u.email or prof.phone or u.username, "phone": mask_phone(prof.phone), "country": prof.country_id or "",
         "since": u.date_joined, "last_login": u.last_login, "status": prof.status,
         "plan": sub.plan.name if sub else "Free", "plan_status": sub.status if sub else "", "until": sub.current_period_end if sub else None,
         "payments": [{"reference": m.reference, "amount": m.amount, "currency": m.currency, "status": m.status, "at": m.created_at, "kind": m.kind} for m in pays],
@@ -491,7 +495,7 @@ def desk_ticket(request, pk):
         has_voice = any(r["voice"] for r in ready)
         next_status = str(request.data.get("status") or "")
         with transaction.atomic():
-            msg = TicketMessage.objects.create(ticket=t, author=me, internal=internal,
+            msg = TicketMessage.objects.create(ticket=t, author=me, sender="agent", internal=internal,
                                                kind="voice" if has_voice and not body else "file" if ready and not body else "text", body=body)
             _save_files(t, msg, ready, _duration(request))
             if not t.assignee_id:

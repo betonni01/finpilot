@@ -1244,7 +1244,7 @@ def pilot_ticket(request, pk):
         body = str(request.data.get("body", "")).strip()
         if len(body) < 1:
             return _err("Message vide.")
-        TicketMessage.objects.create(ticket=t, author=request.user, internal=bool(request.data.get("internal")), body=body[:4000])
+        TicketMessage.objects.create(ticket=t, author=request.user, sender="agent", internal=bool(request.data.get("internal")), body=body[:4000])
         if request.data.get("status"):
             t.status = str(request.data.get("status"))[:12]
             t.save(update_fields=["status", "updated_at"])

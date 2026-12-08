@@ -200,9 +200,8 @@ export default function Famille() {
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-white/85"><span>Dépensé {fmt(spent, cur)} sur {fmt(settings.budget, cur)}</span><span>Apports {fmt(brought, cur)}</span></div></>
           : <div className="mt-2 text-xs text-white/85">Apports {fmt(brought, cur)}{fam.owner ? ' · fixe un budget commun avec le bouton « Réglages »' : ''}</div>}
         {myLeft != null && <div className={cx('mt-3 rounded-xl px-3 py-2 text-xs font-semibold', myLeft > 0 ? 'bg-white/15' : 'bg-rose-500/30')}>{myLeft > 0 ? `Reste ${myPer.of} : ${fmt(myLeft, cur)}` : `Plafond atteint. De nouveau possible ${myPer.again}.`}</div>}
-        {potOn ? (
-          <button disabled={!fam.active} onClick={() => setAdd('depense')} className="mt-3 text-xs font-semibold text-white/85 underline underline-offset-2 disabled:opacity-50">Payé en espèces ? Le noter</button>
-        ) : <div className="mt-3 grid grid-cols-2 gap-2">
+        {/* Avec la cagnotte, tout passe par elle (un retrait en liquide = « Transférer ») : rien à noter à la main. */}
+        {!potOn && <div className="mt-3 grid grid-cols-2 gap-2">
           <button disabled={!fam.active || myLeft === 0} onClick={() => setAdd('depense')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold text-brand-700 disabled:opacity-50"><Plus size={16} />Noter une dépense</button>
           <button disabled={!fam.active} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Noter un apport</button>
         </div>}

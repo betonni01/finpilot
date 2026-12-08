@@ -553,6 +553,7 @@ def _user_brief(u):
         "status": prof.status if prof else "active", "country": prof.country_id if prof else "",
         "email_verified": bool(prof and prof.email_verified_at), "phone_verified": bool(prof and prof.phone_verified_at),
         "phone": mask_phone(prof.phone) if prof else "",
+        "pot_hold_until": prof.pot_hold_until if prof and prof.pot_hold_until and prof.pot_hold_until > timezone.now() else None,
         "plan": sub.plan.code if sub else "", "subscription_status": sub.status if sub else "",
         "plan_name": sub.plan.name if sub else "", "family_plan": _family_plan_name(u, sub),
         "expires_at": sub.current_period_end if sub else None,
@@ -627,6 +628,15 @@ def pilot_user(request, pk):
     if request.method == "PATCH":
         action = str(request.data.get("action", ""))
         reason = str(request.data.get("reason", "")).strip()
+        if action == "end_hold":
+            # Lever la pause de sécurité de la cagnotte (après vérification de l'identité par le support).
+            # Permis sur son propre compte : le portail exige déjà la double vérification (code TOTP).
+            prof = profile_of(u)
+            before = {"pot_hold_until": prof.pot_hold_until.isoformat() if prof.pot_hold_until else None}
+            prof.pot_hold_until = None
+            prof.save(update_fields=["pot_hold_until"])
+            audit(request, "user.end_hold", "user", u.pk, before=before, after={"pot_hold_until": None}, reason=reason or "pause levée")
+            return Response(_user_brief(u))
         if u.pk == request.user.pk:
             return _err("Tu ne peux pas modifier ton propre accès ici.")
         prof = profile_of(u)

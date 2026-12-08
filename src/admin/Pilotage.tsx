@@ -147,7 +147,7 @@ function Utilisateurs() {
   const open = async (id: number) => setOne(await pilot(`/users/${id}/`));
   const act = async (action: string) => {
     if (!one) return;
-    try { setOne(await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action, reason }) })); setReason(''); load(); ui.toast('Compte mis à jour'); }
+    try { setOne(await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action, reason }) })); setReason(''); load(); if (action === 'end_hold') await open(one.id); ui.toast('Compte mis à jour'); }
     catch (e) { ui.toast((e as Error).message, 'err'); }
   };
   return (
@@ -160,6 +160,7 @@ function Utilisateurs() {
         <div className="mt-2 flex flex-wrap gap-2">
           <Button onClick={() => act('suspend')}>Suspendre</Button>
           <Button onClick={() => act('reactivate')}>Réactiver</Button>
+          {one.pot_hold_until && <Button onClick={() => act('end_hold')}>Lever la pause cagnotte (jusqu'au {new Date(one.pot_hold_until).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})</Button>}
           <Button variant="danger" onClick={() => act('block')}>Bloquer</Button>
           <Button variant="danger" onClick={async () => { if (await ui.confirm({ title: 'Anonymiser ce compte ?', text: 'Le coffre synchronisé est effacé. Les paiements restent, sans l\'identité.', danger: true, typed: 'ANONYMISER' })) act('anonymize'); }}>Anonymiser</Button>
         </div>

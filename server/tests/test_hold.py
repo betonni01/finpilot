@@ -109,3 +109,23 @@ def test_logging_in_again_on_a_known_phone_does_not_pause():
     end_hold("papa@x.fr")
     APIClient().post("/api/auth/token/", {"username": "papa@x.fr", "password": PWD}, format="json")
     assert Profile.objects.get(user__username="papa@x.fr").pot_hold_until > timezone.now()
+
+
+@pytest.mark.django_db
+def test_admin_portal_can_lift_the_pause_even_on_its_own_account(settings):
+    settings.FINPILOT_BOOTSTRAP_ADMIN = "admin@x.fr"
+    settings.FINPILOT_ADMIN_ENROLL_KEY = "cle-test"
+    from django.contrib.auth import get_user_model
+    from tests.test_platform import portal, reg as reg_raw
+    reg_raw("admin@x.fr")
+    admin = portal("admin@x.fr")
+    me = get_user_model().objects.get(username="admin@x.fr")
+    Profile.objects.filter(user=me).update(pot_hold_until=timezone.now() + timedelta(hours=20))
+    r = admin.get(f"/api/pilotage/users/{me.pk}/")
+    assert r.data["pot_hold_until"] is not None
+    r = admin.patch(f"/api/pilotage/users/{me.pk}/", {"action": "end_hold", "reason": "c'est bien moi"}, format="json")
+    assert r.status_code == 200 and r.data["pot_hold_until"] is None
+    # Un compte ordinaire ne peut pas le faire.
+    from tests.test_pot import reg
+    kid = reg("enfant@x.fr")
+    assert kid.patch(f"/api/pilotage/users/{me.pk}/", {"action": "end_hold"}, format="json").status_code in (401, 403)

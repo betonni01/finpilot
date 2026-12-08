@@ -76,9 +76,9 @@ PERMS = [
     "audit.view", "audit.export", "incidents.view", "incidents.manage",
     "settings.view", "settings.manage", "reports.view", "reports.export", "backups.view",
     # Service client MINIYI (site à part) : lire et répondre, puis assigner et gérer les réponses rapides.
-    "desk.view", "desk.reply", "desk.manage",
+    "desk.view", "desk.reply", "desk.manage", "desk.campaign",
 ]
-DESK_PERMS = ("desk.view", "desk.reply", "desk.manage")
+DESK_PERMS = ("desk.view", "desk.reply", "desk.manage", "desk.campaign")
 ROLES = {
     "super": ("Super administrateur", PERMS),
     # Un administrateur ne lit pas les conversations du service client sans en avoir le rôle.
@@ -96,7 +96,7 @@ ROLES = {
         "desk.view", "desk.reply",
     ]),
     "agent": ("Agent service client", ["desk.view", "desk.reply"]),
-    "desk_lead": ("Responsable service client", ["desk.view", "desk.reply", "desk.manage"]),
+    "desk_lead": ("Responsable service client", ["desk.view", "desk.reply", "desk.manage", "desk.campaign"]),
     "technique": ("Administrateur technique", [
         "dashboard.view", "incidents.view", "incidents.manage", "notifications.view", "providers.view",
         "backups.view", "audit.view", "settings.view",
@@ -111,6 +111,8 @@ TEMPLATES = {
     "security": ("Alerte de sécurité FINPILOT", "{message}"),
     "account": ("FINPILOT", "{message}"),
     "broadcast": ("{title}", "{message}"),
+    "promo": ("{title}", "{message}"),
+    "support_new": ("Message du service client", "Le service client MINIYI t'a écrit : « {subject} ». Ouvre Contact et assistance pour le lire et répondre."),
     "support_reply": ("Réponse du service client", "Le service client MINIYI a répondu à ta demande « {subject} ». Ouvre Contact et assistance pour la lire."),
 }
 
@@ -340,12 +342,23 @@ def _render(kind, channel, ctx) -> tuple[str, str]:
     return subject.format_map(D(safe)), body.format_map(D(safe))
 
 
+def _notice_path(kind, ctx):
+    if kind == "promo":
+        from .offers import LINKS
+        return ctx.get("link") if ctx.get("link") in LINKS else "/"
+    return "/abonnement" if kind in ("payment", "renewal", "expiry") else "/" if kind == "broadcast" else "/aide" if kind in ("support_reply", "support_new") else "/parametres"
+
+
 def _notify(user, kind, ctx, channels=None, force=False):
     prof = profile_of(user) if user else None
     wanted = channels or ("app", "email")
     if user and not user.email:
         wanted = tuple(c for c in wanted if c != "email")  # compte créé avec un numéro de téléphone
-    if not force:
+    if kind == "promo":
+        # Offres : seulement par les canaux que la personne a acceptés (jamais forcé).
+        from .offers import promo_channels
+        wanted = promo_channels(user, prof, wanted)
+    elif not force:
         if prof and "email" in wanted and not prof.notify_email and kind not in ("security", "signup"):
             wanted = tuple(c for c in wanted if c != "email")
         if prof and "sms" in wanted and not (prof.notify_sms and prof.phone_verified_at):
@@ -354,10 +367,13 @@ def _notify(user, kind, ctx, channels=None, force=False):
             wanted = tuple(c for c in wanted if c != "app")
     for channel in wanted:
         subject, body = _render(kind, channel, ctx)
+        if kind == "promo":
+            from .offers import promo_footer
+            body = body + promo_footer(user, channel)
         dest = user.email if user and channel == "email" else (mask_phone(prof.phone) if prof and channel == "sms" else "application")
         msg = OutboundMessage.objects.create(user=user, channel=channel, kind=kind, destination=dest, subject=subject, body=body if channel != "app" else body[:300], status="queued")
         if channel == "app" and user:
-            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path="/abonnement" if kind in ("payment", "renewal", "expiry") else "/" if kind == "broadcast" else "/aide" if kind == "support_reply" else "/parametres")
+            Notice.objects.create(user=user, board_id="account", title=subject[:120], body=body[:300], path=_notice_path(kind, ctx))
             msg.status, msg.sent_at = "sent", timezone.now()
             msg.save(update_fields=["status", "sent_at"])
         elif channel == "email" and user and mail_enabled():
@@ -1051,6 +1067,7 @@ def account_public(user) -> dict:
         "phone_verified": bool(prof.phone_verified_at), "email_verified": bool(prof.email_verified_at),
         "country": prof.country_id or "", "status": prof.status,
         "notify_email": prof.notify_email, "notify_sms": prof.notify_sms, "notify_app": prof.notify_app,
+        "offers_app": prof.offers_app, "offers_email": prof.offers_email, "offers_sms": prof.offers_sms,
         "pin_reset_until": prof.pin_reset_until if prof.pin_reset_until and prof.pin_reset_until > timezone.now() else None,
         "subscription": sub_public(sub) if sub else None,
         "access": access_for(user),

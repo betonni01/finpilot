@@ -152,3 +152,52 @@
   .desk-composer { margin: 0 8px 8px; }
   .desk-hint { display: none; }
 }
+
+/* Contacter : campagnes et nouveau message */
+.desk-page.desk-wide { max-width: 1120px; }
+.desk-h3 { margin: 26px 0 10px; font-size: 15px; font-weight: 800; letter-spacing: -0.01em; }
+.desk-camp { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+.desk-camp-form { display: grid; gap: 8px; }
+.desk-camp-form h4:first-child { margin-top: 0; }
+.desk-camp-form > input, .desk-new-input { height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font-size: 14px; }
+.desk-camp-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; }
+.desk-camp-meta .bad { color: var(--danger); font-weight: 700; }
+.desk-camp-meta label { display: flex; align-items: center; gap: 8px; }
+.desk-camp-meta select { height: 32px; }
+.desk-camp-row { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.desk-camp-ch { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.desk-camp-ch button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); text-align: left; cursor: pointer; }
+.desk-camp-ch button span { display: flex; min-width: 0; flex-direction: column; }
+.desk-camp-ch button b { color: var(--ink); font-size: 13px; }
+.desk-camp-ch button small { font-size: 11.5px; }
+.desk-camp-ch button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.desk-camp-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.desk-camp-sum p { margin: 0; color: var(--muted); font-size: 13px; }
+.desk-camp-sum b { color: var(--ink); font-size: 16px; }
+.desk-camp-side h4 { margin-top: 0; }
+.desk-phone { padding: 18px 12px 26px; border-radius: 26px; background: linear-gradient(160deg, #0f172a, #134e4a); box-shadow: var(--shadow); }
+.desk-phone-notif { display: flex; gap: 10px; padding: 10px 12px; border-radius: 16px; background: rgba(255, 255, 255, 0.92); color: #0f172a; }
+.desk-phone-notif b { display: block; font-size: 13px; }
+.desk-phone-notif p { margin: 2px 0 4px; font-size: 12.5px; line-height: 1.35; white-space: pre-wrap; word-break: break-word; }
+.desk-phone-notif small { color: #64748b; font-size: 10.5px; }
+.desk-phone-ic { display: grid; width: 28px; height: 28px; flex-shrink: 0; place-items: center; border-radius: 8px; background: #059669; color: #fff; font-size: 13px; font-weight: 800; }
+.desk-camp-side .desk-muted { margin-top: 10px; }
+.desk-camp-list { display: grid; gap: 10px; }
+.desk-camp-item p { margin: 6px 0; font-size: 13px; white-space: pre-wrap; }
+.desk-camp-item small { color: var(--muted); font-size: 11.5px; }
+.desk-new { display: grid; gap: 10px; }
+.desk-new .desk-search { margin: 0; }
+.desk-new-list { display: grid; gap: 4px; }
+.desk-new-list button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 10px; background: var(--panel-2); color: var(--ink); text-align: left; cursor: pointer; }
+.desk-new-list button span { display: flex; flex-direction: column; }
+.desk-new-list small, .desk-new-who small { color: var(--muted); font-size: 11.5px; }
+.desk-new-who { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: var(--panel-2); }
+.desk-new-who div { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+@media (max-width: 900px) {
+  .desk-camp, .desk-camp-row, .desk-camp-ch { grid-template-columns: 1fr; }
+}
+.desk-new-input { width: 100%; border: 1px solid var(--line, #e2e8f0) !important; background: var(--field, transparent) !important; color: inherit; outline: none; }
+.desk-new-input:focus { border-color: var(--accent, #10b981) !important; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15); }
+.desk-new-who { background: var(--panel-2, rgba(148, 163, 184, 0.12)); }
+.desk-new-list button { background: var(--panel-2, rgba(148, 163, 184, 0.12)); }
+.desk-camp-side h4 { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }

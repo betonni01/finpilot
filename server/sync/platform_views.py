@@ -428,11 +428,20 @@ def auth_profile(request):
             if code and not Country.objects.filter(pk=code, active=True).exists():
                 return _err("Pays inconnu.")
             prof.country_id = code or None
-        for key in ("notify_email", "notify_sms", "notify_app"):
+        for key in ("notify_email", "notify_sms", "notify_app", "offers_app"):
             if key in request.data:
                 setattr(prof, key, bool(request.data.get(key)))
+        # Offres par e-mail ou SMS : accord explicite, daté (preuve du consentement).
+        for key in ("offers_email", "offers_sms"):
+            if key in request.data:
+                on = bool(request.data.get(key))
+                if on and not getattr(prof, key):
+                    prof.offers_at = timezone.now()
+                setattr(prof, key, on)
         if prof.notify_sms and not prof.phone_verified_at:
             prof.notify_sms = False
+        if prof.offers_sms and not prof.phone_verified_at:
+            return _err("Vérifie d'abord ton numéro pour recevoir des offres par SMS.")
         prof.save()
     return Response(account_public(request.user))
 

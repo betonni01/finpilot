@@ -113,6 +113,12 @@ class Profile(models.Model):
     notify_email = models.BooleanField(default=True)
     notify_sms = models.BooleanField(default=False)
     notify_app = models.BooleanField(default=True)
+    # Offres et promotions (prospection) : à part des notifications du compte. Dans l'application par défaut (on peut
+    # couper) ; par e-mail ou SMS seulement si la personne l'a accepté (offers_at = date de l'accord).
+    offers_app = models.BooleanField(default=True)
+    offers_email = models.BooleanField(default=False)
+    offers_sms = models.BooleanField(default=False)
+    offers_at = models.DateTimeField(null=True, blank=True)
     last_ip = models.CharField(max_length=64, blank=True)
     last_ua = models.CharField(max_length=200, blank=True)
     pin_reset_until = models.DateTimeField(null=True, blank=True)
@@ -479,3 +485,17 @@ class PotSpend(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["family", "created_at"])]
+
+
+class Campaign(models.Model):
+    """Promotion ou annonce envoyée depuis MINIYI à un groupe de clients qui acceptent les offres."""
+    title = models.CharField(max_length=120)
+    body = models.TextField()
+    link = models.CharField(max_length=40, blank=True)
+    audience = models.JSONField(default=dict, blank=True)
+    channels = models.JSONField(default=list, blank=True)
+    counts = models.JSONField(default=dict, blank=True)  # visés, envoyés par canal, écartés (déjà sollicités)
+    status = models.CharField(max_length=12, default="sending")  # sending | sent | failed
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="campaigns")
+    created_at = models.DateTimeField(auto_now_add=True)
+    done_at = models.DateTimeField(null=True, blank=True)

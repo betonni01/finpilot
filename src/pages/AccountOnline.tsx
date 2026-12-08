@@ -4,7 +4,7 @@ import { Badge, Button, Card, Field, Input, Select, Table, td, Toggle, useUI } f
 import { api, passwordProof } from '../sync/sync';
 import { hashPin, updateSettings } from '../db/repo';
 
-type Profile = { phone: string; phone_verified: boolean; email_verified: boolean; country: string; notify_email: boolean; notify_sms: boolean; notify_app: boolean; pin_reset_until: string | null; status: string };
+type Profile = { phone: string; phone_verified: boolean; email_verified: boolean; country: string; notify_email: boolean; notify_sms: boolean; notify_app: boolean; offers_app: boolean; offers_email: boolean; offers_sms: boolean; pin_reset_until: string | null; status: string };
 type Session = { jti: string; device: string; ip: string; last_seen: string; revoked: boolean };
 
 export default function AccountOnline() {
@@ -45,6 +45,14 @@ export default function AccountOnline() {
           <Toggle checked={p.notify_sms} onChange={async (v) => { try { setP(await api('/auth/profile/', { method: 'PATCH', body: JSON.stringify({ notify_sms: v }) })); } catch (e) { ui.toast((e as Error).message, 'err'); } }} label="SMS (numéro vérifié)" />
           <Toggle checked={p.notify_app} onChange={async (v) => setP(await api('/auth/profile/', { method: 'PATCH', body: JSON.stringify({ notify_app: v }) }))} label="Dans l'application" />
           <p className="text-xs text-slate-500">État du compte : {p.status === 'active' ? 'actif' : p.status}.</p>
+        </div>
+      </Card>
+      <Card title="Offres et nouveautés" subtitle="Promotions et nouveautés de FinPilot, envoyées par le service client MINIYI. Au plus une par jour, jamais de données partagées.">
+        <div className="space-y-3">
+          <Toggle checked={p.offers_app} onChange={async (v) => setP(await api('/auth/profile/', { method: 'PATCH', body: JSON.stringify({ offers_app: v }) }))} label="Dans l'application" />
+          <Toggle checked={p.offers_email} onChange={async (v) => setP(await api('/auth/profile/', { method: 'PATCH', body: JSON.stringify({ offers_email: v }) }))} label="Par e-mail" />
+          <Toggle checked={p.offers_sms} onChange={async (v) => { try { setP(await api('/auth/profile/', { method: 'PATCH', body: JSON.stringify({ offers_sms: v }) })); } catch (e) { ui.toast((e as Error).message, 'err'); } }} label="Par SMS (numéro vérifié)" />
+          <p className="text-xs text-slate-500">Tu peux changer d'avis à tout moment. Chaque e-mail d'offre a aussi un lien pour arrêter.</p>
         </div>
       </Card>
       <Card title="Sessions" subtitle="Ferme un appareil que tu ne reconnais pas.">

@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, ChevronsLeft, ChevronsRight, CircleDot, Clock, Inbox, LogOut, Menu, MessageSquareText, Mic, Moon,
-  Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, X, Zap,
+  Megaphone, PenSquare, Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, X, Zap,
 } from 'lucide-react';
 import { Badge, Button, Select, Textarea, useUI } from '../ui/ui';
 import { adminApi, adminServer, clearAdminSession, teamBlob } from '../admin/session';
 import { ChatThread } from '../ui/chat';
+import { Campaigns, NewMessage } from './Outreach';
 import { ACCEPT, MAX_FILES, fmtSize } from '../ui/attachments';
 import { fmtDuration, useVoiceNote, voiceNoteSupported, type VoiceNote } from '../ui/voiceNote';
 
@@ -53,6 +54,7 @@ function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
   const f = params.get('f') || 'active';
   const id = Number(loc.pathname.match(/^\/t\/(\d+)/)?.[1] || 0);
   const [q, setQ] = useState('');
+  const [writing, setWriting] = useState(false);
   const [rows, setRows] = useState<any[] | null>(null);
   const [err, setErr] = useState('');
   const filter = FILTERS.find((x) => x.id === f) ?? FILTERS[0];
@@ -69,8 +71,12 @@ function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
       <section className="desk-list">
         <div className="desk-list-head">
           <div><h1>{filter.label}</h1><p>{rows ? `${rows.length} demande${rows.length > 1 ? 's' : ''}` : 'Chargement…'}</p></div>
-          <button className="admin-icon-btn" title="Actualiser" aria-label="Actualiser" onClick={load}><RefreshCw size={16} /></button>
+          <div className="flex gap-1">
+            <button className="admin-icon-btn" title="Écrire à un client" aria-label="Écrire à un client" onClick={() => setWriting(true)}><PenSquare size={16} /></button>
+            <button className="admin-icon-btn" title="Actualiser" aria-label="Actualiser" onClick={load}><RefreshCw size={16} /></button>
+          </div>
         </div>
+        <NewMessage open={writing} onClose={() => setWriting(false)} onCreated={(tid) => { setWriting(false); load(); nav(`/t/${tid}?f=${f}`); }} />
         <form className="desk-search" onSubmit={(e) => { e.preventDefault(); load(); }}>
           <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="E-mail, téléphone, sujet ou n°" />
           {q && <button type="button" aria-label="Effacer" onClick={() => setQ('')}><X size={14} /></button>}
@@ -295,7 +301,8 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
   useEffect(() => { try { localStorage.setItem('miniyi.desk.collapsed', collapsed ? '1' : '0'); } catch { /* privé */ } }, [collapsed]);
   useEffect(() => { const n = (counts.active ?? 0); document.title = n ? `(${n}) MINIYI Service Client` : 'MINIYI Service Client'; }, [counts]);
   const out = () => clearAdminSession();
-  const page = loc.pathname.startsWith('/rapides') ? 'quick' : loc.pathname.startsWith('/equipe') ? 'team' : 'inbox';
+  const page = loc.pathname.startsWith('/rapides') ? 'quick' : loc.pathname.startsWith('/equipe') ? 'team' : loc.pathname.startsWith('/campagnes') ? 'campaigns' : 'inbox';
+  const canCampaign = me.perms.includes('desk.campaign');
   const f = new URLSearchParams(loc.search).get('f') || 'active';
   const live = /onrender\.com/i.test(adminServer());
   const link = (to: string, active: boolean, icon: ReactNode, label: string, n?: number) => (
@@ -312,6 +319,7 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
         </div>
         <nav className="admin-nav" onClick={() => setOpen(false)}>
           <div className="admin-group"><p>Demandes</p>{FILTERS.map((x) => { const I = x.icon; return link(`/?f=${x.id}`, page === 'inbox' && f === x.id, <I />, x.label, x.id === 'resolved' ? undefined : counts[x.id]); })}</div>
+          {canCampaign && <div className="admin-group"><p>Contacter</p>{link('/campagnes', page === 'campaigns', <Megaphone />, 'Campagnes')}</div>}
           <div className="admin-group"><p>Outils</p>{link('/rapides', page === 'quick', <MessageSquareText />, 'Réponses rapides')}{link('/equipe', page === 'team', <Users />, 'Équipe')}</div>
         </nav>
         <div className="admin-user"><span className="admin-avatar">{initials(me.email)}</span><div className="admin-hide"><strong>{me.name || me.email}</strong><span>{me.role_name}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
@@ -327,7 +335,7 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
           </div>
         </header>
         <main className={page === 'inbox' ? 'desk-main' : 'admin-main'}>
-          {page === 'inbox' ? <Inbox_ me={me} onCounts={setCounts} /> : <div className="admin-main-inner">{page === 'quick' ? <QuickReplies me={me} /> : <Team />}</div>}
+          {page === 'inbox' ? <Inbox_ me={me} onCounts={setCounts} /> : <div className="admin-main-inner">{page === 'quick' ? <QuickReplies me={me} /> : page === 'campaigns' && canCampaign ? <Campaigns /> : <Team />}</div>}
         </main>
       </div>
     </div>

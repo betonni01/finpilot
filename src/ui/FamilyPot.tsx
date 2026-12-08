@@ -15,7 +15,7 @@ import { forgetSync, hasBiometric, rememberMore } from '../security/biometric';
  * Cagnotte de la famille : les parents versent, chacun paie un vendeur avec son numéro Mobile Money.
  * L'enfant n'a pas d'argent sur lui ; le serveur applique le plafond (jour, semaine ou mois), l'accord d'un parent et le blocage.
  */
-export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSettings?: () => void; onFcfa?: () => void }) {
+export function FamilyPot({ fam, onSettings, onFcfa, onState }: { fam: FamilyInfo; onSettings?: () => void; onFcfa?: () => void; onState?: (s: PotState | null) => void }) {
   const [showAll, setShowAll] = useState(false);
   const ui = useUI();
   const [st, setSt] = useState<PotState | null>(null);
@@ -25,7 +25,12 @@ export function FamilyPot({ fam, onSettings, onFcfa }: { fam: FamilyInfo; onSett
   const cur = 'XOF';
   const proof = useProof();
 
-  const load = useCallback(async () => { try { setSt(await getPot()); } catch { setSt(null); } }, []);
+  const load = useCallback(async () => {
+    let s: PotState | null = null;
+    try { s = await getPot(); } catch { /* pas de cagnotte */ }
+    setSt(s);
+    onState?.(s);
+  }, [onState]);
   // la devise ou les règles de la famille changent : la cagnotte se met à jour
   useEffect(() => { load(); }, [load, fam.currency, fam.limits, fam.limit_periods]);
   // Une demande qui attend un parent ou un envoi en cours : on regarde de nouveau toutes les 15 s.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { PotState } from '../sync/pot';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Home as HomeIcon, Link2, Plus, Trash2, UserPlus, Users } from 'lucide-react';
 import { useData } from '../state';
@@ -86,8 +87,13 @@ export default function Famille() {
   const myLeft = fam ? leftToday(entries, settings, fam.me, day) : null;
   const over = useMemo(() => overLimit(entries, settings), [entries, settings]);
   const now = useMemo(() => entries.filter((e) => e.kind !== 'confirm' && e.date.startsWith(month)), [entries, month]);
-  const spent = sum(now.filter((e) => e.kind === 'depense').map((e) => e.amount));
-  const brought = sum(now.filter((e) => pot.counts(e)).map((e) => e.amount));
+  // La cagnotte compte toute seule dans le budget de la maison : un paiement envoyé est une dépense, un versement un apport.
+  const [potSt, setPotSt] = useState<PotState | null>(null);
+  const potOn = !!potSt?.open && cur === 'XOF';
+  const potSpent = potOn ? sum(potSt!.spends.filter((s) => s.status === 'sent' && s.test_mode === potSt!.test_mode && s.created_at.slice(0, 7) === month).map((s) => s.amount)) : 0;
+  const potIn = potOn ? sum(potSt!.deposits.filter((d) => d.status === 'succeeded' && d.test_mode === potSt!.test_mode && d.created_at.slice(0, 7) === month).map((d) => d.amount)) : 0;
+  const spent = sum(now.filter((e) => e.kind === 'depense').map((e) => e.amount)) + potSpent;
+  const brought = sum(now.filter((e) => pot.counts(e)).map((e) => e.amount)) + potIn;
   const perMember = useMemo(() => {
     const m = new Map<string, { spent: number; brought: number }>();
     for (const e of now) { const x = m.get(e.author) ?? { spent: 0, brought: 0 }; if (e.kind === 'depense') x.spent += e.amount; else if (pot.counts(e)) x.brought += e.amount; m.set(e.author, x); }
@@ -179,7 +185,7 @@ export default function Famille() {
       <PageHeader title={fam.name} />
       {!fam.active && <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">La formule Famille de {who(fam.owner_email)} n'est plus active. Le budget commun est en lecture seule.</div>}
 
-      <FamilyPot fam={fam} onSettings={fam.owner ? () => openSettings() : undefined} onFcfa={fam.owner && cur !== 'XOF' ? toFcfa : undefined} />
+      <FamilyPot fam={fam} onSettings={fam.owner ? () => openSettings() : undefined} onFcfa={fam.owner && cur !== 'XOF' ? toFcfa : undefined} onState={setPotSt} />
 
       {fam.owner && cur !== 'XOF' && (
         <div className="flex items-center justify-between gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
@@ -194,10 +200,12 @@ export default function Famille() {
         <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-white/85"><span>Dépensé {fmt(spent, cur)} sur {fmt(settings.budget, cur)}</span><span>Apports {fmt(brought, cur)}</span></div></>
           : <div className="mt-2 text-xs text-white/85">Apports {fmt(brought, cur)}{fam.owner ? ' · fixe un budget commun avec le bouton « Réglages »' : ''}</div>}
         {myLeft != null && <div className={cx('mt-3 rounded-xl px-3 py-2 text-xs font-semibold', myLeft > 0 ? 'bg-white/15' : 'bg-rose-500/30')}>{myLeft > 0 ? `Reste ${myPer.of} : ${fmt(myLeft, cur)}` : `Plafond atteint. De nouveau possible ${myPer.again}.`}</div>}
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        {potOn ? (
+          <button disabled={!fam.active} onClick={() => setAdd('depense')} className="mt-3 text-xs font-semibold text-white/85 underline underline-offset-2 disabled:opacity-50">Payé en espèces ? Le noter</button>
+        ) : <div className="mt-3 grid grid-cols-2 gap-2">
           <button disabled={!fam.active || myLeft === 0} onClick={() => setAdd('depense')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold text-brand-700 disabled:opacity-50"><Plus size={16} />Noter une dépense</button>
           <button disabled={!fam.active} onClick={() => setAdd('apport')} className="flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-white/20 text-sm font-bold disabled:opacity-50"><Plus size={16} />Noter un apport</button>
-        </div>
+        </div>}
       </div>
 
       {(() => {

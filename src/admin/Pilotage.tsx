@@ -91,9 +91,9 @@ function Trend({ data, xKey, yKey, color, kind, unit }: { data: Record<string, u
         ) : (
           <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
-            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={16} />
+            <XAxis dataKey={xKey} tick={axis} tickLine={false} axisLine={false} minTickGap={16} tickFormatter={dayLabel} />
             <YAxis tick={axis} tickLine={false} axisLine={false} width={40} allowDecimals={false} />
-            <Tooltip {...tip} cursor={{ fill: 'rgba(148,163,184,.12)' }} formatter={fmtV} />
+            <Tooltip {...tip} cursor={{ fill: 'rgba(148,163,184,.12)' }} labelFormatter={(v) => dayLabel(v)} formatter={fmtV} />
             <Bar dataKey={yKey} fill={color} radius={[4, 4, 0, 0]} maxBarSize={32} isAnimationActive={false} />
           </BarChart>
         )}
@@ -102,18 +102,14 @@ function Trend({ data, xKey, yKey, color, kind, unit }: { data: Record<string, u
   );
 }
 
-/** Mini courbe sous un chiffre clé. */
+/** Mini histogramme des 30 derniers jours sous un chiffre clé (lisible même avec peu de données). */
 function Spark({ data, k, color }: { data: Record<string, unknown>[]; k: string; color: string }) {
-  if (!data?.length) return null;
-  const id = `s-${k}`;
+  const vals = (data ?? []).map((d) => Number(d[k]) || 0);
+  const max = Math.max(0, ...vals);
+  if (!vals.length || !max) return null;
   return (
-    <div className="admin-spark">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-          <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity={0.25} /><stop offset="100%" stopColor={color} stopOpacity={0} /></linearGradient></defs>
-          <Area type="monotone" dataKey={k} stroke={color} strokeWidth={1.75} fill={`url(#${id})`} dot={false} isAnimationActive={false} />
-        </AreaChart>
-      </ResponsiveContainer>
+    <div className="admin-spark" title="30 derniers jours">
+      {vals.map((v, i) => <i key={i} style={{ height: v ? `${Math.max(12, (v / max) * 100)}%` : undefined, background: v ? color : undefined }} />)}
     </div>
   );
 }
@@ -170,8 +166,10 @@ function Tableau() {
   const week = (k: string) => {
     const sum = (a: Record<string, number>[]) => a.reduce((s, d) => s + (Number(d[k]) || 0), 0);
     const now = sum(days.slice(-7)); const before = sum(days.slice(-14, -7));
-    return { now, pct: before ? Math.round(((now - before) / before) * 100) : null };
+    return { now, pct: before >= 5 ? Math.round(((now - before) / before) * 100) : null };
   };
+  // Peu de jours avec des données : des barres se lisent mieux qu'une courbe.
+  const shape = (k: string): 'line' | 'bar' => (days.filter((d) => Number(d[k]) > 0).length < 10 ? 'bar' : 'line');
   const ins = week('inscriptions');
   const ca = week('montant');
   const conv = data.users.total ? Math.round((data.subscribers / data.users.total) * 100) : 0;
@@ -220,11 +218,11 @@ function Tableau() {
       </section>
 
       <div className="grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-3" title="Inscriptions" subtitle="30 derniers jours" action={<Delta pct={ins.pct} />}><Trend data={days} xKey="date" yKey="inscriptions" color="#10b981" kind="line" /></Card>
+        <Card className="xl:col-span-3" title="Inscriptions" subtitle="30 derniers jours" action={<Delta pct={ins.pct} />}><Trend data={days} xKey="date" yKey="inscriptions" color="#10b981" kind={shape('inscriptions')} /></Card>
         <Card className="xl:col-span-2" title="Abonnements par état"><Bars rows={Object.entries(data.subscriptions).map(([k, n]) => [fr(k), Number(n)])} /></Card>
       </div>
       <div className="grid gap-4 xl:grid-cols-5">
-        {!data.money_hidden && <Card className="xl:col-span-3" title="Chiffre d’affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}, hors fonds de tontine`} action={<Delta pct={ca.pct} />}><Trend data={days} xKey="date" yKey="montant" color="#0ea5e9" kind="line" unit={data.curves?.currency || 'XOF'} /></Card>}
+        {!data.money_hidden && <Card className="xl:col-span-3" title="Chiffre d’affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}, hors fonds de tontine`} action={<Delta pct={ca.pct} />}><Trend data={days} xKey="date" yKey="montant" color="#0ea5e9" kind={shape('montant')} unit={data.curves?.currency || 'XOF'} /></Card>}
         <Card className={data.money_hidden ? 'xl:col-span-5' : 'xl:col-span-2'} title="Abonnés par formule"><Bars rows={(data.by_plan as any[]).map((r) => [r.plan__code, Number(r.n)])} /></Card>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">

@@ -180,7 +180,8 @@
 .admin-kpi-top { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .admin-kpi-val { margin-top: 12px; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; word-spacing: 0.1em; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
 .admin-kpi-hint { margin-top: 6px; padding-bottom: 14px; color: var(--muted); font-size: 12px; }
-.admin-spark { height: 44px; margin: auto -18px 0; }
+.admin-spark { display: flex; height: 34px; align-items: flex-end; gap: 2px; margin-top: auto; padding: 0 0 14px; }
+.admin-spark i { flex: 1; height: 3px; min-width: 2px; border-radius: 2px 2px 0 0; background: var(--line); opacity: .9; }
 .admin-delta { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 99px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .admin-delta.up { background: var(--accent-soft); color: var(--accent-ink); }
 .admin-delta.down { background: var(--danger-soft); color: var(--danger); }
@@ -337,6 +338,5 @@
   .admin-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .admin-kpi { min-height: 0; padding: 14px 14px 0; }
   .admin-kpi-val { font-size: 20px; }
-  .admin-spark { margin: auto -14px 0; }
   .admin-mini-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

@@ -75,8 +75,11 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PARSER_CLASSES": ["sync.auth.SafeJSONParser", "rest_framework.parsers.FormParser", "rest_framework.parsers.MultiPartParser"],
-    "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("FINPILOT_AUTH_RATE", "10/min"), "user": "600/min"},
-    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.UserRateThrottle"],
+    "DEFAULT_THROTTLE_RATES": {"auth": os.environ.get("FINPILOT_AUTH_RATE", "10/min"), "user": "600/min",
+                               # Visiteurs non connectés (pages publiques, renouvellement de session) : par adresse IP. Large, car au Bénin
+                               # beaucoup de téléphones sortent par la même adresse de l'opérateur.
+                               "anon": os.environ.get("FINPILOT_ANON_RATE", "300/min")},
+    "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.AnonRateThrottle", "rest_framework.throttling.UserRateThrottle"],
     "EXCEPTION_HANDLER": "rest_framework.views.exception_handler",
     # Nombre de relais devant l'API (Render : 2, Cloudflare puis Render ; Docker avec Caddy : 1).
     # L'adresse du client est lue à cette position en partant de la fin de X-Forwarded-For, que le client ne peut pas falsifier.

@@ -159,3 +159,11 @@ def test_only_super_resets_a_super_account(settings):
     assert chef.patch(f"/api/pilotage/staff/{boss.user_id}/", {"reset_mfa": True}, format="json").status_code == 403
     assert chef.patch(f"/api/pilotage/staff/{boss.user_id}/", {"active": False}, format="json").status_code == 403
     assert get_user_model().objects.get(username="admin@x.fr").admin_membership.active
+
+
+@pytest.mark.django_db
+def test_anonymous_flood_is_slowed_down(monkeypatch):
+    from rest_framework.throttling import AnonRateThrottle
+    monkeypatch.setattr(AnonRateThrottle, "THROTTLE_RATES", {**AnonRateThrottle.THROTTLE_RATES, "anon": "5/min"})
+    codes = [APIClient().post("/api/offers/stop/x/").status_code for _ in range(7)]
+    assert codes[:5] == [400] * 5 and codes[-1] == 429

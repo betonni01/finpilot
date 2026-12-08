@@ -888,7 +888,7 @@ function Palette({ pages, onClose, go }: { pages: string[]; onClose: () => void;
   );
 }
 
-export default function Pilotage() {
+export default function Pilotage({ initialMe }: { initialMe: any }) {
   const loc = useLocation();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
@@ -903,11 +903,11 @@ export default function Pilotage() {
     return () => removeEventListener('keydown', h);
   }, []);
   // Le menu ne montre que les pages que ce rôle peut ouvrir (sans réponse du serveur : tout, comme avant).
-  const [perms, setPerms] = useState<string[] | null>(null);
-  const [me, setMe] = useState<{ email?: string; role_name?: string; registration?: string } | null>(null);
-  useEffect(() => { pilot('/me/').then((r) => { setPerms(r.perms); setMe(r); }).catch(() => setPerms(null)); }, []);
+  // La porte (TeamGate) a déjà demandé au serveur qui est connecté : pas d'en-tête « Connecté » sans réponse du serveur.
+  const me: { email?: string; role_name?: string; registration?: string; perms?: string[] } = initialMe ?? {};
+  const perms = me.perms ?? null;
   PERMS_NOW = perms;
-  const out = () => { clearAdminSession(); location.reload(); };
+  const out = () => clearAdminSession();
   // Les codes d'invitation ne servent que si l'inscription n'est pas ouverte à tous.
   const allowed = (id: string) => (!perms || perms.includes(NEEDS[id])) && !(id === 'invitations' && me?.registration === 'open');
   const raw = loc.pathname.split('/').filter(Boolean)[0] || 'tableau';
@@ -935,7 +935,7 @@ export default function Pilotage() {
             </div>
           ))}
         </nav>
-        <div className="admin-user"><span className="admin-avatar">{initials(me?.email)}</span><div className="admin-hide"><strong>{me?.email || 'Équipe FINPILOT'}</strong><span>{me?.role_name || 'Connecté'}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
+        <div className="admin-user"><span className="admin-avatar">{initials(me?.email)}</span><div className="admin-hide"><strong>{me.email}</strong><span>{me.role_name}</span></div><button aria-label="Se déconnecter" title="Se déconnecter" onClick={out}><LogOut size={16} /></button></div>
       </aside>
       <div className="admin-column">
         <header className="admin-top no-print">

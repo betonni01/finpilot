@@ -6,6 +6,7 @@ import hmac
 from django.conf import settings
 import hashlib
 import io
+import logging
 
 from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.hashers import make_password
@@ -39,28 +40,40 @@ from .secrets import hint, open_secret, seal
 from .throttles import AuthThrottle
 
 User = get_user_model()
+log = logging.getLogger("finpilot.portal")
 
 
-def _err(msg, status=400):
-    return Response({"detail": msg}, status=status)
+def _err(msg, status=400, code=""):
+    body = {"detail": msg}
+    if code:
+        # Le code dit à l'interface quoi faire : « session » = revenir à la connexion, « mfa » = redemander le code.
+        body["code"] = code
+    return Response(body, status=status)
+
+
+def wrong_portal(request, expected, msg):
+    """Jeton valable mais émis pour un autre espace (application, service client, activation) : on le note pour
+    comprendre d'où il vient, et l'interface renvoie vers la connexion au lieu d'afficher un espace vide."""
+    log.warning("jeton refusé : espace attendu %s, reçu %r, chemin %s, compte %s", expected, token_portal(request) or "app", request.path, request.user.pk)
+    return _err(msg, 403, "session")
 
 
 def guard(request, perm):
     ensure_catalog()
     if not request.user.is_authenticated:
-        return None, _err("Connexion requise.", 401)
+        return None, _err("Connexion requise.", 401, "session")
     if token_portal(request) != "admin":
-        return None, _err("Connexion au portail d'administration requise.", 403)
+        return None, wrong_portal(request, "admin", "Connexion au portail d'administration requise.")
     member = member_of(request.user)
-    if not member or not admin_allowed(member):
-        return None, _err("Accès réservé à l'administration.", 403)
+    if not member or not member.active or not admin_allowed(member):
+        return None, _err("Accès réservé à l'administration.", 403, "session")
     if perm and not has_perm(member, perm):
-        return None, _err("Permission insuffisante pour cette opération.", 403)
+        return None, _err("Permission insuffisante pour cette opération.", 403, "perm")
     cfg = config()
     write = request.method not in ("GET", "HEAD")
     if member.totp_enabled:
         if not mfa_token_ok(request.user, request.headers.get("X-Finpilot-Mfa", "")):
-            return None, _err("Confirmation MFA requise.", 403)
+            return None, _err("Confirmation MFA requise.", 403, "mfa")
     elif cfg.require_admin_mfa and write and request.path.rstrip("/").split("/")[-1] not in ("setup", "confirm", "verify"):
         return None, _err("Active la double authentification avant de modifier la plateforme.", 403)
     return member, None
@@ -1311,7 +1324,7 @@ def pilot_staff_one(request, pk):
 @api_view(["POST"])
 def mfa_setup(request):
     if token_portal(request) != "admin":
-        return _err("Connexion au portail d'administration requise.", 403)
+        return wrong_portal(request, "admin", "Connexion au portail d'administration requise.")
     member = member_of(request.user)
     if not member:
         return _err("Accès réservé.", 403)
@@ -1326,7 +1339,7 @@ def mfa_setup(request):
 def mfa_confirm(request):
     portal = token_portal(request)
     if portal not in ("admin", "enroll"):
-        return _err("Connexion au portail d'administration requise.", 403)
+        return wrong_portal(request, "admin", "Connexion au portail d'administration requise.")
     member = member_of(request.user)
     if not member or not member.totp_pending_enc:
         return _err("Lance d'abord la configuration.")
@@ -1353,7 +1366,7 @@ def mfa_confirm(request):
 @api_view(["POST"])
 def mfa_verify(request):
     if token_portal(request) != "admin":
-        return _err("Connexion au portail d'administration requise.", 403)
+        return wrong_portal(request, "admin", "Connexion au portail d'administration requise.")
     member = member_of(request.user)
     if not member or not member.totp_enabled:
         return _err("Double authentification inactive.")

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Headphones, Mic, Paperclip, Plus, Send, Square, Trash2, X } from 'lucide-react';
 import { Badge, Button, Card, Textarea, cx, useUI } from '../ui/ui';
 import { api, apiBlob } from '../sync/sync';
-import { ACCEPT, Attachment, MAX_FILES, fmtSize, type TicketFileInfo } from '../ui/attachments';
+import { ACCEPT, MAX_FILES, fmtSize } from '../ui/attachments';
+import { ChatThread } from '../ui/chat';
 import { fmtDuration, useVoiceNote, voiceNoteSupported, type VoiceNote } from '../ui/voiceNote';
 
 const STATUS: Record<string, { label: string; tone: 'blue' | 'amber' | 'violet' | 'green' }> = {
@@ -123,20 +124,13 @@ function Thread({ id, onBack, onChanged }: { id: number; onBack: () => void; onC
         <div className="min-w-0 flex-1"><p className="truncate font-bold">{t.subject}</p><p className="text-xs text-slate-500">Demande n° {t.id} · {ago(t.created_at)}</p></div>
         <Badge tone={STATUS[t.status]?.tone ?? 'blue'}>{STATUS[t.status]?.label ?? t.status}</Badge>
       </div>
-      <div className="max-h-[55vh] space-y-3 overflow-y-auto rounded-2xl bg-slate-50 p-3 dark:bg-white/[0.03]">
-        {t.messages.map((m: any) => {
-          const mine = m.from === 'user';
-          return (
-            <div key={m.id} className={cx('flex flex-col', mine ? 'items-end' : 'items-start')}>
-              <span className="mb-1 px-1 text-[11px] font-semibold text-slate-400">{mine ? 'Toi' : 'Service client MINIYI'} · {ago(m.at)}</span>
-              <div className={cx('max-w-[88%] rounded-2xl px-3 py-2 text-sm', mine ? 'rounded-tr-md bg-brand-600 text-white' : 'rounded-tl-md bg-white shadow-sm ring-1 ring-slate-200 dark:bg-white/5 dark:ring-white/10')}>
-                {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
-                {m.files?.length > 0 && <div className={cx('flex flex-wrap gap-2', m.body && 'mt-2')}>{m.files.map((f: TicketFileInfo) => <Attachment key={f.id} f={f} load={loadFile} mine={mine} />)}</div>}
-              </div>
-            </div>
-          );
-        })}
-        {t.status === 'open' && <p className="text-center text-xs text-slate-500">Bien reçu. Un membre de l’équipe va te répondre ici.</p>}
+      <div className="chat max-h-[60vh] overflow-y-auto rounded-2xl pb-2">
+        <ChatThread
+          messages={t.messages}
+          perspective="user"
+          load={loadFile}
+          footer={t.status === 'open' ? <div className="chat-event"><span>Bien reçu. Un membre de l’équipe va te répondre ici.</span></div> : null}
+        />
         <div ref={end} />
       </div>
       <div className="space-y-2">

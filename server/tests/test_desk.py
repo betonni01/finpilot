@@ -151,3 +151,33 @@ def test_only_the_lead_assigns_to_someone_else():
     assert agent.get("/api/desk/quick/").data["replies"][0]["title"] == "Bonjour"
     assert TicketFile.objects.count() == 0
     _ = io
+
+
+@pytest.mark.django_db
+def test_session_refusals_tell_the_interface_what_to_do():
+    """Un jeton valable mais d'un autre espace (application, service client) ne doit pas laisser un écran « connecté »
+    vide : le serveur répond code « session » et l'interface revient à la connexion. Le code manquant : code « mfa »."""
+    reg("admin@x.fr")
+    admin = portal("admin@x.fr")
+    assert admin.get("/api/pilotage/me/").status_code == 200
+    # Jeton de l'application sur l'administration
+    app = auth(reg("ami@x.fr"))
+    r = app.get("/api/pilotage/dashboard/")
+    assert r.status_code == 403 and r.data["code"] == "session"
+    r = app.get("/api/admin/invites/")
+    assert r.status_code == 403 and r.data["code"] == "session"
+    # Jeton du service client sur l'administration, et l'inverse
+    staff("chef@x.fr", "desk_lead")
+    agent = desk("chef@x.fr")
+    r = agent.get("/api/pilotage/dashboard/")
+    assert r.status_code == 403 and r.data["code"] == "session"
+    r = admin.get("/api/desk/me/")
+    assert r.status_code == 403 and r.data["code"] == "session"
+    # Code de double vérification absent : on le redemande, la session reste
+    bare = APIClient()
+    bare.credentials(HTTP_AUTHORIZATION=f"Bearer {admin.access}")
+    r = bare.get("/api/pilotage/me/")
+    assert r.status_code == 403 and r.data["code"] == "mfa"
+    # Mauvais code à la connexion : simple refus, sans ouvrir de session
+    login = APIClient().post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "code": "000000"}, format="json")
+    assert login.status_code == 401 and "access" not in login.data

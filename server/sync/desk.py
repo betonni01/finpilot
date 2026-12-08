@@ -45,8 +45,8 @@ TICKET_BYTES = 40 * MB
 BODY_MAX = 4000
 
 
-def _err(msg, status=400):
-    return Response({"detail": msg}, status=status)
+def _err(msg, status=400, code=""):
+    return Response({"detail": msg, **({"code": code} if code else {})}, status=status)
 
 
 # ------------------------------------------------------------------ fichiers
@@ -296,17 +296,18 @@ def support_file(request, pk):
 
 # ------------------------------------------------------------------ côté équipe (site MINIYI Service Client)
 def desk_guard(request, perm):
+    from .platform_views import wrong_portal
     if not request.user.is_authenticated:
-        return None, _err("Connexion requise.", 401)
+        return None, _err("Connexion requise.", 401, "session")
     if token_portal(request) != "support":
-        return None, _err("Connexion au service client requise.", 403)
+        return None, wrong_portal(request, "support", "Connexion au service client requise.")
     member = member_of(request.user)
-    if not member or not has_perm(member, "desk.view"):
-        return None, _err("Accès réservé au service client.", 403)
+    if not member or not member.active or not has_perm(member, "desk.view"):
+        return None, _err("Accès réservé au service client.", 403, "session")
     if perm and not has_perm(member, perm):
-        return None, _err("Permission insuffisante pour cette opération.", 403)
+        return None, _err("Permission insuffisante pour cette opération.", 403, "perm")
     if not member.totp_enabled or not mfa_token_ok(request.user, request.headers.get("X-Finpilot-Mfa", "")):
-        return None, _err("Confirmation MFA requise.", 403)
+        return None, _err("Confirmation MFA requise.", 403, "session")
     return member, None
 
 

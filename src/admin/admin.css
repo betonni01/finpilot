@@ -405,3 +405,18 @@
 .admin-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .admin-legend i { width: 10px; height: 10px; border-radius: 3px; }
 @media (max-width: 640px) { .admin-head-row { flex-direction: column; } }
+
+/* Porte de session : rien ne s'affiche « connecté » avant la réponse du serveur. */
+.admin-notice { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft, #fef3c7); color: var(--ink); font-size: 12.5px; line-height: 1.45; box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.3); }
+.admin-gate { display: grid; min-height: 100vh; place-items: center; padding: 24px; background: var(--bg); }
+.admin-gate-card { display: flex; width: 100%; max-width: 360px; flex-direction: column; align-items: center; gap: 8px; padding: 32px 28px; border-radius: 20px; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); text-align: center; }
+.admin-gate-card h1 { margin: 6px 0 0; color: var(--ink); font-size: 20px; font-weight: 800; letter-spacing: -0.03em; }
+.admin-gate-card .hint { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.admin-gate-card .admin-mark { height: 44px; width: 44px; overflow: hidden; border-radius: 12px; }
+.admin-gate-card .admin-mark img { height: 100%; width: 100%; }
+.admin-gate-card .admin-form { width: 100%; align-items: stretch; text-align: left; }
+.admin-gate-card .admin-form h1, .admin-gate-card .admin-form .hint { text-align: center; }
+.admin-gate-ic { width: 28px; height: 28px; margin: 4px auto 0; color: var(--accent); }
+.admin-gate-bar { position: relative; width: 140px; height: 4px; margin-top: 10px; overflow: hidden; border-radius: 99px; background: var(--panel-2); }
+.admin-gate-bar i { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 99px; background: var(--accent); animation: admin-gate-run 1.1s ease-in-out infinite; }
+@keyframes admin-gate-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }

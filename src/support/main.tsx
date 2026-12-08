@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { MessagesSquare, Mic, ShieldCheck } from 'lucide-react';
@@ -6,8 +6,7 @@ import '../index.css';
 import '../admin/admin.css';
 import './desk.css';
 import { UIProvider } from '../ui/ui';
-import { adminAccess } from '../admin/session';
-import { TeamLogin, type LoginCopy } from '../admin/Login';
+import { TeamGate, type LoginCopy } from '../admin/Login';
 import Desk, { Mark } from './Desk';
 
 const LOGIN: LoginCopy = {
@@ -22,9 +21,11 @@ const LOGIN: LoginCopy = {
 };
 
 function Gate() {
-  const [ok, setOk] = useState(!!adminAccess());
-  if (!ok) return <TeamLogin copy={LOGIN} onDone={() => setOk(true)} />;
-  return <div className="admin-root"><HashRouter><Desk /></HashRouter></div>;
+  return (
+    <TeamGate copy={LOGIN} mePath="/desk/me/">
+      {(me) => <div className="admin-root"><HashRouter><Desk initialMe={me} /></HashRouter></div>}
+    </TeamGate>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

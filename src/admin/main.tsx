@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import '../index.css';
 import './admin.css';
 import { UIProvider } from '../ui/ui';
 import Pilotage from './Pilotage';
-import { adminAccess } from './session';
-import { TeamLogin, type LoginCopy } from './Login';
+import { TeamGate, type LoginCopy } from './Login';
 import { BarChart3, ShieldCheck, Users } from 'lucide-react';
 
 const ADMIN_LOGIN: LoginCopy = {
@@ -21,9 +20,11 @@ const ADMIN_LOGIN: LoginCopy = {
 };
 
 function Gate() {
-  const [ok, setOk] = useState(!!adminAccess());
-  if (!ok) return <TeamLogin copy={ADMIN_LOGIN} onDone={() => setOk(true)} />;
-  return <div className="admin-root"><HashRouter><Pilotage /></HashRouter></div>;
+  return (
+    <TeamGate copy={ADMIN_LOGIN} mePath="/pilotage/me/" mfaPath="/pilotage/mfa/verify/">
+      {(me) => <div className="admin-root"><HashRouter><Pilotage initialMe={me} /></HashRouter></div>}
+    </TeamGate>
+  );
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

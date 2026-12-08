@@ -7,7 +7,8 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Select, Textarea, useUI } from '../ui/ui';
 import { adminApi, adminServer, clearAdminSession, teamBlob } from '../admin/session';
-import { ACCEPT, Attachment, MAX_FILES, fmtSize, type TicketFileInfo } from '../ui/attachments';
+import { ChatThread } from '../ui/chat';
+import { ACCEPT, MAX_FILES, fmtSize } from '../ui/attachments';
 import { fmtDuration, useVoiceNote, voiceNoteSupported, type VoiceNote } from '../ui/voiceNote';
 
 const desk = (path: string, init: RequestInit = {}) => adminApi(`/desk${path}`, init);
@@ -151,8 +152,8 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
       </div>
       <div className="desk-conv-body">
         <div className="desk-thread-col">
-          <div className="desk-thread" ref={thread}>
-            {t.messages.map((m: any) => <Bubble key={m.id} m={m} />)}
+          <div className="desk-thread chat" ref={thread}>
+            <ChatThread messages={t.messages} perspective="team" load={loadFile} customer={t.customer?.name || t.email} />
           </div>
           <Composer
             quick={quick}
@@ -165,20 +166,6 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
           />
         </div>
         <aside className={`desk-customer${showCustomer ? ' show' : ''}`}><Customer c={t.customer} t={t} onClose={() => setShowCustomer(false)} /></aside>
-      </div>
-    </div>
-  );
-}
-
-function Bubble({ m }: { m: any }) {
-  if (m.kind === 'event') return <div className="desk-event"><span>{m.body}</span><small>{m.author ? `${m.author.split('@')[0]} · ` : ''}{when(m.at)}</small></div>;
-  const mine = m.from === 'agent';
-  return (
-    <div className={`desk-msg ${mine ? 'agent' : 'user'}${m.internal ? ' note' : ''}`}>
-      <div className="desk-msg-meta">{m.internal ? <><StickyNote size={12} />Note interne · </> : null}{mine ? (m.author?.split('@')[0] || 'Équipe') : 'Client'} · {when(m.at)}</div>
-      <div className="desk-bubble">
-        {m.body && <p>{m.body}</p>}
-        {m.files?.length > 0 && <div className="desk-files">{m.files.map((f: TicketFileInfo) => <Attachment key={f.id} f={f} load={loadFile} mine={mine && !m.internal} />)}</div>}
       </div>
     </div>
   );
@@ -297,24 +284,20 @@ function Team() {
 }
 
 // ------------------------------------------------------------------ cadre
-export default function Desk() {
+export default function Desk({ initialMe }: { initialMe: Me }) {
   const loc = useLocation();
-  const [me, setMe] = useState<Me | null>(null);
-  const [err, setErr] = useState('');
+  const me = initialMe;
   const [counts, setCounts] = useState<Counts>({});
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('miniyi.desk.collapsed') === '1'; } catch { return false; } });
   const [dark, setDark] = useState(() => { try { return localStorage.getItem('miniyi.desk.theme') === 'dark'; } catch { return false; } });
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); try { localStorage.setItem('miniyi.desk.theme', dark ? 'dark' : 'light'); } catch { /* privé */ } }, [dark]);
   useEffect(() => { try { localStorage.setItem('miniyi.desk.collapsed', collapsed ? '1' : '0'); } catch { /* privé */ } }, [collapsed]);
-  useEffect(() => { desk('/me/').then(setMe).catch((e) => setErr((e as Error).message)); }, []);
   useEffect(() => { const n = (counts.active ?? 0); document.title = n ? `(${n}) MINIYI Service Client` : 'MINIYI Service Client'; }, [counts]);
-  const out = () => { clearAdminSession(); location.reload(); };
+  const out = () => clearAdminSession();
   const page = loc.pathname.startsWith('/rapides') ? 'quick' : loc.pathname.startsWith('/equipe') ? 'team' : 'inbox';
   const f = new URLSearchParams(loc.search).get('f') || 'active';
   const live = /onrender\.com/i.test(adminServer());
-  if (err) return <div className="desk-fatal"><Mark /><h1>Accès impossible</h1><p>{err}</p><Button onClick={out}>Se reconnecter</Button></div>;
-  if (!me) return <div className="desk-fatal"><div className="admin-skel" style={{ height: 40, width: 220 }} /></div>;
   const link = (to: string, active: boolean, icon: ReactNode, label: string, n?: number) => (
     <NavLink key={to} to={to} title={label} className={() => `admin-link${active ? ' active' : ''}`}>{icon}<span>{label}</span>{n ? <em className="desk-count">{n}</em> : null}</NavLink>
   );

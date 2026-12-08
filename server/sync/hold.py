@@ -49,19 +49,22 @@ def start_hold(user, delta, why: str):
 
 
 def _warn_family(user, why, until):
-    from .family import family_of
+    from .family import families_of
     from .identity import display
     from .platform_ops import notify
     from .pot import _parents
-    fam, _ = family_of(user)
-    if not fam:
-        return
     name = display(user)
-    for parent in _parents(fam):
+    warned = set()
+    for parent in [p for fam, _ in families_of(user) for p in _parents(fam)]:
+        if parent.pk in warned:
+            continue
+        warned.add(parent.pk)
         if parent.pk == user.pk:
             continue
         notify(parent, "security", {"message": f"{why} sur le compte {name}. Ses paiements depuis la cagnotte sont en pause jusqu'au {when(until)}. "
                                                "Si ce n'est pas lui, bloque-le dans « Sécurité » de la cagnotte."}, ("app", "email"), force=True)
+    if not warned:
+        return
     notify(user, "security", {"message": f"{why}. Par sécurité, tes paiements depuis la cagnotte reprennent le {when(until)}. "
                                          "Si ce n'est pas toi, préviens tout de suite un parent."}, ("app", "email"), force=True)
 

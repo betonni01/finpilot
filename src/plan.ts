@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, getConfig, onConfig, updateSyncConfig, type SyncConfig } from './sync/sync';
 
 /** Formules FINPILOT adaptées au Bénin (décembre 2026). Le serveur fait foi ; cette copie sert hors ligne et sans compte. */
-export type PlanCode = 'decouverte' | 'essentiel' | 'pro' | 'famille';
+export type PlanCode = 'decouverte' | 'essentiel' | 'pro' | 'famille' | 'groupes';
 export type Feature =
   | 'debts' | 'simulations' | 'history_full' | 'sharing' | 'reminders' | 'mobile_money'
   | 'budget_advanced' | 'stats_advanced' | 'goals_advanced' | 'export' | 'support_priority' | 'family';
@@ -20,7 +20,11 @@ export const PLANS: PlanInfo[] = [
     items: ['Tontines sans limite, avec autant de membres que tu veux', 'Export Excel et CSV de tes opérations', 'Statistiques et objectifs avancés', 'Assistance prioritaire'] },
   { code: 'famille', name: 'Famille', month: 1200, year: 12000, trial: 0, features: [...PRO, 'family'], limits: { members: 5 }, pitch: 'Pour toute la maison',
     items: ['Tout Pro, pour 5 personnes', 'Budget commun de la maison', 'Chacun garde son espace privé'] },
+  { code: 'groupes', name: 'Groupes', month: 1500, year: 15000, trial: 0, features: [...PRO, 'family'], limits: { members: 5, families: 3 }, pitch: 'Plusieurs familles ou groupes',
+    items: ['Tout Famille, pour 3 familles ou groupes', 'Ta maison, celle des parents, une association…', 'Une cagnotte et des règles pour chacune'] },
 ];
+/** Formules avec familles (5 personnes comprises, places en plus à 50 F par mois). */
+export const isFamilyPlan = (code?: string | null) => code === 'famille' || code === 'groupes';
 /** Premier jour du mois, n mois avant la date donnée (AAAA-MM-JJ). */
 export function backMonths(iso: string, n: number) {
   const [y, m] = iso.split('-').map(Number);
@@ -34,7 +38,7 @@ export function historyFloor(p: { has: (f: Feature) => boolean; limit: (k: strin
 export const planInfo = (code: string) => PLANS.find((p) => p.code === code) ?? PLANS[0];
 /** Première formule qui ouvre cette fonction. */
 export const planFor = (f: Feature) => PLANS.find((p) => p.features.includes(f)) ?? PLANS[1];
-/** Rang de la formule : Free < Essentiel < Pro < Famille. Chacune contient toute la précédente. */
+/** Rang de la formule : Free < Essentiel < Pro < Famille < Groupes. Chacune contient toute la précédente. */
 export const planRank = (code: string) => Math.max(0, PLANS.findIndex((p) => p.code === code));
 /** Formule à proposer pour une fonction, ou null si la formule actuelle la contient déjà (jamais une formule plus petite). */
 export function upgradeFor(f: Feature, current: string) {

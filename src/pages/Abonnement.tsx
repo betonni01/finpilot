@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, ChevronRight, CreditCard, Lock, Phone, Sparkles, Star } from 'lucide-react';
-import { PLANS, planInfo, planRank, refreshPlan, usePlan } from '../plan';
+import { PLANS, isFamilyPlan, planInfo, planRank, refreshPlan, usePlan } from '../plan';
 import { getConfig } from '../sync/sync';
 import { Button, Field, Input, Modal, PageHeader, Select, cx, useUI } from '../ui/ui';
 import { fmt } from '../engine/money';
@@ -135,9 +135,9 @@ export default function Abonnement() {
   };
   const seatOf = (c: 'monthly' | 'yearly', base: { amount: number; currency: string }) =>
     base.currency === 'XOF' ? (c === 'yearly' ? 500 : 50) : Math.max(1, Math.round(base.amount * 50 / 1200));
-  const famPrice = (c: 'monthly' | 'yearly', n: number) => {
-    const sp = server.find((x) => x.code === 'famille')?.prices.find((x) => x.cycle === c);
-    const base = sp ? { amount: sp.amount, currency: sp.currency } : { amount: c === 'yearly' ? planInfo('famille').year : planInfo('famille').month, currency: 'XOF' };
+  const famPrice = (c: 'monthly' | 'yearly', n: number, code = 'famille') => {
+    const sp = server.find((x) => x.code === code)?.prices.find((x) => x.cycle === c);
+    const base = sp ? { amount: sp.amount, currency: sp.currency } : { amount: c === 'yearly' ? planInfo(code).year : planInfo(code).month, currency: 'XOF' };
     return { amount: base.amount + Math.max(0, n - 5) * seatOf(c, base), currency: base.currency };
   };
   const nowPeople = sub?.people ?? 5;
@@ -162,12 +162,12 @@ export default function Abonnement() {
       ui.toast(known ? 'Ta connexion au compte en ligne FinPilot a expiré (ce n\'est pas le coffre). Remets le mot de passe de ton compte une fois pour choisir une formule.' : 'Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
     setPick(code); setPending(null); setDone(false); setHint(''); setSeats(false); setPeople(Math.max(5, sub?.people ?? 5));
   };
-  const openSeats = () => { setPick('famille'); setPending(null); setDone(false); setHint(''); setSeats(true); setPeople(Math.min(30, nowPeople + 1)); };
+  const openSeats = () => { setPick(own && isFamilyPlan(own) ? own : 'famille'); setPending(null); setDone(false); setHint(''); setSeats(true); setPeople(Math.min(30, nowPeople + 1)); };
   const wantSeats = params.get('places');
   useEffect(() => {
     if (!wantSeats || !sub) return;
     const next = new URLSearchParams(params); next.delete('places'); setParams(next, { replace: true });
-    if (sub.plan === 'famille' && ['active', 'trialing', 'grace'].includes(sub.status)) openSeats();
+    if (isFamilyPlan(sub.plan) && ['active', 'trialing', 'grace'].includes(sub.status)) openSeats();
   }, [wantSeats, sub]); // eslint-disable-line
   // Venu d'une fonction réservée (« Activer l'offre ») : on ouvre directement la bonne formule.
   const wantedPlan = params.get('formule');
@@ -184,7 +184,7 @@ export default function Abonnement() {
     try {
       const r = seats
         ? await api('/billing/seats/', { method: 'POST', body: JSON.stringify({ people, phone, method, return_to: returnTo() }) })
-        : await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial, return_to: returnTo(), ...(pick === 'famille' ? { people } : {}) }) });
+        : await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial, return_to: returnTo(), ...(isFamilyPlan(pick) ? { people } : {}) }) });
       if (r.instructions?.redirect_url) { window.location.href = r.instructions.redirect_url; return; }
       if (r.payment) { setPending(r.payment); setHint(r.instructions?.hint || ''); }
       else { setDone(true); await load(); }
@@ -215,9 +215,9 @@ export default function Abonnement() {
         </div>
         {current !== 'decouverte' && <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Active</span>}
       </div>
-      {own === 'famille' && sub?.people && (
+      {isFamilyPlan(own) && sub?.people && (
         <div className="soft mt-3 flex items-center justify-between gap-3 rounded-3xl bg-white p-4 dark:bg-panel">
-          <div className="text-sm"><b>{sub.people} personnes</b> dans ta famille<div className="text-xs text-slate-500">5 comprises, puis 50 F par mois par personne</div></div>
+          <div className="text-sm"><b>{sub.people} personnes</b> {own === 'groupes' ? 'par famille' : 'dans ta famille'}<div className="text-xs text-slate-500">5 comprises, puis 50 F par mois par personne</div></div>
           <Button size="sm" onClick={openSeats}>Changer</Button>
         </div>
       )}
@@ -229,7 +229,7 @@ export default function Abonnement() {
 
       <div className="mt-5 space-y-5">
         {PLANS.map((p, i) => {
-          const price = p.code === 'famille' ? famPrice(cycle, own === 'famille' ? nowPeople : 5) : priceOf(p.code);
+          const price = isFamilyPlan(p.code) ? famPrice(cycle, p.code === own ? nowPeople : 5, p.code) : priceOf(p.code);
           const best = p.code === 'essentiel';
           return (
             <div key={p.code} className={cx('relative rounded-3xl bg-white p-5 dark:bg-panel', best ? 'ring-2 ring-brand-500' : 'soft')}>
@@ -287,7 +287,7 @@ export default function Abonnement() {
             <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Check size={38} /></span>
             <h3 className="mt-5 text-xl font-extrabold">{seats ? `${people} personnes` : `Bienvenue dans ${picked.name} !`}</h3>
             <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{seats ? 'Tu peux inviter les nouvelles personnes dans la page Famille.' : sub?.expires_at ? `Ta formule est active jusqu'au ${when(sub.expires_at)}.` : 'Ta formule est active.'}{seats ? '' : ' Ton reçu est dans l\'historique.'}</p>
-            {picked.code === 'famille' && seats ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Aller à la famille</Button> : picked.code === 'famille' ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Créer ma famille</Button> : <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>}
+            {isFamilyPlan(picked.code) && seats ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Aller à la famille</Button> : isFamilyPlan(picked.code) ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>{picked.code === 'groupes' ? 'Aller aux familles' : 'Créer ma famille'}</Button> : <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>}
           </div>
         ) : picked && pending ? (
           <div className="py-4 text-center">
@@ -299,7 +299,7 @@ export default function Abonnement() {
           </div>
         ) : picked && (
           <div>
-            {picked.code === 'famille' && (
+            {isFamilyPlan(picked.code) && (
               <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
                 <div className="text-sm"><b>Personnes</b><div className="text-xs text-slate-500">5 comprises, puis 50 F par mois chacune</div></div>
                 <div className="flex items-center gap-2">
@@ -310,8 +310,8 @@ export default function Abonnement() {
               </div>
             )}
             {seats
-              ? <div className="text-sm text-slate-500 dark:text-slate-400">{people > nowPeople ? <>À payer maintenant : <b className="num text-slate-800 dark:text-slate-100">{F(seatCost)} F</b>{monthsLeft > 1 ? ` (${monthsLeft} mois restants)` : ''}. Ensuite {money(famPrice(sub?.cycle === 'yearly' ? 'yearly' : 'monthly', people))} {sub?.cycle === 'yearly' ? 'par an' : 'par mois'}.</> : people < nowPeople ? 'Moins de personnes : le prix baisse au prochain renouvellement.' : 'Choisis le nouveau nombre de personnes.'}</div>
-              : <div className="text-sm text-slate-500 dark:text-slate-400">{canTrial(picked.code) ? `${picked.trial} jours gratuits, sans payer maintenant. Ensuite ` : ''}<b className="num text-slate-800 dark:text-slate-100">{money(picked.code === 'famille' ? famPrice(cycle, people) : priceOf(picked.code))}</b> {cycle === 'yearly' ? 'par an' : 'par mois'}</div>}
+              ? <div className="text-sm text-slate-500 dark:text-slate-400">{people > nowPeople ? <>À payer maintenant : <b className="num text-slate-800 dark:text-slate-100">{F(seatCost)} F</b>{monthsLeft > 1 ? ` (${monthsLeft} mois restants)` : ''}. Ensuite {money(famPrice(sub?.cycle === 'yearly' ? 'yearly' : 'monthly', people, picked.code))} {sub?.cycle === 'yearly' ? 'par an' : 'par mois'}.</> : people < nowPeople ? 'Moins de personnes : le prix baisse au prochain renouvellement.' : 'Choisis le nouveau nombre de personnes.'}</div>
+              : <div className="text-sm text-slate-500 dark:text-slate-400">{canTrial(picked.code) ? `${picked.trial} jours gratuits, sans payer maintenant. Ensuite ` : ''}<b className="num text-slate-800 dark:text-slate-100">{money(isFamilyPlan(picked.code) ? famPrice(cycle, people, picked.code) : priceOf(picked.code))}</b> {cycle === 'yearly' ? 'par an' : 'par mois'}</div>}
             {(seats ? people > nowPeople && seatCost > 0 : !canTrial(picked.code)) && <>
               <div className="mt-5 flex items-center justify-between gap-2"><span className="text-sm font-bold">Payer avec</span>
                 {countries.length > 1 && <Select className="!h-9 !w-auto text-xs" value={country} onChange={(e) => { setCountry(e.target.value); load(e.target.value).catch(() => {}); }} options={countries.map((c) => ({ value: c.code, label: c.name }))} />}
@@ -334,7 +334,7 @@ export default function Abonnement() {
               </Button>
             ) : (
             <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || (!canTrial(picked.code) && (!method || (method !== 'card' && !phone)))} icon={<Lock size={18} />} onClick={choose}>
-              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(picked.code === 'famille' ? famPrice(cycle, people) : priceOf(picked.code))}${method === 'card' ? ' par carte' : ''}`}
+              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(isFamilyPlan(picked.code) ? famPrice(cycle, people, picked.code) : priceOf(picked.code))}${method === 'card' ? ' par carte' : ''}`}
             </Button>
             )}
             <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">{method === 'card' ? 'Paiement sécurisé par FedaPay. Ta banque peut te demander un code de confirmation.' : 'Aucun prélèvement sans ta validation sur ton téléphone.'}</p>

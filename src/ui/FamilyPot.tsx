@@ -32,7 +32,7 @@ export function FamilyPot({ fam, onSettings, onFcfa, onState }: { fam: FamilyInf
     onState?.(s);
   }, [onState]);
   // la devise ou les règles de la famille changent : la cagnotte se met à jour
-  useEffect(() => { load(); }, [load, fam.currency, fam.limits, fam.limit_periods, fam.suspended?.at]);
+  useEffect(() => { load(); }, [load, fam.id, fam.currency, fam.limits, fam.limit_periods, fam.suspended?.at]);
   // Une demande qui attend un parent ou un envoi en cours : on regarde de nouveau toutes les 15 s.
   useEffect(() => {
     if (!st?.spends.some((s) => s.status === 'awaiting' || s.status === 'sending')) return;

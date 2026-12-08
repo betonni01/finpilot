@@ -88,22 +88,58 @@ def own_plan_has_family(user) -> bool:
     return bool(sub and sub.status in ("active", "trialing", "grace") and "family" in (sub.plan.features or []))
 
 
+# Familles qu'un compte peut rejoindre comme membre (créées par d'autres).
+MAX_JOINED = 5
+
+
+def families_of(user):
+    """Toutes les familles du compte : celles qu'il a créées d'abord, puis celles qu'il a rejointes."""
+    owned = [(f, True) for f in Family.objects.filter(owner=user).order_by("created_at")]
+    joined = [(m.family, False) for m in FamilyMember.objects.select_related("family").filter(user=user, status="active").order_by("joined_at")
+              if m.family.owner_id != user.id]
+    return owned + joined
+
+
 def family_of(user):
-    """La famille du compte : celle qu'il a créée, ou celle qu'il a rejointe."""
-    fam = Family.objects.filter(owner=user).first()
-    if fam:
-        return fam, True
-    m = FamilyMember.objects.select_related("family").filter(user=user, status="active").first()
-    return (m.family, False) if m else (None, False)
+    """La famille affichée en ce moment : celle choisie (« Changer de famille »), sinon la première."""
+    fams = families_of(user)
+    if not fams:
+        return None, False
+    from .platform_models import Profile
+    want = Profile.objects.filter(user=user).values_list("active_family", flat=True).first()
+    for f, owner in fams:
+        if f.pk == want:
+            return f, owner
+    return fams[0]
+
+
+def set_active(user, fid: str):
+    from .platform_models import Profile
+    p, _ = Profile.objects.get_or_create(user=user)
+    if p.active_family != fid:
+        p.active_family = fid
+        p.save(update_fields=["active_family"])
+
+
+def max_families(user) -> int:
+    """Familles que ce compte peut créer : 1 avec Famille, 3 avec Groupes."""
+    if not own_plan_has_family(user):
+        return 0
+    sub = Subscription.objects.select_related("plan").filter(user=user).exclude(status="cancelled").order_by("-id").first()
+    return int((sub.plan.limits or {}).get("families", 1) or 1)
 
 
 def sponsor_plan(user):
-    """Formule prêtée par la famille : celle du créateur, s'il a toujours la formule Famille."""
-    m = FamilyMember.objects.select_related("family__owner").filter(user=user, status="active").first()
-    if m and own_plan_has_family(m.family.owner):
+    """Formule prêtée par une famille dont on est membre : la meilleure, si son créateur a toujours une formule avec familles."""
+    best = None
+    for m in FamilyMember.objects.select_related("family__owner").filter(user=user, status="active"):
+        if not own_plan_has_family(m.family.owner):
+            continue
         sub = Subscription.objects.select_related("plan").filter(user=m.family.owner).exclude(status="cancelled").order_by("-id").first()
-        return sub.plan if sub else Plan.objects.filter(code="famille").first()
-    return None
+        plan = sub.plan if sub else Plan.objects.filter(code="famille").first()
+        if plan and (best is None or plan.sort > best.sort):
+            best = plan
+    return best
 
 
 def _public(fam: Family, user, owner: bool):
@@ -135,16 +171,22 @@ def family(request):
     fam, owner = family_of(user)
     if request.method == "GET":
         pending = FamilyMember.objects.select_related("family__owner").filter(email__in=_logins(user), status="pending")
+        fams = families_of(user)
+        owned = sum(1 for _, o in fams if o)
         return Response({
             "family": _public(fam, user, owner) if fam else None,
-            "can_create": own_plan_has_family(user) and not fam,
+            "families": [{"id": f.id, "name": f.name, "owner": o, "owner_email": display(f.owner)} for f, o in fams],
+            "max_families": max_families(user),
+            "can_create": owned < max_families(user),
             "invites": [{"id": m.family_id, "name": m.family.name, "owner_email": display(m.family.owner)} for m in pending],
         })
     if request.method == "POST":
-        if fam:
-            return _err("Tu fais déjà partie d'une famille.", 409)
         if not own_plan_has_family(user):
             return _err("La gestion familiale est incluse dans la formule Famille.", 403)
+        top = max_families(user)
+        if Family.objects.filter(owner=user).count() >= top:
+            return _err("Tu as déjà ta famille. Pour en créer d'autres (maison des parents, association…), passe à la formule Groupes." if top == 1
+                        else f"Ta formule permet {top} familles ou groupes.", 409)
         pk = str(request.data.get("id", ""))
         if not ID_RE.match(pk) or Family.objects.filter(pk=pk).exists():
             return _err("Identifiant invalide.")
@@ -153,6 +195,7 @@ def family(request):
             return _err("Données invalides.")
         fam = Family.objects.create(id=pk, owner=user, name=str(request.data.get("name", "") or "Ma famille")[:80], payload=payload,
                                      currency=str(request.data.get("currency", "") or "").upper()[:3] if re.fullmatch(r"[A-Za-z]{3}", str(request.data.get("currency", "") or "")) else "")
+        set_active(user, fam.pk)
         return Response(_public(fam, user, True), status=201)
     if not fam:
         return _err("Aucune famille.", 404)
@@ -272,7 +315,20 @@ def family(request):
         fam.delete()
     else:
         FamilyMember.objects.filter(family=fam, user=user).delete()
+    set_active(user, "")
     return Response(status=204)
+
+
+@api_view(["POST"])
+def switch(request):
+    """Changer de famille affichée (compte avec plusieurs familles)."""
+    user = request.user
+    pk = str(request.data.get("id", ""))
+    for f, owner in families_of(user):
+        if f.pk == pk:
+            set_active(user, pk)
+            return Response(_public(f, user, owner))
+    return _err("Famille introuvable.", 404)
 
 
 @api_view(["POST", "DELETE"])
@@ -303,8 +359,8 @@ def members(request):
         return Response({"detail": f"Ta famille est complète ({top} personnes). Ajoute des places dans « Ma formule » : 50 F par mois par personne.", "code": "full"}, status=409)
     U = get_user_model()
     other = U.objects.filter(username=email).first() or U.objects.filter(email__iexact=email).first()
-    if other and (Family.objects.filter(owner=other).exists() or FamilyMember.objects.filter(user=other, status="active").exists()):
-        return _err("Cette personne fait déjà partie d'une autre famille.", 409)
+    if other and FamilyMember.objects.filter(user=other, status="active").count() >= MAX_JOINED:
+        return _err(f"Cette personne fait déjà partie de {MAX_JOINED} familles.", 409)
     FamilyMember.objects.create(family=fam, email=email)
     return Response(_public(fam, user, True), status=201)
 
@@ -377,11 +433,11 @@ def join(request):
     m = FamilyMember.objects.select_related("family").filter(family_id=pk, email__in=_logins(user)).first()
     if not m:
         return _err("Aucune invitation pour ce compte. Demande au créateur de la famille d'ajouter ton adresse e-mail.", 404)
-    cur, _ = family_of(user)
-    if cur and cur.pk != pk:
-        return _err("Tu fais déjà partie d'une autre famille.", 409)
-    m.user, m.status, m.joined_at = user, "active", timezone.now()
+    if m.status != "active" and FamilyMember.objects.filter(user=user, status="active").count() >= MAX_JOINED:
+        return _err(f"Tu fais déjà partie de {MAX_JOINED} familles. Quittes-en une pour rejoindre celle-ci.", 409)
+    m.user, m.status, m.joined_at = user, "active", m.joined_at or timezone.now()
     m.save()
+    set_active(user, pk)
     return Response(_public(m.family, user, False))
 
 

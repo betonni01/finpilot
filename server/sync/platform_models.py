@@ -101,6 +101,8 @@ class FeatureFlag(models.Model):
 class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     phone = models.CharField(max_length=24, blank=True)
+    # Famille affichée en ce moment (le compte peut en avoir plusieurs) ; vide = la première.
+    active_family = models.CharField(max_length=64, blank=True, default="")
     phone_verified_at = models.DateTimeField(null=True, blank=True)
     email_verified_at = models.DateTimeField(null=True, blank=True)
     country = models.ForeignKey(Country, null=True, blank=True, on_delete=models.SET_NULL)
@@ -367,7 +369,8 @@ class LegalDoc(models.Model):
 class Family(models.Model):
     """Formule Famille : jusqu'à 5 comptes. Le budget commun est chiffré ; la clé circule dans le lien d'invitation."""
     id = models.CharField(max_length=64, primary_key=True)
-    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="family_owned")
+    # Un compte peut créer plusieurs familles avec la formule Groupes (Beto, 8 déc 2026).
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="families_owned")
     name = models.CharField(max_length=80, default="Ma famille")
     payload = models.TextField(blank=True)
     # Plafond de dépense par jour et par membre (identifiant affiché → montant), fixé par le créateur. En clair pour que le serveur l'applique.

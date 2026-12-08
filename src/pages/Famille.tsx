@@ -12,7 +12,7 @@ import { convertEntry, curShort, fmt, payCurrencies, sum, toMajor, toMinor } fro
 import { fmtDate, today } from '../engine/date';
 import {
   addEntry, createFamily, deleteEntry, familyLink, getFamily, joinFamily, leaveFamily, listEntries, loadFamilyKey,
-  parseFamilyLink, readNames, readSettings, saveFamilyKey, saveMyName, suspendFamily, who, saveLimits, saveSettings, syncFamilyCurrency, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
+  parseFamilyLink, readNames, readSettings, saveFamilyKey, saveMyName, suspendFamily, switchFamily, who, saveLimits, saveSettings, syncFamilyCurrency, invite, uninvite, type FamilyEntry, type FamilySettings, type FamilyState, type LimitPeriod,
 } from '../sync/family';
 import { PERIOD_WORDS, beninDay, leftToday, limitFor, overLimit, periodFor, potOf, tampered } from '../engine/familyPot';
 import { OPERATORS, PHONE_HELP, normPhone, prettyPhone } from '../engine/standing';
@@ -52,12 +52,15 @@ export default function Famille() {
   // Devise de la famille : FCFA par défaut (Bénin), au choix.
   const [famCur, setFamCur] = useState('XOF');
   const [keepFigures, setKeepFigures] = useState(false);
+  // Formule Groupes : créer une autre famille alors qu'on en a déjà une.
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     const c = await getConfig();
     if (!c?.access) { setOnline(false); return; }
     setOnline(true);
-    const [s, k] = await Promise.all([getFamily(), loadFamilyKey()]);
+    const s = await getFamily();
+    const k = s.family ? await loadFamilyKey(s.family.id) : null;
     setSt(s);
     const good = k && s.family && k.id === s.family.id ? k : null;
     setKey(good);
@@ -103,7 +106,7 @@ export default function Famille() {
 
   const doJoin = async (ref: { id: string; key: string }) => {
     try {
-      if (fam && fam.id === ref.id) await saveFamilyKey(ref);
+      if (st?.families?.some((f) => f.id === ref.id)) { await saveFamilyKey(ref); await switchFamily(ref.id); }
       else await joinFamily(ref.id, ref.key);
       await refreshPlan();
       ui.toast('Bienvenue dans la famille !');
@@ -117,7 +120,9 @@ export default function Famille() {
 
   // Invitation reçue (par lien ou en attente sur ce compte)
   const pending = st?.invites ?? [];
-  if (!fam && (fromLink || pending.length)) {
+  const mine = st?.families ?? [];
+  const knownLink = !!fromLink && mine.some((f) => f.id === fromLink.id);
+  if ((fromLink && !knownLink && pending.some((p) => p.id === fromLink.id)) || (!fam && (fromLink || pending.length))) {
     const inv = pending.find((p) => p.id === fromLink?.id) ?? pending[0];
     return (
       <div className="mx-auto max-w-lg">
@@ -135,27 +140,40 @@ export default function Famille() {
     );
   }
 
-  if (!fam) {
+  if (!fam || (creating && st?.can_create)) {
     if (!st?.can_create) return <div><PageHeader title="Famille" /><Upsell feature="family" /></div>;
     return (
       <div className="mx-auto max-w-lg">
-        <PageHeader title="Famille" subtitle="Jusqu'à 5 personnes, chacune avec toutes les fonctions Pro." />
-        <Card title="Crée ta famille" subtitle="Ensuite, invite jusqu'à 4 personnes avec leur numéro ou leur e-mail.">
+        <PageHeader title={fam ? 'Nouvelle famille' : 'Famille'} subtitle={fam ? 'Une autre maison, un groupe ou une association, avec sa propre cagnotte.' : 'Jusqu\'à 5 personnes, chacune avec toutes les fonctions Pro.'} />
+        {fam && <Button variant="ghost" className="mb-3" onClick={() => setCreating(false)}>Retour à {fam.name}</Button>}
+        <Card title={fam ? 'Crée une autre famille' : 'Crée ta famille'} subtitle="Ensuite, invite jusqu'à 4 personnes avec leur numéro ou leur e-mail.">
           <div className="space-y-3">
             <Field label="Nom de la famille"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <Field label="Devise de la famille" hint="Les budgets et les plafonds sont dans cette devise. La cagnotte marche en FCFA."><Select value={famCur} onChange={(e) => setFamCur(e.target.value)} options={payCurrencies('XOF')} /></Field>
             <Field label="Budget commun de la maison, par mois" hint="Courses, loyer, électricité, eau, école… Tu pourras le changer."><MoneyInput value={budget} onChange={setBudget} currency={famCur} fixedCurrency /></Field>
-            <Button variant="primary" className="w-full" icon={<HomeIcon size={16} />} onClick={async () => { try { await createFamily(name.trim() || 'Ma famille', { budget: budget ?? 0, currency: famCur }); ui.toast('Famille créée'); await load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer la famille</Button>
+            <Button variant="primary" className="w-full" icon={<HomeIcon size={16} />} onClick={async () => { try { await createFamily(name.trim() || 'Ma famille', { budget: budget ?? 0, currency: famCur }); ui.toast('Famille créée'); setCreating(false); setName('Ma famille'); await load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer la famille</Button>
           </div>
         </Card>
       </div>
     );
   }
 
+  // Plusieurs familles (formule Groupes, ou membre de plusieurs) : on passe de l'une à l'autre.
+  const switcher = (mine.length > 1 || st?.can_create) ? (
+    <div className="-mt-2 flex gap-2 overflow-x-auto pb-1">
+      {mine.map((f) => (
+        <button key={f.id} onClick={async () => { if (f.id === fam.id) return; try { await switchFamily(f.id); setEntries([]); setPotSt(null); await load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}
+          className={cx('shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold', f.id === fam.id ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-white text-slate-700 ring-1 ring-slate-200 dark:bg-panel dark:text-slate-200 dark:ring-white/10')}>{f.name}</button>
+      ))}
+      {st?.can_create && <button onClick={() => { setCreating(true); setBudget(null); }} className="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold text-brand-700 ring-1 ring-brand-200 dark:text-brand-300 dark:ring-brand-500/30"><Plus size={14} />Nouvelle</button>}
+    </div>
+  ) : null;
+
   if (!key) {
     return (
       <div className="mx-auto max-w-lg">
         <PageHeader title={fam.name} />
+        {switcher}
         <Card title="Ouvre le budget commun sur ce téléphone" subtitle="Le budget commun est chiffré. Colle le lien d'invitation de la famille pour le lire ici.">
           <div className="space-y-2">
             <Input value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="https://…/#/famille?rejoindre=…" />
@@ -193,6 +211,7 @@ export default function Famille() {
   return (
     <div className="space-y-5">
       <PageHeader title={fam.name} />
+      {switcher}
       {!fam.active && <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">La formule Famille de {who(fam.owner_email)} n'est plus active. Le budget commun est en lecture seule.</div>}
 
       {fam.suspended && (
@@ -317,7 +336,7 @@ export default function Famille() {
         {isParent && !fam.suspended && <Button className="h-11 w-full border border-amber-400 text-amber-800 dark:text-amber-200" variant="ghost" icon={<PauseCircle size={16} />} onClick={pause}>Suspendre la famille</Button>}
         <Button className="h-11 w-full" variant="danger" icon={<Trash2 size={16} />} onClick={async () => {
           if (!(await ui.confirm({ title: fam.owner ? 'Supprimer la famille ?' : 'Quitter la famille ?', text: fam.owner ? 'Les membres perdent l\'accès Pro et le budget commun est effacé. Pour une pause, utilise plutôt « Suspendre ».' : 'Tu perds l\'accès Pro de la famille. Tes données personnelles restent à toi.', danger: true }))) return;
-          try { await leaveFamily(); await refreshPlan(); load(); } catch (e) { ui.toast((e as Error).message, 'err'); }
+          try { await leaveFamily(fam.id); await refreshPlan(); setEntries([]); setPotSt(null); load(); } catch (e) { ui.toast((e as Error).message, 'err'); }
         }}>{fam.owner ? 'Supprimer la famille' : 'Quitter la famille'}</Button>
       </div>
       {proof.modal}

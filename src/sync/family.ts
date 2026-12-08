@@ -24,7 +24,11 @@ export interface FamilyInfo {
   /** prénom de chaque membre, chiffré avec la clé de la famille */
   names?: Record<string, string>;
 }
-export interface FamilyState { family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[] }
+export interface FamilyState {
+  family: FamilyInfo | null; can_create: boolean; invites: { id: string; name: string; owner_email: string }[];
+  /** toutes les familles du compte (formule Groupes : plusieurs), et combien il peut en créer */
+  families?: { id: string; name: string; owner: boolean; owner_email: string }[]; max_families?: number;
+}
 /** Réglages chiffrés. Caisse commune : part de chacun par mois, et qui la tient (numéro Mobile Money). */
 export interface FamilySettings {
   budget: number; currency: string; share?: number; shareStart?: string; collect?: Collect & { holder: string };
@@ -48,19 +52,36 @@ export interface FamilyLine {
 export interface FamilyEntry extends FamilyLine { id: number; author: string; createdAt: string; srvKind?: string; srvSpend?: number }
 
 const META = 'family-key';
+const METAS = 'family-keys';
 
-export async function loadFamilyKey(): Promise<{ id: string; key: string } | null> {
+/** Clés de toutes les familles du compte sur ce téléphone (id → clé), chiffrées par le coffre. Reprend l'ancienne clé unique. */
+async function allKeys(): Promise<Record<string, string>> {
   const k = getKey();
-  const row = await db.meta.get(META);
-  if (!k || !row?.sealed) return null;
-  try { return JSON.parse(openText(k, String(row.sealed))); } catch { return null; }
+  if (!k) return {};
+  const out: Record<string, string> = {};
+  const old = await db.meta.get(META);
+  if (old?.sealed) { try { const v = JSON.parse(openText(k, String(old.sealed))); if (v?.id && v?.key) out[v.id] = v.key; } catch { /* ignore */ } }
+  const row = await db.meta.get(METAS);
+  if (row?.sealed) { try { Object.assign(out, JSON.parse(openText(k, String(row.sealed)))); } catch { /* ignore */ } }
+  return out;
 }
-export async function saveFamilyKey(v: { id: string; key: string } | null) {
+export async function loadFamilyKey(id?: string): Promise<{ id: string; key: string } | null> {
+  const keys = await allKeys();
+  const fid = id ?? Object.keys(keys)[0];
+  return fid && keys[fid] ? { id: fid, key: keys[fid] } : null;
+}
+/** Garde la clé d'une famille ; saveFamilyKey(null, id) oublie celle-ci (quitter ou supprimer la famille). */
+export async function saveFamilyKey(v: { id: string; key: string } | null, forget?: string) {
   const k = getKey();
   if (!k) throw new Error('Ouvre d\'abord ton coffre.');
-  if (!v) { await db.meta.delete(META); return; }
-  await db.meta.put({ id: META, sealed: sealText(k, JSON.stringify(v)) });
+  const keys = await allKeys();
+  if (v) keys[v.id] = v.key;
+  else if (forget) delete keys[forget];
+  await db.meta.put({ id: METAS, sealed: sealText(k, JSON.stringify(keys)) });
+  await db.meta.delete(META);
 }
+/** Afficher une autre famille du compte. */
+export const switchFamily = (id: string) => api('/family/switch/', { method: 'POST', body: JSON.stringify({ id }) }) as Promise<FamilyInfo>;
 
 export function familyLink(id: string, key: string) {
   const base = `${location.origin}${location.pathname}`.replace(/\/$/, '');
@@ -121,7 +142,7 @@ export async function joinFamily(id: string, key: string) {
 export const suspendFamily = (on: boolean, proof?: string) =>
   api('/family/suspend/', { method: 'POST', body: JSON.stringify({ on, proof }) }) as Promise<FamilyInfo>;
 
-export async function leaveFamily() { await api('/family/', { method: 'DELETE', body: '{}' }); await saveFamilyKey(null); }
+export async function leaveFamily(id?: string) { await api('/family/', { method: 'DELETE', body: '{}' }); await saveFamilyKey(null, id); }
 
 export async function listEntries(key: string): Promise<FamilyEntry[]> {
   const r = await api('/family/entries/') as { entries: { id: number; author: string; payload: string; created_at: string; kind?: string; spend?: number }[] };

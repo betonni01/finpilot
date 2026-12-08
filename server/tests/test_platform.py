@@ -219,7 +219,8 @@ def test_benin_plans_and_tontine_cap():
     assert prices["essentiel"] == {"monthly": 500, "yearly": 5000}
     assert prices["pro"] == {"monthly": 800, "yearly": 8000}
     assert prices["famille"] == {"monthly": 1200, "yearly": 12000}
-    assert [p["code"] for p in cat["plans"]] == ["decouverte", "essentiel", "pro", "famille"]
+    assert [p["code"] for p in cat["plans"]] == ["decouverte", "essentiel", "pro", "famille", "groupes"]
+    assert prices["groupes"] == {"monthly": 1500, "yearly": 15000}
     assert PayMethod.objects.filter(country_id="BJ", code="celtiis").exists()
     me = user.get("/api/billing/me/").data
     assert me["access"]["plan_name"] == "Free" and me["access"]["limits"]["history_months"] == 3 and me["access"]["limits"]["participants"] == 3

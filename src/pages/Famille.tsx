@@ -159,13 +159,15 @@ export default function Famille() {
   }
 
   // Plusieurs familles (formule Groupes, ou membre de plusieurs) : on passe de l'une à l'autre.
-  const switcher = (mine.length > 1 || st?.can_create) ? (
+  // Créateur avec la formule Famille : « + Nouvelle » mène à la formule Groupes (3 familles).
+  const upsellGroups = !st?.can_create && fam.owner && (st?.max_families ?? 1) <= 1;
+  const switcher = (mine.length > 1 || st?.can_create || upsellGroups) ? (
     <div className="-mt-2 flex gap-2 overflow-x-auto pb-1">
       {mine.map((f) => (
         <button key={f.id} onClick={async () => { if (f.id === fam.id) return; try { await switchFamily(f.id); setEntries([]); setPotSt(null); await load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}
           className={cx('shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold', f.id === fam.id ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-white text-slate-700 ring-1 ring-slate-200 dark:bg-panel dark:text-slate-200 dark:ring-white/10')}>{f.name}</button>
       ))}
-      {st?.can_create && <button onClick={() => { setCreating(true); setBudget(null); }} className="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold text-brand-700 ring-1 ring-brand-200 dark:text-brand-300 dark:ring-brand-500/30"><Plus size={14} />Nouvelle</button>}
+      {(st?.can_create || upsellGroups) && <button onClick={() => { if (upsellGroups) { nav('/abonnement?formule=groupes'); return; } setCreating(true); setBudget(null); }} className="flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-semibold text-brand-700 ring-1 ring-brand-200 dark:text-brand-300 dark:ring-brand-500/30"><Plus size={14} />Nouvelle</button>}
     </div>
   ) : null;
 

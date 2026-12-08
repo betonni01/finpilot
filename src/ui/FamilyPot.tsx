@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Fingerprint, Lock, ShoppingBag, ShieldCheck, Trash2, Wallet } from 'lucide-react';
+import { ArrowDownToLine, Fingerprint, Lock, Plus, ShoppingBag, ShieldCheck, Trash2, Wallet } from 'lucide-react';
 import { Badge, Button, Field, Input, Modal, MoneyInput, Toggle, cx, useUI } from './ui';
 import { ApiError } from '../sync/sync';
 import { fmt } from '../engine/money';
@@ -94,11 +94,18 @@ export function FamilyPot({ fam, onSettings, onFcfa, onState }: { fam: FamilyInf
         ? <p className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><Lock size={14} />Paiements bloqués par un parent.</p>
         : st.left_today != null && <p className={cx('rounded-xl px-3 py-2 text-xs font-semibold', st.left_today > 0 ? 'bg-slate-50 text-slate-600 dark:bg-white/5 dark:text-slate-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300')}>{st.left_today > 0 ? `Reste ${PERIOD_WORDS[st.limit_period ?? 'day'].of} : ${fmt(st.left_today, cur)}` : `Plafond atteint. Ça revient ${PERIOD_WORDS[st.limit_period ?? 'day'].again}.`}</p>}
 
+      {/* Cagnotte vide : la première chose à faire est d'y mettre de l'argent, le bouton passe en premier. */}
+      {st.balance <= 0 && (
+        <>
+          <p className="text-sm text-slate-500">La cagnotte est vide. Commence par y mettre de l'argent.</p>
+          <Button variant="primary" className="h-12 w-full" icon={<Plus size={16} />} disabled={!fam.active} onClick={() => setGive(true)}>Mettre de l'argent</Button>
+        </>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <Button variant="primary" className="h-12" icon={<ShoppingBag size={16} />} disabled={!fam.active || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('achat')}>Dépenser</Button>
         <Button variant="primary" className="h-12" icon={<ArrowDownToLine size={16} />} disabled={!fam.active || st.me_blocked || !!st.hold_until || st.left_today === 0 || st.balance <= 0} onClick={() => setPay('transfert')}>Transférer</Button>
       </div>
-      <Button className="h-11 w-full" disabled={!fam.active} onClick={() => setGive(true)}>Verser dans la cagnotte</Button>
+      {st.balance > 0 && <Button className="h-11 w-full" icon={<Plus size={16} />} disabled={!fam.active} onClick={() => setGive(true)}>Mettre de l'argent</Button>}
 
       {mineWaiting.map((s) => (
         <div key={s.id} className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs dark:bg-amber-500/10">
@@ -206,7 +213,7 @@ function GiveForm({ open, test, onClose, onDone }: { open: boolean; test: boolea
     } catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); }
   };
   return (
-    <Modal open={open} onClose={onClose} title="Verser dans la cagnotte" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || !amount || amount < 100} onClick={go}>Continuer</Button></>}>
+    <Modal open={open} onClose={onClose} title="Mettre de l'argent dans la cagnotte" footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" disabled={busy || !amount || amount < 100} onClick={go}>Continuer</Button></>}>
       <div className="space-y-3">
         <Field label="Montant"><MoneyInput value={amount} onChange={setAmount} currency="XOF" fixedCurrency /></Field>
         <p className="text-xs text-slate-500">{test ? 'Mode test : aucun vrai argent n\'est prélevé.' : 'Tu vas sur la page sécurisée de FedaPay pour payer par MTN, Moov, Celtiis ou carte. L\'argent reste chez FedaPay.'}</p>

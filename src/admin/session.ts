@@ -31,7 +31,15 @@ export function saveAdminSession(access: string, refresh: string) {
   sessionStorage.setItem(REFRESH, refresh);
 }
 
-async function refreshAccess() {
+// Plusieurs appels partent ensemble quand le jeton expire : un seul renouvellement, partagé par tous.
+// Sinon le même jeton de renouvellement servait plusieurs fois et la session était perdue.
+let refreshing: Promise<string> | null = null;
+function refreshAccess() {
+  if (!refreshing) refreshing = doRefresh().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function doRefresh() {
   const refresh = sessionStorage.getItem(REFRESH);
   if (!refresh) return '';
   const res = await fetch(`${adminServer()}/api/auth/token/refresh/`, {
@@ -39,7 +47,7 @@ async function refreshAccess() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh }),
   });
-  if (!res.ok) { clearAdminSession(); return ''; }
+  if (!res.ok) { clearAdminSession(); setTimeout(() => location.reload(), 1500); return ''; }
   const data = await res.json();
   if (data.access) sessionStorage.setItem(ACCESS, data.access);
   if (data.refresh) sessionStorage.setItem(REFRESH, data.refresh);

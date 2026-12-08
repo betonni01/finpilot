@@ -94,6 +94,9 @@ class GraceRefreshSerializer(TokenRefreshSerializer):
         if Profile.objects.filter(user=user).exclude(status="active").exists():
             return None
         fresh = RefreshToken.for_user(user)
+        # Le jeton du portail d'administration reste un jeton du portail (sinon tout est refusé ensuite).
+        if tok.get("portal"):
+            fresh["portal"] = tok.get("portal")
         return {"access": str(fresh.access_token), "refresh": str(fresh)}
 
 

@@ -44,3 +44,24 @@ def test_a_customer_cannot_broadcast():
     c = APIClient()
     c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
     assert c.post("/api/pilotage/broadcast/", {"segment": "all", "title": "t", "body": "x"}, format="json").status_code in (401, 403)
+
+
+@pytest.mark.django_db
+def test_admin_session_survives_two_refreshes_at_once():
+    """Deux appels renouvellent en même temps avec le même jeton : le portail doit rester ouvert."""
+    from rest_framework.test import APIClient
+    assert reg("admin@x.fr").status_code == 201
+    c = APIClient()
+    r = c.post("/api/pilotage/login/", {"username": "admin@x.fr", "password": PWD, "enroll_key": "cle-test"}, format="json")
+    from sync.platform_ops import totp_now
+    c.credentials(HTTP_AUTHORIZATION=f"Bearer {r.data['access']}")
+    done = c.post("/api/pilotage/mfa/confirm/", {"code": totp_now(r.data["secret"])}, format="json")
+    assert done.status_code == 200
+    refresh, mfa = done.data["refresh"], done.data["token"]
+    first = APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")
+    second = APIClient().post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")  # délai de grâce
+    assert first.status_code == 200 and second.status_code == 200
+    for tok in (first.data["access"], second.data["access"]):
+        a = APIClient()
+        a.credentials(HTTP_AUTHORIZATION=f"Bearer {tok}", HTTP_X_FINPILOT_MFA=mfa)
+        assert a.get("/api/pilotage/broadcast/").status_code == 200

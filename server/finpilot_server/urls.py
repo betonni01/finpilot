@@ -56,6 +56,7 @@ urlpatterns = [
     path("api/billing/catalog/", platform_views.billing_catalog),
     path("api/billing/me/", platform_views.billing_me),
     path("api/billing/subscribe/", platform_views.billing_subscribe),
+    path("api/billing/seats/", platform_views.billing_seats),
     path("api/billing/cancel/", platform_views.billing_cancel),
     path("api/payments/", platform_views.payments),
     path("api/payments/declare/", platform_views.payment_declare),

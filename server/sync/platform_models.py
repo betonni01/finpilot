@@ -131,6 +131,8 @@ class Subscription(models.Model):
     current_period_end = models.DateTimeField(null=True, blank=True)
     grace_until = models.DateTimeField(null=True, blank=True)
     cancel_at_period_end = models.BooleanField(default=False)
+    # Formule Famille : personnes ajoutées au-delà des 5 comprises (50 F par mois chacune, choix de Beto, 8 déc 2026).
+    extra_seats = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

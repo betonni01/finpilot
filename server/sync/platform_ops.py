@@ -733,14 +733,14 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
     if provider.mode == "live" and not provider.webhook_enc and provider.code != "fedapay":
         return None, "Ce prestataire n'a pas de notification signée. Le paiement en production est refusé."
     access = access_for(user)
-    if kind != "subscription" and not access["features"].get("mobile_money"):
+    if kind not in PLATFORM_KINDS and not access["features"].get("mobile_money"):
         return None, "Le paiement Mobile Money n'est pas inclus dans ta formule."
     cap = (access.get("limits") or {}).get("cotisations")
-    if kind != "subscription" and cap and group_ref:
-        groups = set(MoneyTx.objects.filter(user=user).exclude(kind="subscription").exclude(group_ref="").values_list("group_ref", flat=True))
+    if kind not in PLATFORM_KINDS and cap and group_ref:
+        groups = set(MoneyTx.objects.filter(user=user).exclude(kind__in=PLATFORM_KINDS).exclude(group_ref="").values_list("group_ref", flat=True))
         if group_ref not in groups and len(groups) >= cap:
             return None, f"Ta formule permet {cap} tontine(s) payée(s) par Mobile Money. Passe à la formule supérieure pour en ajouter."
-    fund = "platform" if kind == "subscription" else "group"
+    fund = "platform" if kind in PLATFORM_KINDS else "group"
     tx = MoneyTx.objects.create(
         reference=new_reference(), user=user, payer_email=user.email, kind=kind, fund=fund, status="pending",
         amount=amount, fee=fee_of(provider, amount), currency=currency, country=country, provider=provider,
@@ -787,6 +787,8 @@ def _settle(tx: MoneyTx, status: str, provider_ref="", actor=None, reason=""):
                 pass
         if tx.kind == "subscription" and tx.plan_id and tx.user_id:
             _activate(tx)
+        elif tx.kind == "seats" and tx.user_id:
+            _add_seats(tx)
         promo_note = ""
         notify(tx.user, "payment" if tx.fund == "platform" else "contribution", {
             "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé",
@@ -820,6 +822,7 @@ def _activate(tx: MoneyTx):
     sub.country = tx.country
     sub.currency = tx.currency
     sub.price_amount = tx.amount
+    sub.extra_seats = int(tx.group_ref[6:]) if tx.group_ref.startswith("seats:") and tx.plan.code == "famille" else 0
     sub.current_period_end = end
     sub.grace_until = None
     sub.cancel_at_period_end = False
@@ -832,7 +835,33 @@ def _activate(tx: MoneyTx):
     notify(tx.user, "renewal", {"plan": sub.plan.name, "until": end.date().isoformat(), "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé"})
 
 
-def quote_subscription(user, plan_code, cycle, country, promo_code):
+# Formule Famille : 5 personnes comprises, puis 50 F par mois (500 F par an) par personne ajoutée, 30 personnes au plus.
+FAMILY_BASE = 5
+FAMILY_MAX = 30
+SEAT_XOF = {"monthly": 50, "yearly": 500}
+# Paiements qui vont à FINPILOT (formule, places en plus), pas à une tontine.
+PLATFORM_KINDS = ("subscription", "seats")
+
+
+def seat_price(row) -> int:
+    """Prix d'une place en plus pour ce tarif (même cycle, même devise)."""
+    if row.currency == "XOF":
+        return SEAT_XOF.get(row.cycle, 50)
+    return max(1, round(row.amount * 50 / 1200))
+
+
+def family_extra(sub) -> int:
+    return sub.extra_seats if sub and sub.plan.code == "famille" else 0
+
+
+def family_in_use(user) -> int:
+    """Personnes déjà dans la famille de ce compte (lui compris, invitations en attente comprises)."""
+    from .platform_models import Family
+    fam = Family.objects.filter(owner=user).first()
+    return 1 + fam.members.count() if fam else 1
+
+
+def quote_subscription(user, plan_code, cycle, country, promo_code, people=None):
     plan = Plan.objects.filter(code=plan_code, active=True).first()
     if not plan:
         return None, None, None, "Formule introuvable."
@@ -841,10 +870,24 @@ def quote_subscription(user, plan_code, cycle, country, promo_code):
     row = price_for(plan, country, cycle)
     if not row:
         return None, None, None, "Aucun tarif n'est défini pour ce pays."
-    amount, promo, err = apply_promo(row.amount, row.currency, plan, promo_code)
+    extra = 0
+    if plan.code == "famille":
+        if people is None:
+            extra = family_extra(Subscription.objects.filter(user=user).exclude(status="cancelled").order_by("-id").first())
+        else:
+            try:
+                people = int(people)
+            except (TypeError, ValueError):
+                return None, None, None, "Nombre de personnes invalide."
+            if not FAMILY_BASE <= people <= FAMILY_MAX:
+                return None, None, None, f"La formule Famille va de {FAMILY_BASE} à {FAMILY_MAX} personnes."
+            if people < family_in_use(user):
+                return None, None, None, f"Ta famille compte déjà {family_in_use(user)} personnes (invitations comprises)."
+            extra = people - FAMILY_BASE
+    amount, promo, err = apply_promo(row.amount + extra * seat_price(row), row.currency, plan, promo_code)
     if err:
         return None, None, None, err
-    return plan, row, (amount, promo), ""
+    return plan, row, (amount, promo, extra), ""
 
 
 def held_plan(user):
@@ -856,15 +899,15 @@ def held_plan(user):
     return sponsor_plan(user)
 
 
-def begin_subscription(user, plan_code, cycle, country, promo_code, phone, method, trial=False):
-    plan, row, quoted, err = quote_subscription(user, plan_code, cycle, country, promo_code)
+def begin_subscription(user, plan_code, cycle, country, promo_code, phone, method, trial=False, people=None):
+    plan, row, quoted, err = quote_subscription(user, plan_code, cycle, country, promo_code, people)
     if err:
         return None, err
     # Les formules s'emboîtent : on ne remplace pas une formule par une formule plus petite qu'elle contient déjà.
     held = held_plan(user)
     if held and held.sort > plan.sort:
         return None, f"Ta formule {held.name} comprend déjà tout {plan.name}."
-    amount, promo = quoted
+    amount, promo, extra = quoted
     prof = profile_of(user)
     if not prof.country_id:
         prof.country_id = country
@@ -875,6 +918,7 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "trialing", "trial"
         sub.country, sub.currency, sub.price_amount = country, row.currency, amount
         sub.current_period_end, sub.cancel_at_period_end = end, False
+        sub.extra_seats = extra
         sub.save()
         prof.trialed = True
         prof.save(update_fields=["trialed"])
@@ -889,16 +933,83 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         # Une formule payante offerte par un code dure une période, pas pour toujours.
         sub.current_period_end = add_cycle(timezone.now(), cycle) if promo else None
         sub.grace_until, sub.cancel_at_period_end = None, False
+        sub.extra_seats = extra
         sub.save()
         return {"subscription": sub_public(sub)}, ""
     if not phone and method != "card":
         return None, "Indique le numéro Mobile Money."
-    tx, err = start_payment(user=user, kind="subscription", amount=amount, currency=row.currency, country=country, method_code=method, phone=phone, label=plan.name, plan=plan, cycle=cycle)
+    tx, err = start_payment(user=user, kind="subscription", amount=amount, currency=row.currency, country=country, method_code=method, phone=phone,
+                            label=f"{plan.name} · {FAMILY_BASE + extra} personnes" if extra else plan.name, plan=plan, cycle=cycle,
+                            group_ref=f"seats:{extra}" if extra else "")
     if err:
         return None, err
     if promo:
         tx.label = f"{plan.name} · {promo.code}"
         tx.save(update_fields=["label"])
+    return {"payment": public_tx(tx, full_phone=True), "instructions": instructions(tx)}, ""
+
+
+def _add_seats(tx: MoneyTx):
+    """Places payées en cours de période : elles s'ajoutent tout de suite, et au prochain renouvellement."""
+    sub = Subscription.objects.select_related("plan").filter(user=tx.user).exclude(status="cancelled").order_by("-id").first()
+    if not sub or sub.plan.code != "famille" or not tx.group_ref.startswith("seats:"):
+        return
+    add = int(tx.group_ref[6:] or 0)
+    old = sub.extra_seats
+    sub.extra_seats = min(FAMILY_MAX - FAMILY_BASE, old + add)
+    row = price_for(sub.plan, sub.country or "BJ", sub.cycle)
+    if row:
+        sub.price_amount = (sub.price_amount or row.amount) + add * seat_price(row)
+    sub.save(update_fields=["extra_seats", "price_amount"])
+    tx.subscription = sub
+    tx.save(update_fields=["subscription"])
+    SubscriptionEvent.objects.create(subscription=sub, kind="seats", old=str(FAMILY_BASE + old), new=str(FAMILY_BASE + sub.extra_seats))
+
+
+def change_seats(user, people, phone, method):
+    """Changer le nombre de personnes de la formule Famille en cours.
+    Plus : on paie les places ajoutées pour le reste de la période (au moins un mois). Moins : tout de suite, sans remboursement."""
+    sub = current_subscription(user)
+    if not sub or sub.plan.code != "famille" or sub.status not in ("active", "trialing", "grace"):
+        return None, "Il faut la formule Famille pour ajouter des personnes."
+    try:
+        people = int(people)
+    except (TypeError, ValueError):
+        return None, "Nombre de personnes invalide."
+    if not FAMILY_BASE <= people <= FAMILY_MAX:
+        return None, f"La formule Famille va de {FAMILY_BASE} à {FAMILY_MAX} personnes."
+    now_people = FAMILY_BASE + sub.extra_seats
+    if people == now_people:
+        return {"subscription": sub_public(sub)}, ""
+    country = sub.country or profile_of(user).country_id or "BJ"
+    row = price_for(sub.plan, country, sub.cycle)
+    if not row:
+        return None, "Aucun tarif n'est défini pour ce pays."
+    if people < now_people:
+        if people < family_in_use(user):
+            return None, f"Ta famille compte déjà {family_in_use(user)} personnes. Retire d'abord des membres."
+        sub.price_amount = max(0, (sub.price_amount or row.amount) - (now_people - people) * seat_price(row))
+        sub.extra_seats = people - FAMILY_BASE
+        sub.save(update_fields=["extra_seats", "price_amount"])
+        SubscriptionEvent.objects.create(subscription=sub, kind="seats", old=str(now_people), new=str(people))
+        return {"subscription": sub_public(sub)}, ""
+    add = people - now_people
+    if sub.status == "trialing" or sub.source != "paid":
+        # Essai, formule offerte ou code : les places s'ajoutent, elles seront payées au renouvellement.
+        sub.extra_seats = people - FAMILY_BASE
+        sub.save(update_fields=["extra_seats"])
+        SubscriptionEvent.objects.create(subscription=sub, kind="seats", old=str(now_people), new=str(people))
+        return {"subscription": sub_public(sub)}, ""
+    monthly = price_for(sub.plan, country, "monthly")
+    left = (sub.current_period_end - timezone.now()).total_seconds() / 86400 if sub.current_period_end else 30
+    months = max(1, round(left / 30.4))
+    amount = add * seat_price(monthly or row) * months
+    if not phone and method != "card":
+        return None, "Indique le numéro Mobile Money."
+    tx, err = start_payment(user=user, kind="seats", amount=amount, currency=row.currency, country=country, method_code=method, phone=phone,
+                            label=f"Famille · {add} place{'s' if add > 1 else ''} en plus", plan=sub.plan, cycle=sub.cycle, group_ref=f"seats:{add}")
+    if err:
+        return None, err
     return {"payment": public_tx(tx, full_phone=True), "instructions": instructions(tx)}, ""
 
 
@@ -916,6 +1027,7 @@ def sub_public(sub: Subscription) -> dict:
         "country": sub.country, "currency": sub.currency, "price_amount": sub.price_amount, "source": sub.source,
         "started_at": sub.started_at, "expires_at": sub.current_period_end, "grace_until": sub.grace_until,
         "cancel_at_period_end": sub.cancel_at_period_end,
+        "people": FAMILY_BASE + sub.extra_seats if sub.plan.code == "famille" else None,
     }
 
 

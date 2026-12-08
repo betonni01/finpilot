@@ -284,6 +284,12 @@ export default function Famille() {
               <Button type="submit" icon={<UserPlus size={16} />}>Inviter</Button>
             </form>
           )}
+          {fam.owner && fam.members.length >= fam.max && (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+              <span>Famille complète. 50 F par mois par personne en plus.</span>
+              <Button size="sm" variant="primary" icon={<UserPlus size={14} />} onClick={() => nav('/abonnement?places=1')}>Ajouter</Button>
+            </div>
+          )}
           <div className={cx('mt-3 rounded-2xl p-3 text-xs', lastInvite ? 'bg-brand-50 dark:bg-brand-500/10' : 'bg-slate-50 dark:bg-white/5')}>
             {lastInvite && <p className="text-slate-600 dark:text-slate-300">{`${lastInvite} est invité. Envoie-lui le lien.`}</p>}
             <div className={cx('flex flex-wrap gap-2', lastInvite && 'mt-2')}>

@@ -11,7 +11,7 @@ type Price = { cycle: string; amount: number; currency: string };
 type Plan = { code: string; name: string; description: string; trial_days: number; grace_days: number; prices: Price[]; limits: Record<string, number> };
 type Method = { code: string; label: string; mode: string };
 type Pay = { reference: string; status: string; amount: number; currency: string; kind: string; fund: string; label: string; created_at: string; test_mode?: boolean; receipt?: string | null };
-type Sub = { plan: string; plan_name: string; status: string; cycle: string; expires_at: string | null; grace_until: string | null; price_amount: number; currency: string; cancel_at_period_end: boolean; source?: string } | null;
+type Sub = { plan: string; plan_name: string; status: string; cycle: string; expires_at: string | null; grace_until: string | null; price_amount: number; currency: string; cancel_at_period_end: boolean; source?: string; people?: number | null } | null;
 
 const STATUS: Record<string, string> = { active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', pending: 'En attente', succeeded: 'Confirmé', failed: 'Échoué', declared: 'Déclaré', refunded: 'Remboursé' };
 const when = (s?: string | null) => (s ? new Date(s).toLocaleDateString('fr-FR') : '-');
@@ -97,6 +97,9 @@ export default function Abonnement() {
   const [hint, setHint] = useState('');
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Formule Famille : nombre de personnes (5 comprises, puis 50 F par mois par personne). seats : on change celui de la formule en cours.
+  const [people, setPeople] = useState(5);
+  const [seats, setSeats] = useState(false);
 
   const load = async (c = country) => {
     const [cat, me] = await Promise.all([api(`/billing/catalog/?country=${c}`), api('/billing/me/')]);
@@ -130,6 +133,17 @@ export default function Abonnement() {
     const lp = planInfo(code);
     return { amount: cycle === 'yearly' ? lp.year : lp.month, currency: 'XOF' };
   };
+  const seatOf = (c: 'monthly' | 'yearly', base: { amount: number; currency: string }) =>
+    base.currency === 'XOF' ? (c === 'yearly' ? 500 : 50) : Math.max(1, Math.round(base.amount * 50 / 1200));
+  const famPrice = (c: 'monthly' | 'yearly', n: number) => {
+    const sp = server.find((x) => x.code === 'famille')?.prices.find((x) => x.cycle === c);
+    const base = sp ? { amount: sp.amount, currency: sp.currency } : { amount: c === 'yearly' ? planInfo('famille').year : planInfo('famille').month, currency: 'XOF' };
+    return { amount: base.amount + Math.max(0, n - 5) * seatOf(c, base), currency: base.currency };
+  };
+  const nowPeople = sub?.people ?? 5;
+  // Places ajoutées en cours de période : le reste de la période, en mois (au moins un).
+  const monthsLeft = sub?.expires_at ? Math.max(1, Math.round((new Date(sub.expires_at).getTime() - Date.now()) / 86400000 / 30.4)) : 1;
+  const seatCost = sub?.status === 'trialing' || (sub?.source && sub.source !== 'paid') ? 0 : (() => { const b = famPrice('monthly', 5); return Math.max(0, people - nowPeople) * seatOf('monthly', b) * monthsLeft; })();
   const money = (a: { amount: number; currency: string }) => (a.currency === 'EUR' ? fmt(a.amount, 'EUR') : `${F(a.amount)} F`);
   const own = sub && ['active', 'trialing', 'grace'].includes(sub.status) ? sub.plan : null;
   // La formule réellement ouverte (le serveur tient compte de la famille qui prête la sienne).
@@ -146,8 +160,15 @@ export default function Abonnement() {
     if (!connected) {
       const known = !!(await getConfig().catch(() => undefined))?.email;
       ui.toast(known ? 'Ta connexion au compte en ligne FinPilot a expiré (ce n\'est pas le coffre). Remets le mot de passe de ton compte une fois pour choisir une formule.' : 'Crée ton compte FINPILOT en ligne pour choisir une formule. Tes données restent chiffrées.', 'info'); nav('/parametres?tab=synchro'); return; }
-    setPick(code); setPending(null); setDone(false); setHint('');
+    setPick(code); setPending(null); setDone(false); setHint(''); setSeats(false); setPeople(Math.max(5, sub?.people ?? 5));
   };
+  const openSeats = () => { setPick('famille'); setPending(null); setDone(false); setHint(''); setSeats(true); setPeople(Math.min(30, nowPeople + 1)); };
+  const wantSeats = params.get('places');
+  useEffect(() => {
+    if (!wantSeats || !sub) return;
+    const next = new URLSearchParams(params); next.delete('places'); setParams(next, { replace: true });
+    if (sub.plan === 'famille' && ['active', 'trialing', 'grace'].includes(sub.status)) openSeats();
+  }, [wantSeats, sub]); // eslint-disable-line
   // Venu d'une fonction réservée (« Activer l'offre ») : on ouvre directement la bonne formule.
   const wantedPlan = params.get('formule');
   useEffect(() => {
@@ -161,7 +182,9 @@ export default function Abonnement() {
     const trial = canTrial(pick);
     setBusy(true);
     try {
-      const r = await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial, return_to: returnTo() }) });
+      const r = seats
+        ? await api('/billing/seats/', { method: 'POST', body: JSON.stringify({ people, phone, method, return_to: returnTo() }) })
+        : await api('/billing/subscribe/', { method: 'POST', body: JSON.stringify({ plan: pick, cycle, country, phone, method, promo, trial, return_to: returnTo(), ...(pick === 'famille' ? { people } : {}) }) });
       if (r.instructions?.redirect_url) { window.location.href = r.instructions.redirect_url; return; }
       if (r.payment) { setPending(r.payment); setHint(r.instructions?.hint || ''); }
       else { setDone(true); await load(); }
@@ -173,7 +196,7 @@ export default function Abonnement() {
     try { await api(`/payments/${pending.reference}/simulate/`, { method: 'POST', body: '{}' }); setPending(null); setDone(true); await load(); }
     catch (e) { ui.toast((e as Error).message, 'err'); }
   };
-  const close = () => { setPick(null); setPending(null); setDone(false); };
+  const close = () => { setPick(null); setPending(null); setDone(false); setSeats(false); };
   const opLabel = methods.find((m) => m.code === method)?.label ?? 'Mobile Money';
 
   return (
@@ -192,6 +215,12 @@ export default function Abonnement() {
         </div>
         {current !== 'decouverte' && <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Active</span>}
       </div>
+      {own === 'famille' && sub?.people && (
+        <div className="soft mt-3 flex items-center justify-between gap-3 rounded-3xl bg-white p-4 dark:bg-panel">
+          <div className="text-sm"><b>{sub.people} personnes</b> dans ta famille<div className="text-xs text-slate-500">5 comprises, puis 50 F par mois par personne</div></div>
+          <Button size="sm" onClick={openSeats}>Changer</Button>
+        </div>
+      )}
 
       <div className="mt-4 grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/60 p-1 dark:bg-white/5" role="tablist">
         <button role="tab" aria-selected={cycle === 'monthly'} onClick={() => setCycle('monthly')} className={cx('rounded-xl py-2 text-sm font-bold', cycle === 'monthly' ? 'bg-white shadow-sm dark:bg-panel' : 'text-slate-500 dark:text-slate-400')}>Mensuel</button>
@@ -200,7 +229,7 @@ export default function Abonnement() {
 
       <div className="mt-5 space-y-5">
         {PLANS.map((p, i) => {
-          const price = priceOf(p.code);
+          const price = p.code === 'famille' ? famPrice(cycle, own === 'famille' ? nowPeople : 5) : priceOf(p.code);
           const best = p.code === 'essentiel';
           return (
             <div key={p.code} className={cx('relative rounded-3xl bg-white p-5 dark:bg-panel', best ? 'ring-2 ring-brand-500' : 'soft')}>
@@ -252,13 +281,13 @@ export default function Abonnement() {
         <div className="mt-3 text-center"><Button variant="ghost" onClick={async () => { if (!(await ui.confirm({ title: 'Arrêter à l\'échéance ?', text: 'Ta formule reste active jusqu\'à la fin de la période déjà payée.' }))) return; await api('/billing/cancel/', { method: 'POST', body: '{}' }); ui.toast('Arrêt programmé à l\'échéance'); load(); }}>Arrêter à l'échéance</Button></div>
       )}
 
-      <Modal open={!!picked} onClose={close} title={picked ? `${picked.name} · ${cycle === 'yearly' ? 'annuel' : 'mensuel'}` : ''}>
+      <Modal open={!!picked} onClose={close} title={seats ? 'Personnes dans ta famille' : picked ? `${picked.name} · ${cycle === 'yearly' ? 'annuel' : 'mensuel'}` : ''}>
         {picked && done ? (
           <div className="py-4 text-center">
             <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Check size={38} /></span>
-            <h3 className="mt-5 text-xl font-extrabold">Bienvenue dans {picked.name} !</h3>
-            <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{sub?.expires_at ? `Ta formule est active jusqu'au ${when(sub.expires_at)}.` : 'Ta formule est active.'} Ton reçu est dans l'historique.</p>
-            {picked.code === 'famille' ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Créer ma famille</Button> : <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>}
+            <h3 className="mt-5 text-xl font-extrabold">{seats ? `${people} personnes` : `Bienvenue dans ${picked.name} !`}</h3>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{seats ? 'Tu peux inviter les nouvelles personnes dans la page Famille.' : sub?.expires_at ? `Ta formule est active jusqu'au ${when(sub.expires_at)}.` : 'Ta formule est active.'}{seats ? '' : ' Ton reçu est dans l\'historique.'}</p>
+            {picked.code === 'famille' && seats ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Aller à la famille</Button> : picked.code === 'famille' ? <Button variant="primary" className="mt-6 w-full" onClick={() => { close(); nav('/famille'); }}>Créer ma famille</Button> : <Button variant="primary" className="mt-6 w-full" onClick={close}>Super</Button>}
           </div>
         ) : picked && pending ? (
           <div className="py-4 text-center">
@@ -270,8 +299,20 @@ export default function Abonnement() {
           </div>
         ) : picked && (
           <div>
-            <div className="text-sm text-slate-500 dark:text-slate-400">{canTrial(picked.code) ? `${picked.trial} jours gratuits, sans payer maintenant. Ensuite ` : ''}<b className="num text-slate-800 dark:text-slate-100">{money(priceOf(picked.code))}</b> {cycle === 'yearly' ? 'par an' : 'par mois'}</div>
-            {!canTrial(picked.code) && <>
+            {picked.code === 'famille' && (
+              <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-slate-50 p-3 dark:bg-white/5">
+                <div className="text-sm"><b>Personnes</b><div className="text-xs text-slate-500">5 comprises, puis 50 F par mois chacune</div></div>
+                <div className="flex items-center gap-2">
+                  <button aria-label="Moins" className="h-9 w-9 rounded-xl bg-white text-lg font-bold ring-1 ring-slate-200 disabled:opacity-40 dark:bg-panel dark:ring-white/10" disabled={people <= 5} onClick={() => setPeople((n) => Math.max(5, n - 1))}>−</button>
+                  <span className="num w-8 text-center text-lg font-extrabold">{people}</span>
+                  <button aria-label="Plus" className="h-9 w-9 rounded-xl bg-white text-lg font-bold ring-1 ring-slate-200 disabled:opacity-40 dark:bg-panel dark:ring-white/10" disabled={people >= 30} onClick={() => setPeople((n) => Math.min(30, n + 1))}>+</button>
+                </div>
+              </div>
+            )}
+            {seats
+              ? <div className="text-sm text-slate-500 dark:text-slate-400">{people > nowPeople ? <>À payer maintenant : <b className="num text-slate-800 dark:text-slate-100">{F(seatCost)} F</b>{monthsLeft > 1 ? ` (${monthsLeft} mois restants)` : ''}. Ensuite {money(famPrice(sub?.cycle === 'yearly' ? 'yearly' : 'monthly', people))} {sub?.cycle === 'yearly' ? 'par an' : 'par mois'}.</> : people < nowPeople ? 'Moins de personnes : le prix baisse au prochain renouvellement.' : 'Choisis le nouveau nombre de personnes.'}</div>
+              : <div className="text-sm text-slate-500 dark:text-slate-400">{canTrial(picked.code) ? `${picked.trial} jours gratuits, sans payer maintenant. Ensuite ` : ''}<b className="num text-slate-800 dark:text-slate-100">{money(picked.code === 'famille' ? famPrice(cycle, people) : priceOf(picked.code))}</b> {cycle === 'yearly' ? 'par an' : 'par mois'}</div>}
+            {(seats ? people > nowPeople && seatCost > 0 : !canTrial(picked.code)) && <>
               <div className="mt-5 flex items-center justify-between gap-2"><span className="text-sm font-bold">Payer avec</span>
                 {countries.length > 1 && <Select className="!h-9 !w-auto text-xs" value={country} onChange={(e) => { setCountry(e.target.value); load(e.target.value).catch(() => {}); }} options={countries.map((c) => ({ value: c.code, label: c.name }))} />}
               </div>
@@ -284,12 +325,18 @@ export default function Abonnement() {
               {method === 'card'
                 ? <p className="mt-4 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">Visa, Mastercard, carte MTN ou autre carte prépayée. Tu tapes ta carte sur la page sécurisée de notre partenaire de paiement : FINPILOT ne voit jamais son numéro.</p>
                 : <Field label={`Numéro ${opLabel}`} className="mt-4"><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={`${dial} 01 97 12 34 56`} /></Field>}
-              {showPromo ? <Field label="Code de réduction" className="mt-3"><Input value={promo} onChange={(e) => setPromo(e.target.value)} /></Field>
-                : <button className="mt-3 text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setShowPromo(true)}>J'ai un code de réduction</button>}
+              {!seats && (showPromo ? <Field label="Code de réduction" className="mt-3"><Input value={promo} onChange={(e) => setPromo(e.target.value)} /></Field>
+                : <button className="mt-3 text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setShowPromo(true)}>J'ai un code de réduction</button>)}
             </>}
+            {seats ? (
+              <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || people === nowPeople || (people > nowPeople && seatCost > 0 && (!method || (method !== 'card' && !phone)))} icon={<Lock size={18} />} onClick={choose}>
+                {people > nowPeople && seatCost > 0 ? `Payer ${F(seatCost)} F${method === 'card' ? ' par carte' : ''}` : 'Enregistrer'}
+              </Button>
+            ) : (
             <Button variant="primary" className="mt-5 h-14 w-full text-base" disabled={busy || (!canTrial(picked.code) && (!method || (method !== 'card' && !phone)))} icon={<Lock size={18} />} onClick={choose}>
-              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(priceOf(picked.code))}${method === 'card' ? ' par carte' : ''}`}
+              {canTrial(picked.code) ? 'Commencer l\'essai' : `Payer ${money(picked.code === 'famille' ? famPrice(cycle, people) : priceOf(picked.code))}${method === 'card' ? ' par carte' : ''}`}
             </Button>
+            )}
             <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">{method === 'card' ? 'Paiement sécurisé par FedaPay. Ta banque peut te demander un code de confirmation.' : 'Aucun prélèvement sans ta validation sur ton téléphone.'}</p>
           </div>
         )}

@@ -166,7 +166,7 @@ def billing_subscribe(request):
         request.user, str(request.data.get("plan", "")), str(request.data.get("cycle", "monthly")),
         str(request.data.get("country", "") or profile_of(request.user).country_id or ""),
         str(request.data.get("promo", "")), str(request.data.get("phone", "")), str(request.data.get("method", "")),
-        trial=bool(request.data.get("trial")),
+        trial=bool(request.data.get("trial")), people=request.data.get("people"),
     )
     if err:
         return _err(err, 409 if "déjà" in err else 400)
@@ -176,6 +176,22 @@ def billing_subscribe(request):
         if err:
             return _err(err, 502)
     return Response(result, status=201)
+
+
+@api_view(["POST"])
+def billing_seats(request):
+    """Formule Famille : changer le nombre de personnes (ajouter des places se paie, en retirer est immédiat)."""
+    from .platform_ops import change_seats
+    result, err = change_seats(request.user, request.data.get("people"), str(request.data.get("phone", "")), str(request.data.get("method", "")))
+    if err:
+        return _err(err)
+    if result.get("payment"):
+        tx = MoneyTx.objects.select_related("provider").get(reference=result["payment"]["reference"])
+        err = _card_redirect(request, tx, result)
+        if err:
+            return _err(err, 502)
+        return Response(result, status=201)
+    return Response(result)
 
 
 def _card_redirect(request, tx, result) -> str:

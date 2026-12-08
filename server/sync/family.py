@@ -110,10 +110,17 @@ def _public(fam: Family, user, owner: bool):
     members = [{"email": display(fam.owner), "status": "active", "owner": True}]
     members += [{"email": m.email, "status": m.status, "owner": False} for m in fam.members.order_by("invited_at")]
     return {"id": fam.id, "name": fam.name, "owner": owner, "owner_email": display(fam.owner), "me": display(user),
-            "members": members, "max": MAX_PEOPLE, "payload": fam.payload, "active": own_plan_has_family(fam.owner),
+            "members": members, "max": people_max(fam), "payload": fam.payload, "active": own_plan_has_family(fam.owner),
             "limits": fam.limits or {}, "limit_periods": fam.limit_periods or {}, "spent_today": spent_today(fam, user),
             "managers": fam.managers or [], "limit_managers": fam.limit_managers or [], "currency": fam.currency, "names": fam.names or {}, "can_set_limits": can_set_limits(fam, user),
             "suspended": {"at": fam.suspended_at, "by": fam.suspended_by} if fam.suspended_at else None}
+
+
+def people_max(fam) -> int:
+    """5 personnes, plus les places ajoutées à la formule Famille du créateur."""
+    from .platform_ops import FAMILY_BASE, family_extra
+    sub = Subscription.objects.select_related("plan").filter(user=fam.owner).exclude(status="cancelled").order_by("-id").first()
+    return FAMILY_BASE + family_extra(sub)
 
 
 def can_set_limits(fam, user) -> bool:
@@ -291,8 +298,9 @@ def members(request):
         return _err("Ta formule Famille n'est plus active.", 403)
     if FamilyMember.objects.filter(family=fam, email__iexact=email).exists():
         return _err("Cette personne est déjà invitée.", 409)
-    if fam.members.count() + 1 >= MAX_PEOPLE:
-        return _err(f"La formule Famille compte {MAX_PEOPLE} personnes au plus.", 409)
+    top = people_max(fam)
+    if fam.members.count() + 1 >= top:
+        return Response({"detail": f"Ta famille est complète ({top} personnes). Ajoute des places dans « Ma formule » : 50 F par mois par personne.", "code": "full"}, status=409)
     U = get_user_model()
     other = U.objects.filter(username=email).first() or U.objects.filter(email__iexact=email).first()
     if other and (Family.objects.filter(owner=other).exists() or FamilyMember.objects.filter(user=other, status="active").exists()):

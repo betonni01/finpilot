@@ -105,16 +105,17 @@ html.dark .chat-doc { background: rgba(255, 255, 255, 0.06); }
 .chat-doc-dl { display: grid; width: 30px; height: 30px; flex-shrink: 0; place-items: center; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--c-muted); color: var(--c-muted); }
 
 /* Vocal : lecture, onde avec position, durée, vitesse */
-.chat-voice { display: flex; width: 290px; max-width: 100%; align-items: center; gap: 8px; padding: 4px 2px 0 0; }
+/* Tout sur une même ligne : avatar, bouton lecture et ondes centrés ensemble ; durée et vitesse en dessous des ondes. */
+.chat-voice { display: flex; width: 100%; min-width: 290px; max-width: 100%; align-items: flex-start; gap: 8px; padding: 4px 2px 0 0; }
 .chat-voice-av { position: relative; display: grid; width: 40px; height: 40px; flex-shrink: 0; place-items: center; border-radius: 999px; background: #dfe5e7; color: #54656f; }
 .chat-voice.out .chat-voice-av { order: 3; background: #00a884; color: #fff; }
 .chat-voice.note .chat-voice-av { order: 3; background: #f59e0b; color: #fff; }
 html.dark .chat-voice-av { background: #374248; color: #aebac1; }
-.chat-voice-play { display: grid; width: 34px; height: 34px; flex-shrink: 0; place-items: center; border: 0; border-radius: 999px; background: transparent; color: #54656f; cursor: pointer; }
+.chat-voice-play { display: grid; width: 34px; height: 34px; margin-top: 3px; flex-shrink: 0; place-items: center; border: 0; border-radius: 999px; background: transparent; color: #54656f; cursor: pointer; }
 html.dark .chat-voice-play { color: #aebac1; }
 .chat-voice-play:hover { background: rgba(0, 0, 0, 0.06); }
 .chat-voice-play:disabled { opacity: 0.4; cursor: default; }
-.chat-voice-mid { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.chat-voice-mid { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; padding-top: 6px; }
 .chat-wave { position: relative; display: flex; height: 28px; align-items: center; gap: 2px; cursor: pointer; touch-action: none; outline: none; }
 .chat-wave:focus-visible { box-shadow: 0 0 0 2px var(--c-accent); border-radius: 4px; }
 .chat-wave i { flex: 1; min-width: 2px; border-radius: 2px; background: var(--c-wave); transition: background 0.12s; }
@@ -132,6 +133,6 @@ html.dark .chat-speed { background: rgba(255, 255, 255, 0.08); }
 
 @media (max-width: 640px) {
   .chat-bubble { max-width: 86%; }
-  .chat-voice { width: 250px; }
+  .chat-voice { min-width: 240px; }
   .chat-media-item, .chat-media.n1 .chat-media-item { min-width: 150px; }
 }

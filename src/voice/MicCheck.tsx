@@ -47,7 +47,7 @@ export function MicCheck() {
     else {
       const res = await new Promise<Row>((resolve) => {
         const C = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-        const r = new C(); r.lang = 'fr-FR'; r.interimResults = true; r.continuous = true;
+        const r = new C(); r.lang = 'fr-FR'; r.interimResults = true; r.continuous = !/Android/i.test(navigator.userAgent);
         let heard = '', err = '';
         r.onresult = (e: any) => { heard = Array.from(e.results as ArrayLike<any>).map((x: any) => x[0].transcript).join(' '); };
         r.onerror = (e: any) => { err = e.error; };

@@ -20,6 +20,7 @@ declare const __SINGLE__: boolean;
 type SR = any;
 const SRClass = (): SR | null => (typeof window === 'undefined' ? null : (window as SR).SpeechRecognition || (window as SR).webkitSpeechRecognition || null);
 export const browserSttSupported = () => !!SRClass();
+const isAndroid = () => typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 export const localSttSupported = () => !__SINGLE__ && typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
 export const micSupported = () => browserSttSupported() || localSttSupported();
 
@@ -66,8 +67,9 @@ function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
   const C = SRClass();
   const r = new C();
   const settled = track(r);
-  // Continu : Chrome coupe souvent la phrase au premier silence si continuous est faux, et perd le dernier résultat.
-  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = true;
+  // Continu sur ordinateur : Chrome coupe souvent la phrase au premier silence si continuous est faux.
+  // Sur Android, le mode continu de Chrome renvoie souvent du silence (aucun texte) : une phrase à la fois.
+  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = !isAndroid();
   // Plusieurs propositions : si la première n'a pas de sens (« zen 500 »), une autre peut en avoir (« zém 500 »).
   r.maxAlternatives = 3;
   let final = '', interim = '', done = false;
@@ -141,7 +143,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
     r = new C();
     const settled = track(r);
     r.onstart = () => onLive?.(true);
-    r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
+    r.lang = 'fr-FR'; r.continuous = !isAndroid(); r.interimResults = true; r.maxAlternatives = 3;
     let woke: string | null = null;
     let settle: ReturnType<typeof setTimeout> | undefined;
     const fire = () => { if (stopped || woke === null) return; stopped = true; clearTimeout(settle); try { r.abort(); } catch { /* */ } onWake(woke); };

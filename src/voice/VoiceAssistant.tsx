@@ -53,7 +53,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       (after) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text: after.length > 2 ? after : undefined, woke: true })),
       (why) => {
         setWake(false);
-        ui.toast(why === 'not-allowed' ? `${ASSISTANT_NAME} ne peut pas écouter son nom : autorise le micro pour FinPilot dans les réglages du navigateur. Tu peux toujours toucher le micro en haut.` : `${ASSISTANT_NAME} ne peut pas écouter son nom sur ce téléphone. Touche le micro en haut pour lui parler.`, 'err');
+        ui.toast(why === 'not-allowed' ? `${ASSISTANT_NAME} ne peut pas écouter son nom : autorise le micro pour FinPilot dans les réglages du navigateur. Tu peux toujours toucher le micro en haut.` : why === 'network' ? `Sur ce téléphone, le service d'écoute du navigateur ne répond pas : ${ASSISTANT_NAME} ne peut pas entendre son nom. Touche le micro en haut, il t'écoutera avec la reconnaissance de l'appareil.` : `${ASSISTANT_NAME} ne peut pas écouter son nom sur ce téléphone. Touche le micro en haut pour lui parler.`, 'err');
       },
       setAwake,
     );

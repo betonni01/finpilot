@@ -54,7 +54,15 @@ const networkMessage = () => (typeof navigator !== 'undefined' && navigator.onLi
   ? ERRORS.network
   : "Le service d'écoute du navigateur ne répond pas pour l'instant. Touche le micro pour réessayer, ou écris ta phrase.");
 
-function listenBrowser(h: ListenHandlers): Listener {
+/**
+ * Le service d'écoute du navigateur est parfois indisponible sur un téléphone (Chrome Android passe par l'appli Google,
+ * absente, désactivée ou bloquée) : il répond « network » alors qu'Internet marche. En mode automatique, on bascule
+ * alors sur la reconnaissance de l'appareil (Whisper) pour le reste de la session.
+ */
+let browserBroken = false;
+export const browserSttBroken = () => browserBroken;
+
+function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
   const C = SRClass();
   const r = new C();
   const settled = track(r);
@@ -83,6 +91,7 @@ function listenBrowser(h: ListenHandlers): Listener {
   r.onerror = (e: SR) => {
     if (e.error === 'aborted' || e.error === 'no-speech') return;
     done = true; clearTimeout(quiet);
+    if ((e.error === 'network' || e.error === 'service-not-allowed') && !final && !interim && onBroken?.()) return;
     const m = e.error === 'network' ? networkMessage() : ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`;
     if (m) h.onError(m);
     h.onState?.('idle');
@@ -124,7 +133,7 @@ export const wakeSupported = () => browserSttSupported();
  */
 export function listenForWake(onWake: (after: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void): Listener {
   const C = SRClass();
-  let stopped = false, fails = 0;
+  let stopped = false, fails = 0, heardOnce = false;
   let r: SR = null;
   let restart: ReturnType<typeof setTimeout> | undefined;
   const run = () => {
@@ -137,7 +146,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
     let settle: ReturnType<typeof setTimeout> | undefined;
     const fire = () => { if (stopped || woke === null) return; stopped = true; clearTimeout(settle); try { r.abort(); } catch { /* */ } onWake(woke); };
     r.onresult = (e: SR) => {
-      fails = 0;
+      fails = 0; heardOnce = true;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const res = e.results[i];
         for (let k = 0; k < Math.min(3, res.length ?? 1); k++) {
@@ -153,7 +162,11 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
     };
     r.onerror = (e: SR) => {
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { stopped = true; onLive?.(false); onFatal(e.error); return; }
-      if (e.error === 'network') fails++;
+      if (e.error === 'network') {
+        fails++;
+        // Le service d'écoute ne répond jamais sur ce téléphone : on arrête et on le dit, au lieu d'écouter dans le vide.
+        if (!heardOnce && fails >= 3) { browserBroken = true; stopped = true; onLive?.(false); onFatal('network'); }
+      }
     };
     // Chrome renvoie parfois « network » en continu quand personne ne parle : on espace les relances au lieu d'insister.
     r.onend = () => { if (woke !== null) { fire(); return; } if (!stopped) restart = setTimeout(run, fails > 2 ? 15000 : fails ? 3000 : 300); };
@@ -321,7 +334,12 @@ export function resolveEngine(prefs: VoicePrefs): 'browser' | 'local' | null {
 export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
   const e = resolveEngine(prefs);
   if (!e) { h.onError(prefs.engine === 'browser' ? "La reconnaissance du navigateur n'est pas disponible ici." : "La reconnaissance privée n'est pas disponible sur cet appareil. Tu peux choisir « Navigateur » dans les paramètres, en sachant que l'audio sort alors de l'appareil."); return null; }
-  return e === 'browser' ? listenBrowser(h) : listenLocal(h, prefs);
+  if (e === 'local') return listenLocal(h, prefs);
+  if (prefs.engine !== 'auto' || !localSttSupported()) return listenBrowser(h);
+  if (browserBroken) return listenLocal(h, prefs);
+  let cur: Listener;
+  cur = listenBrowser(h, () => { browserBroken = true; cur = listenLocal(h, prefs); return true; });
+  return { stop: () => cur.stop(), abort: () => cur.abort() };
 }
 
 // ------------------------------------------------------------------ synthèse vocale

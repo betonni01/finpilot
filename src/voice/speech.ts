@@ -217,6 +217,21 @@ function getWorker() {
   }
   return worker;
 }
+/** Modèles déjà sur l'appareil : sur téléphone, Pito les préfère au service d'écoute de Google ou d'Apple. */
+const localReady = new Set<string>();
+export const isPhone = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+/**
+ * Sur téléphone, en mode automatique : repère le modèle déjà téléchargé, sinon le télécharge en arrière-plan
+ * (une seule fois, pas sur données mobiles ni en mode économie de données).
+ */
+export async function prepareLocalOnPhone(prefs: VoicePrefs): Promise<void> {
+  if (!prefs.enabled || prefs.engine !== 'auto' || !isPhone() || !localSttSupported()) return;
+  if (await isLocalModelCached(prefs.model)) { localReady.add(prefs.model); return; }
+  const c = (navigator as Navigator & { connection?: { type?: string; saveData?: boolean } }).connection;
+  if (navigator.onLine === false || c?.saveData || c?.type === 'cellular') return;
+  await loadLocalModel(prefs.model, prefs.allowRemoteModel).catch(() => {});
+}
+
 /** Charge (et télécharge au premier usage) le modèle de reconnaissance privée. */
 export function loadLocalModel(model: string, allowRemote: boolean): Promise<void> {
   if (ready && readyModel === model) return ready;
@@ -224,7 +239,7 @@ export function loadLocalModel(model: string, allowRemote: boolean): Promise<voi
   ready = new Promise<void>((res, rej) => {
     const w = getWorker();
     const h = (e: MessageEvent) => {
-      if (e.data.type === 'ready') { w.removeEventListener('message', h); res(); }
+      if (e.data.type === 'ready') { w.removeEventListener('message', h); localReady.add(model); res(); }
       if (e.data.type === 'error' && e.data.id == null) { w.removeEventListener('message', h); ready = null; rej(new Error(explainLoadError(e.data.message))); }
     };
     w.addEventListener('message', h);
@@ -302,7 +317,7 @@ function listenLocal(h: ListenHandlers, prefs: VoicePrefs): Listener {
         const hot = rms > Math.max(0.01, noise * 2.6);
         if (hot) { lastVoice = now; heard = true; }
         // Un silence un peu long, pour ne pas couper une phrase au milieu d'une pause.
-        const endSilence = heard && now - lastVoice > 1700 && now - t0 > 800;
+        const endSilence = heard && now - lastVoice > 1100 && now - t0 > 800;
         if (endSilence || now - t0 > 22000 || (!heard && now - t0 > 6500)) return stop();
         requestAnimationFrame(tick);
       };
@@ -342,7 +357,8 @@ export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
   if (!e) { h.onError(prefs.engine === 'browser' ? "La reconnaissance du navigateur n'est pas disponible ici." : "La reconnaissance privée n'est pas disponible sur cet appareil. Tu peux choisir « Navigateur » dans les paramètres, en sachant que l'audio sort alors de l'appareil."); return null; }
   if (e === 'local') return listenLocal(h, prefs);
   if (prefs.engine !== 'auto' || !localSttSupported()) return listenBrowser(h);
-  if (browserBroken) return listenLocal(h, prefs);
+  // Téléphone avec le modèle sur place : écoute du téléphone lui-même, sans dépendre de Google ni d'Apple.
+  if (browserBroken || (isPhone() && localReady.has(prefs.model))) return listenLocal(h, prefs);
   let cur: Listener;
   cur = listenBrowser(h, () => {
     browserBroken = true;

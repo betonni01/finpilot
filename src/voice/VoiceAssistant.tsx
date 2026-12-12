@@ -14,7 +14,7 @@ import { convertBetween, createDebt, deleteTx, executeOccurrence, newTx, recordD
 import { pendingOccurrences } from '../engine/recurrence';
 import { addDays } from '../engine/date';
 import { uid } from '../db/db';
-import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, micSupported, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
+import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
 import { activeProfile } from '../db/profiles';
 import type { Budget, Goal, Rule, Tx } from '../engine/types';
 
@@ -36,6 +36,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     window.addEventListener('finpilot-voice-prefs', read);
     document.addEventListener('visibilitychange', vis);
     return () => { window.removeEventListener('finpilot-voice-prefs', read); document.removeEventListener('visibilitychange', vis); };
+  }, []);
+  // Sur téléphone : préparer l'écoute du téléphone lui-même (modèle téléchargé une fois, en Wi-Fi), quelques secondes après l'ouverture.
+  useEffect(() => {
+    const t = setTimeout(() => { getVoicePrefs().then(prepareLocalOnPhone).catch(() => {}); }, 6000);
+    return () => clearTimeout(t);
   }, []);
   // Sur téléphone, le navigateur n'ouvre le micro qu'après un geste : on attend le premier toucher sur l'app.
   const [armed, setArmed] = useState(false);

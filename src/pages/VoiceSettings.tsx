@@ -41,7 +41,7 @@ export function VoiceSettings() {
     finally { off(); setDl(null); }
   }
   const engines: { v: Engine; icon: JSX.Element; t: string; d: string; ok: boolean }[] = [
-    { v: 'auto', icon: <Mic size={18} />, t: 'Automatique', d: 'Reconnaissance du navigateur, immédiate, tant qu\'il y a Internet. Sinon, le modèle sur l\'appareil.', ok: browserSttSupported() || localSttSupported() },
+    { v: 'auto', icon: <Mic size={18} />, t: 'Automatique', d: 'Sur téléphone : l\'écoute du téléphone lui-même (modèle téléchargé une fois en Wi-Fi), sans dépendre de Google ni d\'Apple. Sur ordinateur : la reconnaissance du navigateur.', ok: browserSttSupported() || localSttSupported() },
     { v: 'browser', icon: <Globe size={18} />, t: 'Navigateur', d: 'Rapide et sans téléchargement. Avec Chrome, l\'audio est en général transcrit par les serveurs de Google ; nécessite souvent Internet.', ok: browserSttSupported() },
     { v: 'local', icon: <ShieldCheck size={18} />, t: 'Privée, sur l\'appareil', d: 'Modèle Whisper exécuté dans l\'application : l\'audio ne quitte jamais l\'appareil, fonctionne hors connexion après le premier téléchargement.', ok: localSttSupported() },
   ];

@@ -801,8 +801,15 @@ def _settle(tx: MoneyTx, status: str, provider_ref="", actor=None, reason=""):
             tx.status = "failed"
             tx.save(update_fields=["duplicate_of", "status"])
             return tx
+    was = tx.status
     tx.provider_ref = provider_ref or tx.provider_ref
     tx.status = status
+    if status == "refunded" and was == "succeeded":
+        # Remboursé : la formule ou les places payées par ce paiement sont retirées (sinon : payer, se faire rembourser, garder).
+        tx.save()
+        _revoke(tx)
+        audit(None, "payment.refund", "payment", tx.reference, after={"status": status}, reason=reason)
+        return tx
     if status == "succeeded":
         tx.confirmed_at = timezone.now()
         tx.save()
@@ -861,6 +868,29 @@ def _activate(tx: MoneyTx):
     notify(tx.user, "renewal", {"plan": sub.plan.name, "until": end.date().isoformat(), "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé"})
 
 
+def _revoke(tx: MoneyTx):
+    sub = tx.subscription if tx.subscription_id else None
+    if not sub or sub.source != "paid":
+        return
+    now = timezone.now()
+    if tx.kind == "seats" and tx.group_ref.startswith("seats:"):
+        old = sub.extra_seats
+        sub.extra_seats = max(0, old - int(tx.group_ref[6:] or 0))
+        sub.save(update_fields=["extra_seats"])
+        SubscriptionEvent.objects.create(subscription=sub, kind="refund", old=str(FAMILY_BASE + old), new=str(FAMILY_BASE + sub.extra_seats))
+        return
+    if tx.kind != "subscription":
+        return
+    old = sub.current_period_end
+    if old:
+        # La période achetée par ce paiement est retirée de la fin de l'abonnement.
+        sub.current_period_end = old - (add_cycle(now, tx.cycle or "monthly") - now)
+    if not sub.current_period_end or sub.current_period_end <= now:
+        sub.status, sub.grace_until = "expired", None
+    sub.save(update_fields=["current_period_end", "status", "grace_until"])
+    SubscriptionEvent.objects.create(subscription=sub, kind="refund", old=old.isoformat() if old else "", new=sub.status)
+
+
 # Formule Famille : 5 personnes comprises, puis 50 F par mois (500 F par an) par personne ajoutée, 30 personnes au plus.
 FAMILY_BASE = 5
 FAMILY_MAX = 30
@@ -911,10 +941,34 @@ def quote_subscription(user, plan_code, cycle, country, promo_code, people=None)
             if people < family_in_use(user):
                 return None, None, None, f"Ta famille compte déjà {family_in_use(user)} personnes (invitations comprises)."
             extra = people - FAMILY_BASE
+    from django.core.cache import cache
+    key = f"promo-miss:{user.pk}"
+    if promo_code and cache.get(key, 0) >= PROMO_MISSES_PER_HOUR:
+        return None, None, None, "Trop de codes de réduction essayés. Réessaie dans une heure."
     amount, promo, err = apply_promo(row.amount + extra * seat_price(row), row.currency, plan, promo_code)
     if err:
+        if promo_code and not promo:
+            # Deviner les codes (NOEL2026, PROMO50…) : 10 essais ratés par heure et par compte.
+            cache.add(key, 0, 3600)
+            try:
+                cache.incr(key)
+            except ValueError:
+                cache.set(key, 1, 3600)
         return None, None, None, err
     return plan, row, (amount, promo, extra), ""
+
+
+PROMO_MISSES_PER_HOUR = 10
+
+
+def trial_mark(email: str) -> str:
+    """Empreinte de l'adresse (sans « +étiquette », sans points chez Gmail) : gardée après la suppression du compte,
+    elle empêche de reprendre un essai gratuit en recréant le compte. L'adresse elle-même n'est pas gardée."""
+    local, _, domain = (email or "").strip().lower().partition("@")
+    local = local.split("+", 1)[0]
+    if domain in ("gmail.com", "googlemail.com"):
+        local, domain = local.replace(".", ""), "gmail.com"
+    return hmac.new(settings.SECRET_KEY.encode(), f"{local}@{domain}".encode(), hashlib.sha256).hexdigest()[:64]
 
 
 def held_plan(user):
@@ -939,6 +993,11 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
     if not prof.country_id:
         prof.country_id = country
         prof.save(update_fields=["country"])
+    mark = trial_mark(user.email)
+    if trial and plan.trial_days and not prof.trialed and AuditLog.objects.filter(action="trial.taken", target_id=mark).exists():
+        # Compte supprimé puis recréé avec la même adresse : l'essai gratuit a déjà été donné.
+        prof.trialed = True
+        prof.save(update_fields=["trialed"])
     if trial and plan.trial_days and not prof.trialed and amount > 0:
         end = timezone.now() + timedelta(days=plan.trial_days)
         sub = current_subscription(user) or Subscription(user=user, payer_email=user.email, started_at=timezone.now())
@@ -949,6 +1008,7 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         sub.save()
         prof.trialed = True
         prof.save(update_fields=["trialed"])
+        audit(None, "trial.taken", "email", mark)
         SubscriptionEvent.objects.create(subscription=sub, kind="trial", new=end.date().isoformat())
         return {"trial": True, "subscription": sub_public(sub)}, ""
     if promo and not take_promo(promo):

@@ -6,6 +6,7 @@ import hmac
 from django.conf import settings
 import hashlib
 import io
+import re
 import logging
 
 from django.contrib.auth import get_user_model, password_validation
@@ -345,7 +346,7 @@ def payment_declare(request):
     tx = MoneyTx.objects.create(
         reference=new_reference(),
         user=request.user, payer_email=request.user.email, kind=kind, fund="platform" if kind == "subscription" else "group",
-        status="declared", amount=amount, currency=str(request.data.get("currency", "XOF")), country=country,
+        status="declared", amount=amount, currency=re.sub(r"[^A-Z]", "", str(request.data.get("currency", "XOF")).upper())[:3] or "XOF", country=country[:2],
         phone=str(request.data.get("phone", ""))[:24], label=str(request.data.get("label", "Paiement hors application"))[:80],
         group_ref=str(request.data.get("group_ref", ""))[:64], declared=True, provider_ref=str(request.data.get("provider_ref", ""))[:80],
     )
@@ -430,6 +431,18 @@ def payment_hook(request, code):
     mapped = {"success": "succeeded", "succeeded": "succeeded", "failed": "failed", "cancelled": "cancelled", "pending": "pending"}.get(status)
     if not mapped:
         return _err("Statut inconnu.")
+    if mapped == "succeeded":
+        # Un paiement confirmé pour un autre montant ou une autre devise que prévu n'active rien : on le met en litige.
+        try:
+            paid = int(request.data["amount"]) if "amount" in request.data else tx.amount
+        except (TypeError, ValueError):
+            paid = -1
+        cur = str(request.data.get("currency", tx.currency)).upper()
+        if paid != tx.amount or cur != tx.currency.upper():
+            tx.disputed, tx.dispute_note = True, f"Montant notifié {paid} {cur}, attendu {tx.amount} {tx.currency}."[:300]
+            tx.save(update_fields=["disputed", "dispute_note"])
+            audit(None, "payment.mismatch", "payment", tx.reference, after={"paid": paid, "currency": cur})
+            return Response({"ok": True, "status": tx.status, "disputed": True})
     if mapped != "pending":
         settle(tx, mapped, provider_ref=str(request.data.get("provider_ref", ""))[:80])
     tx.refresh_from_db()
@@ -933,8 +946,6 @@ def pilot_payment_action(request, ref):
         if tx.status != "succeeded":
             return _err("Seuls les paiements confirmés se remboursent.")
         settle(tx, "refunded", reason=reason)
-        tx.status = "refunded"
-        tx.save(update_fields=["status"])
     elif action == "verify":
         if tx.status != "declared":
             return _err("Ce paiement n'est pas une déclaration à vérifier.")

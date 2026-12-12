@@ -113,6 +113,12 @@ def _payout(s: PotSpend):
         s.save(update_fields=["provider_ref", "updated_at"])
         card._call(s.provider, "PUT", "/payouts/start", {"payouts": [{"id": int(created["id"])}]})
     except (CardError, ValueError, TypeError) as e:
+        if s.provider_ref:
+            # L'envoi existe déjà chez FedaPay : il est peut-être parti. On ne rend pas l'argent à la cagnotte
+            # (sinon il pourrait être dépensé deux fois) ; son vrai statut est relu plus tard.
+            s.error = str(e)[:200]
+            s.save(update_fields=["error", "updated_at"])
+            return
         # Envoi non parti : l'argent redevient disponible dans la cagnotte.
         s.status, s.error = "failed", str(e)[:200]
         s.save(update_fields=["status", "error", "updated_at"])

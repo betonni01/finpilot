@@ -116,7 +116,9 @@ export function askMore(L: Ledger, question: string): Answer | null {
   if (/\b(?:tontines?|cotisations?)\b/.test(q) && L.s.cotisations.some((c) => !c.archived) && !/depuis|cette annee|mois dernier|en moyenne/.test(q)) return null;
 
   // Quand arrive l'argent
-  if (/quand (?:est ce que )?(?:tombe|arrive|vient|rentre|aurai je|j'aurai|je touche|je recois)|prochain (?:salaire|revenu|virement)|(?:salaire|paie|paye) (?:arrive|tombe|vient|rentre)|c'est quand (?:la paie|le salaire|mon salaire)/.test(q)) {
+  // « combien je peux dépenser jusqu'à mon prochain salaire » parle de ce qu'on peut dépenser, pas de la date du salaire.
+  const canSpend = /(?:peux|puis|pourrai|pourrais|peut) (?:encore )?depenser|depenser combien|budget (?:par|du) jour|reste a depenser/.test(q);
+  if (!canSpend && /quand (?:est ce que )?(?:tombe|arrive|vient|rentre|aurai je|j'aurai|je touche|je recois)|prochain (?:salaire|revenu|virement)|(?:salaire|paie|paye) (?:arrive|tombe|vient|rentre)|c'est quand (?:la paie|le salaire|mon salaire)/.test(q)) {
     const nx = L.nextCertainIncome();
     if (!nx) return { text: ['Aucun revenu prévu. Ajoute ton salaire comme opération qui revient chaque mois, et je saurai te le dire.'], level: 'info', actions: [{ label: 'Ajouter un revenu prévu', to: '/engagements' }] };
     const days = diffDays(nx.date, L.ref);
@@ -124,7 +126,7 @@ export function askMore(L: Ledger, question: string): Answer | null {
   }
 
   // Combien par jour jusqu'à la paie
-  if (/par jour|chaque jour|jusqu'(?:au|a la|a ma) (?:salaire|paie|paye|fin du mois)|jusqu'a la fin du mois|combien (?:je peux|puis je|peux je) (?:encore )?depenser|je peux depenser combien/.test(q) && /combien|peux|reste|depenser|budget/.test(q)) {
+  if ((canSpend || /par jour|chaque jour|jusqu'(?:au|a la|a ma|a mon) (?:prochain )?(?:salaire|paie|paye|fin du mois)|jusqu'a la fin du mois|combien (?:je peux|puis je|peux je) (?:encore )?depenser|je peux depenser combien/.test(q)) && /combien|peux|reste|depenser|budget/.test(q)) {
     const a = L.available();
     const days = Math.max(1, diffDays(a.until, L.ref) + 1);
     const nx = L.nextCertainIncome();

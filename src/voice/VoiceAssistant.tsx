@@ -14,7 +14,7 @@ import { convertBetween, createDebt, deleteTx, executeOccurrence, newTx, recordD
 import { pendingOccurrences } from '../engine/recurrence';
 import { addDays } from '../engine/date';
 import { uid } from '../db/db';
-import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
+import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, startWake, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
 import { activeProfile } from '../db/profiles';
 import type { Budget, Goal, Rule, Tx } from '../engine/types';
 
@@ -28,9 +28,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const open = useCallback((text?: string) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text })), []);
   // Réveil par le nom : l'app écoute « Pito » seulement quand elle est à l'écran et que l'assistant est fermé.
   const [wake, setWake] = useState(false);
+  const prefsRef = useRef<VoicePrefs | null>(null);
   const [visible, setVisible] = useState(typeof document === 'undefined' || document.visibilityState === 'visible');
   useEffect(() => {
-    const read = () => getVoicePrefs().then((p) => setWake(p.enabled && p.wake && wakeSupported())).catch(() => {});
+    const read = () => getVoicePrefs().then((p) => { prefsRef.current = p; setWake(p.enabled && p.wake && wakeSupported()); }).catch(() => {});
     const vis = () => setVisible(document.visibilityState === 'visible');
     read();
     window.addEventListener('finpilot-voice-prefs', read);
@@ -61,7 +62,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, [armed, wake]);
   useEffect(() => {
     if (!wake || !armed || !visible || openState || paused) return;
-    const l = listenForWake(
+    if (!prefsRef.current) return;
+    const l = startWake(prefsRef.current,
       (after) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text: after.length > 2 ? after : undefined, woke: true })),
       (why) => {
         setWake(false);

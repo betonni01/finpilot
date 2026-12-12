@@ -60,7 +60,10 @@ const networkMessage = () => (typeof navigator !== 'undefined' && navigator.onLi
  * absente, désactivée ou bloquée) : il répond « network » alors qu'Internet marche. En mode automatique, on bascule
  * alors sur la reconnaissance de l'appareil (Whisper) pour le reste de la session.
  */
-let browserBroken = false;
+// Retenu sur l'appareil 3 jours : on ne refait pas attendre la personne à chaque ouverture, puis on réessaie Google.
+const BROKEN_KEY = 'finpilot-stt-broken';
+let browserBroken = (() => { try { return Date.now() - Number(localStorage.getItem(BROKEN_KEY) || 0) < 3 * 864e5; } catch { return false; } })();
+function markBroken() { browserBroken = true; try { localStorage.setItem(BROKEN_KEY, String(Date.now())); } catch { /* stockage indisponible */ } }
 export const browserSttBroken = () => browserBroken;
 
 function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
@@ -132,7 +135,7 @@ export function wakeAfter(heard: string): string | null {
   if (!m) return null;
   return heard.trim().split(/\s+/).slice(t.slice(0, m.index).split(' ').filter(Boolean).length + 1).join(' ').replace(/^[\s,.!?:;-]+/, '').trim();
 }
-export const wakeSupported = () => browserSttSupported();
+export const wakeSupported = () => browserSttSupported() || localSttSupported();
 /**
  * Écoute en continu jusqu'à entendre le nom de l'assistant, puis appelle onWake avec la suite de la phrase.
  * Utilise la reconnaissance du navigateur (Internet) : un modèle hors ligne qui tourne sans arrêt viderait la batterie.
@@ -171,7 +174,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
       if (e.error === 'network') {
         fails++;
         // Le service d'écoute ne répond jamais sur ce téléphone : on arrête et on le dit, au lieu d'écouter dans le vide.
-        if (!heardOnce && fails >= 3) { browserBroken = true; stopped = true; onLive?.(false); onFatal('network'); }
+        if (!heardOnce && fails >= 3) { markBroken(); stopped = true; onLive?.(false); onFatal('network'); }
       }
     };
     // Chrome renvoie parfois « network » en continu quand personne ne parle : on espace les relances au lieu d'insister.
@@ -182,6 +185,90 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
   run();
   const end = () => { stopped = true; clearTimeout(restart); onLive?.(false); try { r?.abort(); } catch { /* déjà arrêté */ } };
   return { stop: end, abort: end };
+}
+
+// ------------------------------------------------------------------ réveil par le nom, sur l'appareil
+/**
+ * Pour les téléphones où l'écoute de Google ne marche pas : le micro reste ouvert tant que l'app est à l'écran,
+ * et seuls les courts passages de voix (moins de 7 s) sont transcrits sur l'appareil pour y chercher « Pito ».
+ */
+export function listenForWakeLocal(prefs: VoicePrefs, onWake: (after: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void): Listener {
+  let stopped = false, busy = false;
+  let stream: MediaStream | null = null; let ctx: AudioContext | null = null; let node: ScriptProcessorNode | null = null;
+  const end = () => { if (stopped) return; stopped = true; onLive?.(false); try { node?.disconnect(); } catch { /* */ } stream?.getTracks().forEach((t) => t.stop()); ctx?.close().catch(() => {}); };
+  (async () => {
+    try {
+      if (!(await isLocalModelCached(prefs.model)) && navigator.onLine === false) { end(); return; }
+      await loadLocalModel(prefs.model, prefs.allowRemoteModel);
+      if (stopped) return;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: 1 }, noiseSuppression: true, echoCancellation: true, autoGainControl: true } });
+      if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+      ctx = new AudioContext(); await ctx.resume().catch(() => {});
+      const rate = ctx.sampleRate;
+      const src = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      const pre: Float32Array[] = []; let seg: Float32Array[] | null = null; let segLen = 0; let quiet = 0; let noise = 0.004; let warm = 0;
+      const blockMs = (4096 / rate) * 1000;
+      node.onaudioprocess = (e) => {
+        if (stopped) return;
+        const x = new Float32Array(e.inputBuffer.getChannelData(0));
+        let rms = 0; for (const v of x) rms += v * v; rms = Math.sqrt(rms / x.length);
+        if (warm < 8) { noise = Math.max(noise, rms); warm++; return; }
+        const hot = rms > Math.max(0.012, noise * 2.8);
+        if (!seg) {
+          pre.push(x); if (pre.length > 3) pre.shift();
+          if (!noise || !hot) { noise = noise * 0.95 + rms * 0.05; return; }
+          seg = [...pre]; segLen = pre.reduce((a, b) => a + b.length, 0); quiet = 0; pre.length = 0;
+          return;
+        }
+        seg.push(x); segLen += x.length;
+        quiet = hot ? 0 : quiet + blockMs;
+        const ms = (segLen / rate) * 1000;
+        if (quiet > 700 || ms > 7000) {
+          const parts = seg; seg = null;
+          if (ms < 450 || busy) return;
+          busy = true;
+          const all = new Float32Array(segLen); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+          const step = rate / 16000; const out = new Float32Array(Math.floor(all.length / step));
+          for (let i = 0; i < out.length; i++) out[i] = all[Math.floor(i * step)];
+          transcribe(out).then((t) => {
+            busy = false;
+            if (stopped) return;
+            const after = wakeAfter(t);
+            if (after !== null) { end(); onWake(cleanTranscript(after)); }
+          }).catch(() => { busy = false; });
+        }
+      };
+      src.connect(node); node.connect(ctx.destination);
+      onLive?.(true);
+    } catch (err) {
+      end();
+      const name = (err as DOMException)?.name;
+      onFatal(name === 'NotAllowedError' ? 'not-allowed' : 'local');
+    }
+  })();
+  return { stop: end, abort: end };
+}
+
+/** Le nom, d'abord avec Google ou Apple ; là où ce service ne marche pas, avec l'écoute du téléphone. */
+export function startWake(prefs: VoicePrefs, onWake: (after: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void): Listener {
+  const local = prefs.engine !== 'browser' && localSttSupported();
+  if (local && (browserBroken || !browserSttSupported() || prefs.engine === 'local')) return listenForWakeLocal(prefs, onWake, onFatal, onLive);
+  let cur: Listener;
+  cur = listenForWake(onWake, (why) => {
+    if (why === 'network' && local) { cur = listenForWakeLocal(prefs, onWake, onFatal, onLive); return; }
+    onFatal(why);
+  }, onLive);
+  return { stop: () => cur.stop(), abort: () => cur.abort() };
+}
+
+function transcribe(audio: Float32Array): Promise<string> {
+  const id = ++seq;
+  return new Promise<string>((res, rej) => {
+    const timer = setTimeout(() => { pending.delete(id); rej(new Error('trop long')); }, 20000);
+    pending.set(id, { res: (t) => { clearTimeout(timer); res(t); }, rej: (e) => { clearTimeout(timer); rej(e); } });
+    getWorker().postMessage({ type: 'transcribe', id, audio }, [audio.buffer]);
+  });
 }
 
 // ------------------------------------------------------------------ Whisper sur l'appareil
@@ -217,15 +304,15 @@ function getWorker() {
   }
   return worker;
 }
-/** Modèles déjà sur l'appareil : sur téléphone, Pito les préfère au service d'écoute de Google ou d'Apple. */
+/** Modèles déjà chargés sur l'appareil. */
 const localReady = new Set<string>();
 export const isPhone = () => typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 /**
- * Sur téléphone, en mode automatique : repère le modèle déjà téléchargé, sinon le télécharge en arrière-plan
- * (une seule fois, pas sur données mobiles ni en mode économie de données).
+ * Là où l'écoute de Google ou d'Apple ne marche pas : prépare l'écoute du téléphone en arrière-plan
+ * (téléchargée une seule fois, pas sur données mobiles ni en mode économie de données).
  */
 export async function prepareLocalOnPhone(prefs: VoicePrefs): Promise<void> {
-  if (!prefs.enabled || prefs.engine !== 'auto' || !isPhone() || !localSttSupported()) return;
+  if (!prefs.enabled || prefs.engine !== 'auto' || !localSttSupported() || !(browserBroken || !browserSttSupported())) return;
   if (await isLocalModelCached(prefs.model)) { localReady.add(prefs.model); return; }
   const c = (navigator as Navigator & { connection?: { type?: string; saveData?: boolean } }).connection;
   if (navigator.onLine === false || c?.saveData || c?.type === 'cellular') return;
@@ -357,11 +444,11 @@ export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
   if (!e) { h.onError(prefs.engine === 'browser' ? "La reconnaissance du navigateur n'est pas disponible ici." : "La reconnaissance privée n'est pas disponible sur cet appareil. Tu peux choisir « Navigateur » dans les paramètres, en sachant que l'audio sort alors de l'appareil."); return null; }
   if (e === 'local') return listenLocal(h, prefs);
   if (prefs.engine !== 'auto' || !localSttSupported()) return listenBrowser(h);
-  // Téléphone avec le modèle sur place : écoute du téléphone lui-même, sans dépendre de Google ni d'Apple.
-  if (browserBroken || (isPhone() && localReady.has(prefs.model))) return listenLocal(h, prefs);
+  // Google (ou Apple) d'abord, le plus rapide ; l'écoute du téléphone seulement là où ce service ne marche pas.
+  if (browserBroken) return listenLocal(h, prefs);
   let cur: Listener;
   cur = listenBrowser(h, () => {
-    browserBroken = true;
+    markBroken();
     let told = false;
     cur = listenLocal({ ...h, onState: (st) => { h.onState?.(st); if (st === 'listening' && !told) { told = true; h.onHint?.("L'écoute de Google ne répond pas sur ce téléphone : je t'écoute avec le téléphone lui-même. Redis ta phrase."); } } }, prefs);
     return true;

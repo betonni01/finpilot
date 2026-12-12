@@ -93,3 +93,15 @@ describe('intentions', () => {
     expect(stripEcho("C'est quoi mon solde", spoken)).toMatch(/solde/);
   });
 });
+
+describe('compte choisi par défaut', () => {
+  it("la phrase de Beto range l'argent dans un compte personnel", () => {
+    const r = parseVoice("Maman m'a envoyé 20 mille", ctx);
+    expect(r.type === 'tx' && r.accountId).toBeTruthy();
+  });
+  it("seulement des comptes de projet : on en prend un plutôt que « aucun compte »", () => {
+    const only = { ...ctx, accounts: [{ id: 'p1', name: 'Caisse boutique', type: 'especes' as const, currency: 'XOF', archived: false, liquid: true, projectId: 'boutique' }] };
+    const r = parseVoice("Maman m'a envoyé 20 mille", only);
+    expect(r.type === 'tx' && r.accountId).toBe('p1');
+  });
+});

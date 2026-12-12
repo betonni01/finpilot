@@ -184,7 +184,8 @@ function guessAccount(t: string, accs: VoiceContext['accounts'], prefer?: RegExp
   if (/livret|epargne/.test(t)) return { id: byType('epargne') };
   if (/\bbanque\b|compte bancaire/.test(t)) return { id: byType('banque') };
   if (prefer) { const p = live.find((a) => prefer.test(a.type)); if (p) return { id: p.id }; }
-  return { id: live.find((a) => a.liquid)?.id ?? live[0]?.id };
+  // Pas de compte personnel : un compte de projet plutôt que rien (sinon Pito disait « aucun compte »).
+  return { id: live.find((a) => a.liquid)?.id ?? live[0]?.id ?? accs.find((a) => !a.archived)?.id };
 }
 
 /** Comme guessAccount, mais seulement si la phrase nomme vraiment un compte (nom ou mot-clé), sans repli. */

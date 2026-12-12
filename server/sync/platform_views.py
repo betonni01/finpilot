@@ -156,10 +156,10 @@ def portal_login(request, portal):
         # de Render sert encore au tout premier compte.
         given = str(request.data.get("enroll_key") or "").strip()
         if not given:
-            return Response({"detail": "Saisis le code d'activation donné par ton administrateur.", "need_enroll_key": True}, status=401)
+            return Response({"detail": "Saisis le code d'activation donné par ton administrateur.", "need_enroll_key": True, "code": "enroll"}, status=401)
         if not _enroll_ok(member, given):
             note_login_failure(request, username)
-            return _err("Code d'activation incorrect ou expiré. Demande un nouveau code à ton administrateur.", 401)
+            return _err("Code d'activation incorrect ou expiré. Demande un nouveau code à ton administrateur.", 401, code="enroll")
         secret = new_totp_secret()
         member.totp_pending_enc = seal(secret)
         member.save(update_fields=["totp_pending_enc"])

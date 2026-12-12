@@ -39,7 +39,8 @@ export function TeamLogin({ onDone, copy, notice }: { onDone: () => void; copy: 
       onDone();
     } catch (ex) {
       const message = (ex as Error).message;
-      if (message.toLowerCase().includes("clé d'activation")) setNeedKey(true);
+      // Le serveur dit « code d'activation » (un code par compte) : à ne pas confondre avec le code à 6 chiffres.
+      if ((ex as { code?: string }).code === 'enroll' || /activation/i.test(message)) setNeedKey(true);
       else if (message.toLowerCase().includes('code')) setNeedCode(true);
       setErr(message);
     } finally {

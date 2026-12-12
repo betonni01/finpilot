@@ -152,6 +152,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
       listener.current = listen(prefs, {
         onPartial: setPartial,
         onProgress: (pct) => setLoadPct(pct),
+        onHint: (t) => { if (epoch.current === mine) setHint(t); },
         onState: (st) => {
           if (st === 'loading') { setPhase('processing'); setHint('Je prépare le modèle vocal, une seule fois…'); return; }
           if (st === 'processing') { setPhase('processing'); setHint('Je transcris…'); return; }
@@ -399,7 +400,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
               {listening ? <Square size={26} /> : <Mic size={30} />}
             </button>
             <div className="min-h-5 text-center text-sm text-slate-500">
-              {listening ? (confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : greeting || 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : greeting || 'Touche le micro pour parler'}
+              {listening ? (hint ? hint : confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : greeting || 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : greeting || 'Touche le micro pour parler'}
               {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-500">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}

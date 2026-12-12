@@ -25,7 +25,7 @@ export const localSttSupported = () => !__SINGLE__ && typeof Worker !== 'undefin
 export const micSupported = () => browserSttSupported() || localSttSupported();
 
 export interface Listener { stop(): void; abort(): void }
-export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; onProgress?: (pct: number, file?: string) => void }
+export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; onProgress?: (pct: number, file?: string) => void; onHint?: (t: string) => void }
 
 const ERRORS: Record<string, string> = {
   'not-allowed': "Accès au micro refusé : autorise-le dans les réglages du navigateur.", 'service-not-allowed': "Reconnaissance vocale indisponible dans ce navigateur.",
@@ -75,7 +75,11 @@ function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
   let final = '', interim = '', done = false;
   let segments: string[][] = [];
   let quiet: ReturnType<typeof setTimeout> | undefined;
-  const finish = () => { if (done) return; done = true; clearTimeout(quiet); h.onState?.('idle'); const t = cleanTranscript((final + ' ' + interim).trim()); if (!t) { h.onError(ERRORS['no-speech']); return; } const alts = segments.length === 1 && !interim.trim() ? segments[0].map(cleanTranscript).filter(Boolean) : []; h.onFinal(t, alts.length > 1 ? [t, ...alts.filter((a) => a !== t)] : undefined); };
+  let userStop = false;
+  const finish = () => { if (done) return; done = true; clearTimeout(quiet); const t = cleanTranscript((final + ' ' + interim).trim());
+    // Sur Android, l'écoute de Google se ferme parfois sans rien rendre ni dire d'erreur : on passe sur l'écoute du téléphone.
+    if (!t && !userStop && isAndroid() && onBroken?.()) return;
+    h.onState?.('idle'); if (!t) { h.onError(ERRORS['no-speech']); return; } const alts = segments.length === 1 && !interim.trim() ? segments[0].map(cleanTranscript).filter(Boolean) : []; h.onFinal(t, alts.length > 1 ? [t, ...alts.filter((a) => a !== t)] : undefined); };
   const arm = () => { clearTimeout(quiet); quiet = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 1300); };
   r.onresult = (e: SR) => {
     interim = '';
@@ -112,7 +116,7 @@ function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
     }
   });
   return {
-    stop: () => { clearTimeout(giveUp); try { r.stop(); } catch { finish(); } },
+    stop: () => { userStop = true; clearTimeout(giveUp); try { r.stop(); } catch { finish(); } },
     abort: () => { cancelled = true; done = true; clearTimeout(quiet); clearTimeout(giveUp); try { r.abort(); } catch { /* déjà arrêté */ } },
   };
 }
@@ -340,7 +344,12 @@ export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
   if (prefs.engine !== 'auto' || !localSttSupported()) return listenBrowser(h);
   if (browserBroken) return listenLocal(h, prefs);
   let cur: Listener;
-  cur = listenBrowser(h, () => { browserBroken = true; cur = listenLocal(h, prefs); return true; });
+  cur = listenBrowser(h, () => {
+    browserBroken = true;
+    let told = false;
+    cur = listenLocal({ ...h, onState: (st) => { h.onState?.(st); if (st === 'listening' && !told) { told = true; h.onHint?.("L'écoute de Google ne répond pas sur ce téléphone : je t'écoute avec le téléphone lui-même. Redis ta phrase."); } } }, prefs);
+    return true;
+  });
   return { stop: () => cur.stop(), abort: () => cur.abort() };
 }
 

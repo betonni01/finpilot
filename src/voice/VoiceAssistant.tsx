@@ -18,7 +18,7 @@ import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, listenForWake, mi
 import { activeProfile } from '../db/profiles';
 import type { Budget, Goal, Rule, Tx } from '../engine/types';
 
-const Ctx = createContext<{ open: (text?: string) => void; supported: boolean }>({ open: () => {}, supported: false });
+const Ctx = createContext<{ open: (text?: string) => void; supported: boolean; awake: boolean }>({ open: () => {}, supported: false, awake: false });
 export const useVoice = () => useContext(Ctx);
 
 type Phase = 'idle' | 'listening' | 'processing' | 'confirm' | 'answer' | 'error';
@@ -37,18 +37,35 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', vis);
     return () => { window.removeEventListener('finpilot-voice-prefs', read); document.removeEventListener('visibilitychange', vis); };
   }, []);
+  // Sur téléphone, le navigateur n'ouvre le micro qu'après un geste : on attend le premier toucher sur l'app.
+  const [armed, setArmed] = useState(false);
+  const [awake, setAwake] = useState(false);
+  const ui = useUI();
   useEffect(() => {
-    if (!wake || !visible || openState) return;
-    const l = listenForWake((after) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text: after.length > 2 ? after : undefined, woke: true })), () => setWake(false));
-    return () => l.abort();
-  }, [wake, visible, openState]);
+    if (armed || !wake) return;
+    const go = () => setArmed(true);
+    window.addEventListener('pointerdown', go, { once: true });
+    return () => window.removeEventListener('pointerdown', go);
+  }, [armed, wake]);
+  useEffect(() => {
+    if (!wake || !armed || !visible || openState) return;
+    const l = listenForWake(
+      (after) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text: after.length > 2 ? after : undefined, woke: true })),
+      (why) => {
+        setWake(false);
+        ui.toast(why === 'not-allowed' ? `${ASSISTANT_NAME} ne peut pas écouter son nom : autorise le micro pour FinPilot dans les réglages du navigateur. Tu peux toujours toucher le micro en haut.` : `${ASSISTANT_NAME} ne peut pas écouter son nom sur ce téléphone. Touche le micro en haut pour lui parler.`, 'err');
+      },
+      setAwake,
+    );
+    return () => { l.abort(); setAwake(false); };
+  }, [wake, armed, visible, openState]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if ((e.key === 'v' || e.key === 'V') && !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]') && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); open(); } };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, [open]);
   return (
-    <Ctx.Provider value={{ open, supported: micSupported() }}>
+    <Ctx.Provider value={{ open, supported: micSupported(), awake }}>
       {children}
       {openState && <VoiceSheet key={openState.n} initialText={openState.text} woke={openState.woke} onClose={() => setOpen(null)} />}
     </Ctx.Provider>
@@ -56,8 +73,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 }
 
 export function MicButton({ className, size = 20, label }: { className?: string; size?: number; label?: string }) {
-  const { open } = useVoice();
-  return <button onClick={() => open()} className={className} aria-label={`${ASSISTANT_NAME}, l'assistant vocal`} title={`${ASSISTANT_NAME}, l'assistant vocal (V)`}><Mic size={size} />{label}</button>;
+  const { open, awake } = useVoice();
+  // Point vert : l'app écoute son nom en ce moment (« Pito, … »).
+  return <button onClick={() => open()} className={cx(className, 'relative')} aria-label={`${ASSISTANT_NAME}, l'assistant vocal${awake ? ` (j'écoute « ${ASSISTANT_NAME} »)` : ''}`} title={awake ? `Dis « ${ASSISTANT_NAME} » pour me parler` : `${ASSISTANT_NAME}, l'assistant vocal (V)`}><Mic size={size} />{label}{awake && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />}</button>;
 }
 
 interface Pending {

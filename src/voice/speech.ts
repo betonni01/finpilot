@@ -122,7 +122,7 @@ export const wakeSupported = () => browserSttSupported();
  * Écoute en continu jusqu'à entendre le nom de l'assistant, puis appelle onWake avec la suite de la phrase.
  * Utilise la reconnaissance du navigateur (Internet) : un modèle hors ligne qui tourne sans arrêt viderait la batterie.
  */
-export function listenForWake(onWake: (after: string) => void, onFatal: (msg: string) => void): Listener {
+export function listenForWake(onWake: (after: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void): Listener {
   const C = SRClass();
   let stopped = false, fails = 0;
   let r: SR = null;
@@ -131,6 +131,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
     if (stopped || !C) return;
     r = new C();
     const settled = track(r);
+    r.onstart = () => onLive?.(true);
     r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
     let woke: string | null = null;
     let settle: ReturnType<typeof setTimeout> | undefined;
@@ -151,7 +152,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
       if (woke !== null) { clearTimeout(settle); settle = setTimeout(fire, 1100); }
     };
     r.onerror = (e: SR) => {
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { stopped = true; onFatal(ERRORS[e.error]); return; }
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { stopped = true; onLive?.(false); onFatal(e.error); return; }
       if (e.error === 'network') fails++;
     };
     // Chrome renvoie parfois « network » en continu quand personne ne parle : on espace les relances au lieu d'insister.
@@ -160,7 +161,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
     startWhenFree(settled, () => { if (stopped || rec !== r) return; try { rec.start(); } catch { if (!stopped) restart = setTimeout(run, 2000); } });
   };
   run();
-  const end = () => { stopped = true; clearTimeout(restart); try { r?.abort(); } catch { /* déjà arrêté */ } };
+  const end = () => { stopped = true; clearTimeout(restart); onLive?.(false); try { r?.abort(); } catch { /* déjà arrêté */ } };
   return { stop: end, abort: end };
 }
 

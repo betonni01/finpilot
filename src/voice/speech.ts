@@ -32,9 +32,26 @@ const ERRORS: Record<string, string> = {
   'audio-capture': 'Aucun micro détecté.', aborted: '',
 };
 
+// Le navigateur n'accepte qu'une écoute à la fois. Si on en ouvre une pendant que la précédente (l'écoute de « Pito »)
+// se ferme encore, Chrome répond « network » et l'app disait à tort « pas connecté ». On attend donc qu'elle soit finie.
+let lastEnded: Promise<void> = Promise.resolve();
+/** Note cette écoute comme la courante ; renvoie l'attente de la fin de la précédente (800 ms au plus). */
+function track(r: SR): Promise<void> {
+  const before = Promise.race([lastEnded, new Promise<void>((res) => setTimeout(res, 800))]);
+  let done: () => void = () => {};
+  lastEnded = new Promise<void>((res) => { done = res; });
+  r.addEventListener?.('end', () => done());
+  setTimeout(() => done(), 1500); // au pire, on n'attend pas plus
+  return before;
+}
+const networkMessage = () => (typeof navigator !== 'undefined' && navigator.onLine === false
+  ? ERRORS.network
+  : "Le service d'écoute du navigateur ne répond pas pour l'instant. Touche le micro pour réessayer, ou écris ta phrase.");
+
 function listenBrowser(h: ListenHandlers): Listener {
   const C = SRClass();
   const r = new C();
+  const settled = track(r);
   // Continu : Chrome coupe souvent la phrase au premier silence si continuous est faux, et perd le dernier résultat.
   r.lang = 'fr-FR'; r.interimResults = true; r.continuous = true;
   // Plusieurs propositions : si la première n'a pas de sens (« zen 500 »), une autre peut en avoir (« zém 500 »).
@@ -60,18 +77,26 @@ function listenBrowser(h: ListenHandlers): Listener {
   r.onerror = (e: SR) => {
     if (e.error === 'aborted' || e.error === 'no-speech') return;
     done = true; clearTimeout(quiet);
-    const m = ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`;
+    const m = e.error === 'network' ? networkMessage() : ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`;
     if (m) h.onError(m);
     h.onState?.('idle');
   };
   r.onend = () => finish();
   const giveUp = setTimeout(() => { if (!final && !interim) { try { r.stop(); } catch { finish(); } } }, 8000);
   r.onresult = ((orig) => (e: SR) => { clearTimeout(giveUp); orig(e); })(r.onresult);
-  try { r.start(); } catch (err) { clearTimeout(giveUp); h.onError((err as Error).message); return { stop() {}, abort() {} }; }
+  let cancelled = false;
   h.onState?.('listening');
+  // Démarre seulement quand l'écoute précédente est bien fermée.
+  settled.then(() => {
+    if (cancelled) return;
+    try { r.start(); } catch {
+      // Encore occupée : un second essai un peu plus tard.
+      setTimeout(() => { if (cancelled) return; try { r.start(); } catch (err) { clearTimeout(giveUp); done = true; h.onState?.('idle'); h.onError("Le micro est encore occupé. Touche-le à nouveau dans un instant."); void err; } }, 500);
+    }
+  });
   return {
     stop: () => { clearTimeout(giveUp); try { r.stop(); } catch { finish(); } },
-    abort: () => { done = true; clearTimeout(quiet); clearTimeout(giveUp); try { r.abort(); } catch { /* déjà arrêté */ } },
+    abort: () => { cancelled = true; done = true; clearTimeout(quiet); clearTimeout(giveUp); try { r.abort(); } catch { /* déjà arrêté */ } },
   };
 }
 
@@ -99,6 +124,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
   const run = () => {
     if (stopped || !C) return;
     r = new C();
+    const settled = track(r);
     r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 3;
     let woke: string | null = null;
     let settle: ReturnType<typeof setTimeout> | undefined;
@@ -122,8 +148,10 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { stopped = true; onFatal(ERRORS[e.error]); return; }
       if (e.error === 'network') fails++;
     };
-    r.onend = () => { if (woke !== null) { fire(); return; } if (!stopped) restart = setTimeout(run, fails > 2 ? 15000 : 300); };
-    try { r.start(); } catch { if (!stopped) restart = setTimeout(run, 2000); }
+    // Chrome renvoie parfois « network » en continu quand personne ne parle : on espace les relances au lieu d'insister.
+    r.onend = () => { if (woke !== null) { fire(); return; } if (!stopped) restart = setTimeout(run, fails > 2 ? 15000 : fails ? 3000 : 300); };
+    const rec = r;
+    settled.then(() => { if (stopped || rec !== r) return; try { rec.start(); } catch { if (!stopped) restart = setTimeout(run, 2000); } });
   };
   run();
   const end = () => { stopped = true; clearTimeout(restart); try { r?.abort(); } catch { /* déjà arrêté */ } };

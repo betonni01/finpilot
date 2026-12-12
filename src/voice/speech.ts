@@ -36,13 +36,19 @@ const ERRORS: Record<string, string> = {
 // se ferme encore, Chrome répond « network » et l'app disait à tort « pas connecté ». On attend donc qu'elle soit finie.
 let lastEnded: Promise<void> = Promise.resolve();
 /** Note cette écoute comme la courante ; renvoie l'attente de la fin de la précédente (800 ms au plus). */
-function track(r: SR): Promise<void> {
-  const before = Promise.race([lastEnded, new Promise<void>((res) => setTimeout(res, 800))]);
+let running = 0; // écoutes démarrées et pas encore finies
+function track(r: SR): Promise<void> | null {
+  const before = running > 0 ? Promise.race([lastEnded, new Promise<void>((res) => setTimeout(res, 800))]) : null;
   let done: () => void = () => {};
   lastEnded = new Promise<void>((res) => { done = res; });
-  r.addEventListener?.('end', () => done());
+  r.addEventListener?.('start', () => { running++; });
+  r.addEventListener?.('end', () => { running = Math.max(0, running - 1); done(); });
   setTimeout(() => done(), 1500); // au pire, on n'attend pas plus
   return before;
+}
+/** Démarre tout de suite si rien n'écoute (le téléphone garde le geste de l'utilisateur), sinon après la fin de l'autre. */
+function startWhenFree(before: Promise<void> | null, go: () => void) {
+  if (before) before.then(go); else go();
 }
 const networkMessage = () => (typeof navigator !== 'undefined' && navigator.onLine === false
   ? ERRORS.network
@@ -87,7 +93,7 @@ function listenBrowser(h: ListenHandlers): Listener {
   let cancelled = false;
   h.onState?.('listening');
   // Démarre seulement quand l'écoute précédente est bien fermée.
-  settled.then(() => {
+  startWhenFree(settled, () => {
     if (cancelled) return;
     try { r.start(); } catch {
       // Encore occupée : un second essai un peu plus tard.
@@ -151,7 +157,7 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
     // Chrome renvoie parfois « network » en continu quand personne ne parle : on espace les relances au lieu d'insister.
     r.onend = () => { if (woke !== null) { fire(); return; } if (!stopped) restart = setTimeout(run, fails > 2 ? 15000 : fails ? 3000 : 300); };
     const rec = r;
-    settled.then(() => { if (stopped || rec !== r) return; try { rec.start(); } catch { if (!stopped) restart = setTimeout(run, 2000); } });
+    startWhenFree(settled, () => { if (stopped || rec !== r) return; try { rec.start(); } catch { if (!stopped) restart = setTimeout(run, 2000); } });
   };
   run();
   const end = () => { stopped = true; clearTimeout(restart); try { r?.abort(); } catch { /* déjà arrêté */ } };

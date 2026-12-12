@@ -217,12 +217,14 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
     const amt = fmt(i.amount, i.currency);
     if (i.type === 'tx') {
       const acc = s.accounts.find((a) => a.id === i.accountId);
+      // Pas encore de compte d'argent : on en crée un « Espèces » au moment de confirmer, au lieu de bloquer.
+      const autoCash = !acc && !s.accounts.some((a) => !a.archived);
       const dup = acc ? findDuplicate(s.txs, { id: '', accountId: acc.id, amount: i.amount, date: i.date, label: i.label }) : undefined;
       return {
         intent: i, title: i.kind === 'income' ? 'Nouveau revenu' : 'Nouvelle dépense',
-        lines: [{ k: 'Montant', v: amt }, { k: 'Libellé', v: i.label }, { k: 'Catégorie', v: catName(i.categoryId) }, { k: 'Compte', v: accName(i.accountId) }, { k: 'Date', v: fmtDate(i.date, 'long') }, ...(i.payee ? [{ k: i.kind === 'income' ? 'Source' : 'Bénéficiaire', v: i.payee }] : [])],
-        warning: dup ? `Une opération identique existe déjà le ${fmtDate(dup.date)} (${dup.label}).` : undefined,
-        blocked: !acc ? 'Aucun compte : crée d\'abord un compte.' : undefined,
+        lines: [{ k: 'Montant', v: amt }, { k: 'Libellé', v: i.label }, { k: 'Catégorie', v: catName(i.categoryId) }, { k: 'Compte', v: autoCash ? 'Espèces (créé pour toi)' : accName(i.accountId) }, { k: 'Date', v: fmtDate(i.date, 'long') }, ...(i.payee ? [{ k: i.kind === 'income' ? 'Source' : 'Bénéficiaire', v: i.payee }] : [])],
+        warning: dup ? `Une opération identique existe déjà le ${fmtDate(dup.date)} (${dup.label}).` : autoCash ? 'Tu n\'as pas encore de compte d\'argent (espèces, Mobile Money, banque) : je crée « Espèces » pour ranger cette opération. Tu pourras le renommer dans Comptes.' : undefined,
+        blocked: !acc && !autoCash ? 'Choisis le compte d\'argent concerné (bouton Modifier).' : undefined,
       };
     }
     if (i.type === 'debt') {
@@ -281,7 +283,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
     const p = describe(intent);
     setPending(p); setPhase('confirm');
     if (p.blocked) { await say(p.blocked); return; }
-    const spoken = `${p.title} : ${p.lines.filter((l) => ['Montant', 'Libellé', 'Personne', 'Compte', 'Catégorie', 'Vers', 'Opération', 'Tontine', 'Objectif'].includes(l.k)).map((l) => `${l.k.toLowerCase()} ${l.v}`).join(', ')}.${p.warning ? ' Attention, doublon possible.' : ''} Je confirme ?`;
+    const spoken = `${p.title} : ${p.lines.filter((l) => ['Montant', 'Libellé', 'Personne', 'Compte', 'Catégorie', 'Vers', 'Opération', 'Tontine', 'Objectif'].includes(l.k)).map((l) => `${l.k.toLowerCase()} ${l.v}`).join(', ')}.${p.warning?.startsWith('Une opération identique') ? ' Attention, doublon possible.' : ''} Je confirme ?`;
     await say(toSpoken([spoken]));
     if (prefs?.vocalConfirm && micSupported()) start(true);
   }
@@ -316,9 +318,15 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
         const g: Goal = { id: uid(), name: i.name, target: i.amount, currency: i.currency, deadline: i.deadline ?? null, priority: 2, accountId: null, isEmergency: /urgence/i.test(i.name), archived: false, createdAt: new Date().toISOString() };
         await save('goals', g, `Objectif créé à la voix : ${i.name}`);
       } else if (i.type === 'tx') {
-        const cur = s.accounts.find((a) => a.id === i.accountId)!.currency;
+        let acc = s.accounts.find((a) => a.id === i.accountId);
+        if (!acc) {
+          const now = new Date().toISOString();
+          acc = { id: uid(), name: 'Espèces', type: 'especes', currency: main, initialBalance: 0, openedAt: now.slice(0, 10), archived: false, projectId: null, liquid: true, createdAt: now, updatedAt: now };
+          await save('accounts', acc, 'Compte Espèces créé à la voix');
+        }
+        const cur = acc.currency;
         const amount = await convertBetween(i.amount, i.currency, cur);
-        await save('txs', newTx({ kind: i.kind, amount, accountId: i.accountId!, date: i.date, label: i.label, categoryId: i.categoryId, payee: i.payee, method: i.method, notes: i.currency !== cur ? `Dicté : ${fmt(i.amount, i.currency)}` : undefined }), `Opération dictée : ${i.label}`);
+        await save('txs', newTx({ kind: i.kind, amount, accountId: acc.id, date: i.date, label: i.label, categoryId: i.categoryId, payee: i.payee, method: i.method, notes: i.currency !== cur ? `Dicté : ${fmt(i.amount, i.currency)}` : undefined }), `Opération dictée : ${i.label}`);
       } else if (i.type === 'debt') {
         const accCur = s.accounts.find((a) => a.id === i.accountId)?.currency ?? main;
         if (i.action === 'repay' || i.action === 'received') {

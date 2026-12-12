@@ -40,6 +40,13 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // Sur téléphone, le navigateur n'ouvre le micro qu'après un geste : on attend le premier toucher sur l'app.
   const [armed, setArmed] = useState(false);
   const [awake, setAwake] = useState(false);
+  // Le test du micro (Paramètres › Voix) met l'écoute du nom en pause : une seule écoute à la fois.
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    const h = (e: Event) => setPaused(!!(e as CustomEvent).detail);
+    window.addEventListener('finpilot-wake-pause', h);
+    return () => window.removeEventListener('finpilot-wake-pause', h);
+  }, []);
   const ui = useUI();
   useEffect(() => {
     if (armed || !wake) return;
@@ -48,7 +55,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('pointerdown', go);
   }, [armed, wake]);
   useEffect(() => {
-    if (!wake || !armed || !visible || openState) return;
+    if (!wake || !armed || !visible || openState || paused) return;
     const l = listenForWake(
       (after) => setOpen((o) => ({ n: (o?.n ?? 0) + 1, text: after.length > 2 ? after : undefined, woke: true })),
       (why) => {
@@ -58,7 +65,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setAwake,
     );
     return () => { l.abort(); setAwake(false); };
-  }, [wake, armed, visible, openState]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [wake, armed, visible, openState, paused]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if ((e.key === 'v' || e.key === 'V') && !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]') && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); open(); } };
     window.addEventListener('keydown', h);

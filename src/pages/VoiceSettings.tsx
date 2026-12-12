@@ -3,6 +3,7 @@ import { Mic, Download, Volume2, ShieldCheck, Globe, Cpu } from 'lucide-react';
 import { Badge, Button, Card, Field, Progress, Select, Toggle, useUI, cx } from '../ui/ui';
 import { ASSISTANT_NAME, wakeSupported, browserSttSupported, frenchVoices, voiceScore, getVoicePrefs, isLocalModelCached, loadLocalModel, localSttSupported, onModelProgress, setVoicePrefs, speak, ttsSupported, type Engine, type VoicePrefs } from '../voice/speech';
 import { useVoice } from '../voice/VoiceAssistant';
+import { MicCheck } from '../voice/MicCheck';
 
 const MODELS: { value: VoicePrefs['model']; label: string; hint: string }[] = [
   { value: 'onnx-community/whisper-tiny', label: 'Léger (tiny)', hint: 'environ 40 Mo, rapide : conseillé, choisi par défaut' },
@@ -46,6 +47,7 @@ export function VoiceSettings() {
   ];
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <MicCheck />
       <Card title={<span className="flex items-center gap-2"><Mic size={16} />Assistant vocal</span>} subtitle="Dicte tes opérations, pose tes questions, navigue à la voix. Raccourci : touche V." action={<Button size="sm" variant="primary" icon={<Mic size={14} />} onClick={() => open()}>Essayer</Button>}>
         <div className="space-y-2">
           {engines.map((e) => (

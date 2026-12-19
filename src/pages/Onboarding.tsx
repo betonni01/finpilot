@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { loginIntent, setLoginIntent } from '../security/Vault';
 import { Plus, Upload, X, ChevronLeft, Smartphone, Banknote, Landmark, PiggyBank, Wallet, ArrowDownLeft, Home } from 'lucide-react';
 import { Input, MoneyInput, Select, currencyOptions, cx, useUI } from '../ui/ui';
 import { useData } from '../state';
@@ -24,6 +25,7 @@ export default function Onboarding() {
   const [income, setIncome] = useState<{ amount: number | null; day: number; label: string }>({ amount: null, day: 28, label: 'Revenu' });
   const [rent, setRent] = useState<{ amount: number | null; day: number }>({ amount: null, day: 5 });
   const [busy, setBusy] = useState(false);
+  const [intent, setIntent] = useState(loginIntent);
 
   async function finish() {
     setBusy(true);
@@ -59,11 +61,11 @@ export default function Onboarding() {
       <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-[max(2.5rem,env(safe-area-inset-top))] text-center text-white">
         <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
         <img src={logoMark} alt="" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
-        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">Ton argent, enfin clair.</h1>
-        <p className="relative mt-1 min-h-6 text-[15px] text-white/85">Budget, tontines et épargne au même endroit.</p>
+        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{intent === 'new' ? 'Crée ton compte' : intent === 'join' ? 'Connecte-toi' : 'Ton argent, enfin clair.'}</h1>
+        <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{intent ? 'Étape 2 sur 2 : ton numéro et ton mot de passe' : 'Budget, tontines et épargne au même endroit.'}</p>
       </div>
       <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-7 dark:bg-panel">
-        <ConnectForm screen join onDone={(r) => { if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
+        <ConnectForm screen join={intent !== 'new'} onSwitch={(c) => setIntent(c ? 'new' : 'join')} onDone={(r) => { setLoginIntent(null); if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
         <label className="mt-auto flex cursor-pointer items-center justify-center pt-8 gap-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
       </div>
     </div>

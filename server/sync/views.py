@@ -49,8 +49,12 @@ class LoginView(TokenObtainPairView):
         except APIException as e:
             note_login_failure(request, username)
             # Ancien compte : l'application peut alors réessayer une fois avec le mot de passe lui-même pour passer au dérivé.
-            if e.status_code == 401 and username and LegacyPassword.objects.filter(user__username=username).exists():
-                return Response({"detail": e.detail.get("detail", "Identifiants refusés.") if isinstance(e.detail, dict) else str(e.detail), "legacy": True}, status=401)
+            if e.status_code == 401:
+                # Message de simplejwt en anglais (« No active account… ») : les clients lisent du français simple.
+                body = {"detail": "Numéro (ou e-mail) ou mot de passe incorrect.", "code": "bad_credentials"}
+                if username and LegacyPassword.objects.filter(user__username=username).exists():
+                    body["legacy"] = True
+                return Response(body, status=401)
             raise
         if response.status_code >= 400:
             note_login_failure(request, username)

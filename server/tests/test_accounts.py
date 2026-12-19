@@ -201,6 +201,7 @@ def test_raw_password_only_for_old_accounts():
     assert c.post("/api/auth/register/", {"email": "0197000001", "password": secret}, format="json").status_code == 201
     r = c.post("/api/auth/token/", {"username": "0197000001", "password": "faux"}, format="json")
     assert r.status_code == 401 and not r.data.get("legacy")
+    assert r.data["detail"] == "Numéro (ou e-mail) ou mot de passe incorrect."  # jamais le message anglais de simplejwt
     old = get_user_model().objects.create_user(username="ancien@x.fr", email="ancien@x.fr", password="Ancien mot 2025")
     LegacyPassword.objects.create(user=old)
     r = c.post("/api/auth/token/", {"username": "ancien@x.fr", "password": auth_secret("Ancien mot 2025", "ancien@x.fr")}, format="json")

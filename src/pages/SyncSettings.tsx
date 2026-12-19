@@ -65,7 +65,7 @@ export function SyncSettings() {
   );
 }
 
-export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: SyncConfig; join?: boolean; onDone?: (r: 'new' | 'joined') => void; title?: string; screen?: boolean }) {
+export function ConnectForm({ prev, join, onDone, onSwitch, title, screen }: { prev?: SyncConfig; join?: boolean; onDone?: (r: 'new' | 'joined') => void; onSwitch?: (create: boolean) => void; title?: string; screen?: boolean }) {
   const ui = useUI();
   const [create, setCreate] = useState(!join);
   const [server, setServer] = useState(prev?.server || defaultServer());
@@ -81,6 +81,8 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
   const [oldSecret, setOldSecret] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(false);
+  const [err, setErr] = useState('');
+  const [useMail, setUseMail] = useState(() => /@/.test(prev?.email ?? ''));
   useEffect(() => {
     if (!server) return;
     let off = false;
@@ -92,7 +94,7 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
   async function go(extra: { oldSecret?: string; restart?: boolean } = {}) {
     const bad = loginError(login) ?? (create ? passwordError(password) : null);
     if (bad) return ui.toast(bad, 'err');
-    setBusy(true);
+    setBusy(true); setErr('');
     try {
       const r = await connect({ server, login, password, create, invite, mode: mode === 'auto' ? undefined : mode, ...extra });
       setMismatch(false);
@@ -100,11 +102,13 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
       onDone?.(r);
     } catch (err) {
       if (err instanceof KeyMismatch) setMismatch(true);
+      else if (!create && (err as { status?: number }).status === 401) setErr(/@/.test(login) ? 'E-mail ou mot de passe incorrect.' : 'Numéro ou mot de passe incorrect.');
+      else if (screen) setErr((err as Error).message);
       else ui.toast((err as Error).message, 'err');
     } finally { setBusy(false); }
   }
   if (forgot) return <ForgotPassword server={server} email={login} onBack={() => setForgot(false)} />;
-  const switchTo = (c: boolean) => { setCreate(c); setMismatch(false); };
+  const switchTo = (c: boolean) => { setCreate(c); setMismatch(false); setErr(''); onSwitch?.(c); };
   const form = (
       <form onSubmit={(e) => { e.preventDefault(); void go(); }} className={screen ? 'space-y-4' : 'space-y-3'}>
         {!screen && <Tabs value={create ? 'new' : 'join'} onChange={(v) => switchTo(v === 'new')} items={[{ value: 'new', label: 'Créer mon compte' }, { value: 'join', label: "J'ai déjà un compte" }]} />}
@@ -112,9 +116,18 @@ export function ConnectForm({ prev, join, onDone, title, screen }: { prev?: Sync
         {info?.first_user && create && <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-500/10 dark:text-brand-300">Premier compte : il sera administrateur.</p>}
         {screen ? (
           <>
-            <div className="relative"><Smartphone size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" /><Input aria-label="Téléphone ou e-mail" autoComplete="username" inputMode="email" value={login} onChange={(e) => setLogin(e.target.value)} placeholder="Téléphone ou e-mail" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
-            <div className="relative"><LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-slate-500" /><SecretInput shown={false} aria-label="Mot de passe" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
-            {create && <p className="-mt-2 pl-1 text-xs text-slate-500">8 caractères minimum</p>}
+            <div>
+              <div className="relative"><Smartphone size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" /><Input aria-label={useMail ? 'Ton e-mail' : 'Ton numéro de téléphone'} autoComplete="username" inputMode={useMail ? 'email' : 'tel'} value={login} onChange={(e) => { setLogin(e.target.value); setErr(''); }} placeholder={useMail ? 'Ton e-mail' : 'Ton numéro, ex. 01 97 12 34 56'} required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
+              <button type="button" className="mt-1 pl-1 text-xs font-semibold text-slate-500" onClick={() => setUseMail((v) => !v)}>{useMail ? 'Utiliser un numéro de téléphone' : 'Utiliser un e-mail à la place'}</button>
+            </div>
+            <div className="relative"><LockKeyhole size={18} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-slate-500" /><SecretInput shown={false} aria-label="Mot de passe du compte" autoComplete={create ? 'new-password' : 'current-password'} value={password} onChange={(e) => { setPassword(e.target.value); setErr(''); }} placeholder={create ? 'Choisis un mot de passe' : 'Mot de passe du compte'} required className="h-14 rounded-2xl bg-slate-50 pl-12 text-base ring-slate-200 dark:bg-white/5" /></div>
+            <p className="-mt-2 pl-1 text-xs text-slate-500">{create ? '8 caractères minimum. Ce n\'est pas ton code à 6 chiffres.' : 'Le mot de passe de ton compte, pas ton code à 6 chiffres.'}</p>
+            {err && (
+              <div role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+                <p className="font-semibold">{err}</p>
+                {!create && <p className="mt-1">Pas encore de compte ? <button type="button" className="font-bold underline" onClick={() => switchTo(true)}>Crée-le ici</button>. Mot de passe oublié ? <button type="button" className="font-bold underline" onClick={() => setForgot(true)}>Récupère-le</button>.</p>}
+              </div>
+            )}
             {!create && <div className="-mt-1 flex justify-end"><button type="button" className="text-sm font-semibold text-brand-700 dark:text-brand-300" onClick={() => setForgot(true)}>Mot de passe oublié ?</button></div>}
           </>
         ) : (
@@ -180,23 +193,35 @@ function ForgotPassword({ server, email: e0, onBack }: { server: string; email: 
   const ui = useUI();
   const [email, setEmail] = useState(e0);
   const [step, setStep] = useState<'ask' | 'code'>('ask');
-  const [mailOn, setMailOn] = useState(true);
+  // sent : code parti par SMS ou e-mail ; none : envoi pas encore possible (le support donne le code) ; had : la personne a déjà son code.
+  const [sent, setSent] = useState<'sent' | 'none' | 'had'>('had');
   const [code, setCode] = useState('');
   const [pwd, setPwd] = useState('');
+  const [wa, setWa] = useState('');
+  useEffect(() => { serverInfo(server).then((i) => setWa((i.support_whatsapp ?? '').replace(/[^\d]/g, ''))).catch(() => {}); }, [server]);
+  const support = wa && (
+    <a href={`https://wa.me/${wa}?text=${encodeURIComponent(`Bonjour, j'ai oublié mon mot de passe FinPilot. Mon numéro : ${email}`)}`} target="_blank" rel="noreferrer"
+      className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-[#25d366] text-sm font-bold text-white">Demander un code sur WhatsApp</a>
+  );
   return (
     <Card title="Mot de passe oublié">
       <div className="space-y-3 text-sm">
-        <p className="text-slate-500">Tu reçois un code pour choisir un nouveau mot de passe. Les données de ce téléphone ne bougent pas.</p>
-        <Field label="Numéro de téléphone ou e-mail du compte"><Input value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <p className="text-slate-500">Tu reçois un code, puis tu choisis un nouveau mot de passe. Les données de ce téléphone restent.</p>
+        <Field label="Ton numéro (ou ton e-mail)"><Input inputMode="tel" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="01 97 12 34 56" /></Field>
         {step === 'ask' ? (
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={async () => { try { const r = await requestPasswordReset(server, email); setMailOn(r.email_enabled); setStep('code'); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Recevoir un code</Button>
-            <Button variant="ghost" onClick={() => setStep('code')}>J'ai déjà un code</Button>
+          <div className="flex flex-col gap-2">
+            <Button variant="primary" onClick={async () => {
+              const bad = loginError(email); if (bad) return ui.toast(bad, 'err');
+              try { const r = await requestPasswordReset(server, email); setSent(r.email_enabled ? 'sent' : 'none'); setStep('code'); } catch (e) { ui.toast((e as Error).message, 'err'); }
+            }}>Recevoir un code</Button>
+            <Button variant="ghost" onClick={() => { setSent('had'); setStep('code'); }}>J'ai déjà un code</Button>
           </div>
         ) : (
           <>
-            <p className={mailOn ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>{mailOn ? 'Si un compte existe, le code vient d\'être envoyé. Regarde tes e-mails ou tes SMS.' : "L'envoi des codes n'est pas encore disponible. Écris au support FinPilot pour retrouver ton compte."}</p>
-            <div className="grid gap-2 sm:grid-cols-2"><Input placeholder="Code reçu" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono" /><SecretInput placeholder="Nouveau mot de passe" value={pwd} onChange={(e) => setPwd(e.target.value)} /></div>
+            {sent === 'sent' && <p className="text-emerald-700 dark:text-emerald-400">Si ce compte existe, le code vient de partir. Regarde tes SMS ou tes e-mails.</p>}
+            {sent === 'none' && <div className="space-y-2 rounded-2xl bg-amber-50 p-3 dark:bg-amber-500/10"><p className="text-amber-800 dark:text-amber-300">Les codes par SMS arrivent bientôt. En attendant, le service client te donne ton code : écris-lui ou appelle-le.</p>{support}</div>}
+            <Field label="Code reçu"><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono tracking-wider" autoComplete="one-time-code" /></Field>
+            <Field label="Nouveau mot de passe" hint="8 caractères minimum"><SecretInput autoComplete="new-password" value={pwd} onChange={(e) => setPwd(e.target.value)} /></Field>
             <Button variant="primary" onClick={async () => { try { await confirmPasswordReset(server, email, code, pwd); ui.toast('Mot de passe changé : connecte-toi'); onBack(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Changer le mot de passe</Button>
           </>
         )}

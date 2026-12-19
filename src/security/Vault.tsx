@@ -111,6 +111,27 @@ function SecretField(p: InputHTMLAttributes<HTMLInputElement>) {
 const primary = 'h-14 w-full rounded-2xl bg-linear-to-r from-brand-600 to-brand-500 font-bold text-white shadow-lg shadow-brand-600/30 transition active:scale-[.99] disabled:opacity-40';
 const linkBtn = 'w-full py-2 text-center text-sm font-semibold text-brand-700';
 
+export type Intent = 'new' | 'join';
+const INTENT_KEY = 'fp-login-intent';
+/** Ce que la personne a choisi sur l'écran de bienvenue : l'écran du compte s'ouvre ensuite sur le bon onglet. */
+export function loginIntent(): Intent | null { try { const v = localStorage.getItem(INTENT_KEY); return v === 'new' || v === 'join' ? v : null; } catch { return null; } }
+export function setLoginIntent(v: Intent | null) { try { if (v) localStorage.setItem(INTENT_KEY, v); else localStorage.removeItem(INTENT_KEY); } catch { /* stockage indisponible */ } }
+
+function Welcome({ onPick }: { onPick: (i: Intent) => void }) {
+  return (
+    <Screen title="Bienvenue sur FinPilot" text="Ton argent, enfin clair.">
+      <div className="space-y-3">
+        <button type="button" className={primary} onClick={() => onPick('new')}>Je crée mon compte</button>
+        <button type="button" className="h-14 w-full rounded-2xl bg-slate-100 font-bold text-slate-900 transition active:scale-[.99]" onClick={() => onPick('join')}>J'ai déjà un compte</button>
+      </div>
+      <ol className="mt-8 space-y-3 text-sm text-slate-600">
+        <li className="flex gap-3"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">1</span>Un code à 6 chiffres pour protéger ce téléphone</li>
+        <li className="flex gap-3"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">2</span>Ton numéro et un mot de passe pour ton compte</li>
+      </ol>
+    </Screen>
+  );
+}
+
 // ---------------------------------------------------------------- première ouverture
 function Setup({ migrate, onDone }: { migrate: boolean; onDone: () => Promise<void> }) {
   const [first, setFirst] = useState<string | null>(null);
@@ -120,6 +141,8 @@ function Setup({ migrate, onDone }: { migrate: boolean; onDone: () => Promise<vo
   const [bio, setBio] = useState(false);
   const [useBio, setUseBio] = useState(true);
   const [phrase, setPhrase] = useState(false);
+  // Première ouverture : on dit d'abord ce qui va se passer (compte à créer ou à retrouver), puis le code protège le téléphone.
+  const [intent, setIntent] = useState<Intent | null>(() => (migrate ? 'join' : null));
   useEffect(() => { bioReady().then((r) => setBio(r === 'ready')); }, []);
   const fail = (m: string) => { setErr(m); setShake((n) => n + 1); };
   async function finish(secret: string, kind: 'code' | 'phrase') {
@@ -131,11 +154,14 @@ function Setup({ migrate, onDone }: { migrate: boolean; onDone: () => Promise<vo
     } catch (x) { fail((x as Error).message); setFirst(null); } finally { setBusy(false); }
   }
   if (phrase) return <PhraseSetup migrate={migrate} onBack={() => setPhrase(false)} onSubmit={(p) => finish(p, 'phrase')} />;
+  if (!intent) return <Welcome onPick={(i) => { setIntent(i); setLoginIntent(i); }} />;
   return (
     <Screen
-      title={first === null ? 'Choisis ton code' : 'Confirme ton code'}
-      text={first === null ? '6 chiffres pour ouvrir FinPilot' : 'Encore une fois'}
+      title={first === null ? 'Protège ce téléphone' : 'Confirme ton code'}
+      text={first === null ? (migrate ? 'Choisis un code à 6 chiffres pour ouvrir FinPilot' : 'Étape 1 sur 2 : choisis un code à 6 chiffres') : 'Tape le même code encore une fois'}
       footer={<>
+        {!migrate && first === null && <p className="px-2 text-center text-xs text-slate-500">Tu taperas ce code pour ouvrir FinPilot, comme le code de ta carte SIM. Il reste sur ce téléphone.</p>}
+        {!migrate && <button type="button" className={`${linkBtn} text-xs text-slate-500`} onClick={() => { setFirst(null); setErr(''); setIntent(null); }}>Retour</button>}
         {bio && <label className="flex items-center justify-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={useBio} onChange={(e) => setUseBio(e.target.checked)} className="h-4 w-4 accent-brand-600" />Utiliser aussi mon empreinte</label>}
         <button type="button" className={`${linkBtn} text-xs text-slate-500`} onClick={() => setPhrase(true)}>Plutôt une phrase secrète</button>
       </>}>
@@ -223,7 +249,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
       <button type="button" className={`${linkBtn} py-1 text-xs text-slate-500`} onClick={freshStart}>Changer de personne</button>
     </>}>
       {kind === 'code'
-        ? <CodePad mix busy={busy} locked={wait > 0} error={err} shakeKey={shake} onComplete={(c) => void tryOpen(c)} />
+        ? <CodePad busy={busy} locked={wait > 0} error={err} shakeKey={shake} onComplete={(c) => void tryOpen(c)} />
         : kind === 'phrase' && (
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pass) void tryOpen(pass); }}>
             <SecretField autoFocus autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Phrase secrète" />

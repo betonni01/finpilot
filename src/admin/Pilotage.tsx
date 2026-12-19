@@ -335,6 +335,44 @@ function Err({ text }: { text: string }) {
   return <Card><Empty icon={<Shield size={32} />} title="Back-office indisponible" text={text} /></Card>;
 }
 
+/** Mot de passe oublié sans SMS ni e-mail : le super administrateur crée un code (24 h) et le dicte au client,
+ *  après avoir vérifié que c'est bien lui (rappel sur son numéro, questions). Le client le saisit dans
+ *  « Mot de passe oublié ? › J'ai déjà un code ». */
+function ResetCode({ user }: { user: any }) {
+  const ui = useUI();
+  const [code, setCode] = useState<{ code: string; emailed: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setCode(null), [user.id]);
+  const make = async () => {
+    const ok = await ui.confirm({
+      title: 'Créer un code pour un nouveau mot de passe ?',
+      text: `Ce code ouvre le compte ${user.email}. Ne le donne qu'après avoir vérifié que c'est bien la personne : rappelle-la sur son numéro et pose-lui une question. Sa cagnotte familiale sera en pause 48 h.`,
+    });
+    if (!ok) return;
+    setBusy(true);
+    try { const r = await adminApi(`/admin/users/${user.id}/reset-code/`, { method: 'POST' }); setCode({ code: r.code, emailed: r.emailed }); }
+    catch (e) { ui.toast((e as Error).message, 'err'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm dark:bg-white/5">
+      <div className="font-semibold">Mot de passe oublié</div>
+      {code ? (
+        <>
+          <p className="mt-1 text-slate-600 dark:text-slate-300">Dicte ce code au client. Valable 24 h, une seule fois{code.emailed ? ' (envoyé aussi par e-mail)' : ''}.</p>
+          <p className="mt-2 select-all text-center font-mono text-2xl font-bold tracking-[.2em]">{code.code}</p>
+          <p className="mt-2 text-xs text-slate-500">Sur son téléphone : « Mot de passe oublié ? », puis « J'ai déjà un code », son numéro, ce code et son nouveau mot de passe.</p>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-xs text-slate-500">Quand le client ne reçoit pas de SMS : crée un code et dicte-le-lui.</p>
+          <Button className="mt-2" variant="soft" disabled={busy} onClick={make}>Créer un code pour nouveau mot de passe</Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Utilisateurs() {
   const ui = useUI();
   const nav = useNavigate();
@@ -371,7 +409,12 @@ function Utilisateurs() {
           <Button variant="danger" onClick={() => act('block')}>Bloquer</Button>
           <Button variant="danger" onClick={async () => { if (await ui.confirm({ title: 'Anonymiser ce compte ?', text: 'Le coffre synchronisé est effacé. Les paiements restent, sans l\'identité.', danger: true, typed: 'ANONYMISER' })) act('anonymize'); }}>Anonymiser</Button>
         </div>
-        <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => { await pilot(`/users/${one.id}/notes/`, { method: 'POST', body: JSON.stringify({ body: note }) }); setNote(''); open(one.id); }}>Noter</Button></div>
+        {can('roles.manage') && <ResetCode user={one} />}
+        <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => {
+          if (!note.trim()) return ui.toast('Écris la note avant de cliquer sur Noter.', 'err');
+          try { await pilot(`/users/${one.id}/notes/`, { method: 'POST', body: JSON.stringify({ body: note }) }); setNote(''); open(one.id); ui.toast('Note ajoutée'); }
+          catch (e) { ui.toast((e as Error).message, 'err'); }
+        }}>Noter</Button></div>
         <div className="mt-3 space-y-1 text-sm">{one.notes?.map((n: any) => <p key={n.id}>{when(n.at)} · {n.body}</p>)}{one.requests?.map((r: any) => <p key={r.id}><Badge>{r.kind}</Badge> {fr(r.status)}. {r.note} <Button size="sm" onClick={async () => { await pilot(`/requests/${r.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); open(one.id); }}>Clore</Button></p>)}</div>
         <Table head={['Paiement', 'Fonds', 'Montant', 'Statut']} className="mt-3">{(one.payments ?? []).map((p: any) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{fr(p.status)}</td></tr>)}</Table>
       </div>

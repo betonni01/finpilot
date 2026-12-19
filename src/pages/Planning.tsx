@@ -7,6 +7,7 @@ import { addDays, addMonths, endOfMonth, fmtDate, monthLabel } from '../engine/d
 import { fmt, sum } from '../engine/money';
 import { capacity, dateForAmount, levelOf, project } from '../engine/projection';
 import { pendingOccurrences } from '../engine/recurrence';
+import { FreshNote, useFresh } from '../ui/Fresh';
 
 const H = [['7', '7 jours'], ['30', '30 jours'], ['90', '3 mois'], ['180', '6 mois'], ['365', '1 an'], ['1095', '3 ans'], ['1825', '5 ans']].map(([value, label]) => ({ value, label }));
 
@@ -14,6 +15,7 @@ export default function Planning() {
   const { s, L, main } = useData();
   const [h, setH] = useState('180');
   const [variable, setVariable] = useState(true);
+  const fresh = useFresh();
   const days = Number(h);
   const M = (v: number) => fmt(v, main);
   const data = useMemo(() => {
@@ -48,35 +50,34 @@ export default function Planning() {
   const in3 = project(L, { days: 92 });
   const wishes = s.wishes.filter((w) => w.status === 'envie' || w.status === 'planifie');
 
+  if (fresh) return <div className="space-y-5"><PageHeader title="Prévisions" /><FreshNote what="Tes prévisions" /></div>;
   return (
     <div className="space-y-5">
-      <PageHeader title="Planification" subtitle="Ton solde, jour par jour, avec les dates réelles de tes revenus et de tes charges." actions={<Toggle checked={variable} onChange={setVariable} label="Inclure les dépenses variables estimées" />} />
+      <PageHeader title="Prévisions" subtitle="Ton argent dans les mois qui viennent." actions={<Toggle checked={variable} onChange={setVariable} label="Compter les dépenses du quotidien" />} />
       <Tabs value={h} onChange={setH} items={H} />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={`Disponible dans ${H.find((x) => x.value === h)?.label}`} value={M(data.r.end.free)} tone={data.r.end.free < 0 ? 'bad' : 'brand'} hint={`solde total ${M(data.r.end.balance)}`} />
         <Stat label="Ton solde le plus bas" value={M(data.r.min.value)} tone={data.r.min.value < s.settings.safetyThreshold ? 'bad' : 'good'} hint={<span>le {fmtDate(data.r.min.date)} · <LevelBadge level={levelOf(data.r.min.value, L)} /></span>} />
-        <Stat label="Entre le pire et le meilleur cas" value={<span className="text-base">{M(data.lo.end.free)} → {M(data.hi.end.free)}</span>} hint="pessimiste → optimiste" />
-        <Stat label="Dépenses variables estimées" value={M(data.r.variableDaily) + '/j'} hint={data.r.variableSource} />
+        <Stat label="Si ça va mal / si ça va bien" value={<span className="text-base">{M(data.lo.end.free)} → {M(data.hi.end.free)}</span>} />
+        <Stat label="Dépenses du quotidien" value={M(data.r.variableDaily) + '/jour'} />
       </div>
-      <Card title="Ton solde dans le temps" subtitle="Vert : ce que tu pourras dépenser · bleu : tout ton argent · pointillés : cas favorable et défavorable">
+      <Card title="Ton solde dans le temps" subtitle="Vert : ce que tu pourras dépenser · bleu : tout ton argent">
         <BalanceChart data={data.chart} cur={main} threshold={s.settings.safetyThreshold} height={300} />
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Questions de planification">
+        <Card title="Tes questions">
           <ul className="space-y-3 text-sm">
             <li><div className="font-medium">Combien aurai-je dans trois mois ?</div><div className="text-slate-600 dark:text-slate-300">{M(in3.end.free)} disponibles ({M(in3.end.balance)} au total) le {fmtDate(addDays(L.ref, 91), 'long')}.</div></li>
             <li><div className="font-medium">Quand pourrai-je rembourser toutes mes dettes ?</div><div className="text-slate-600 dark:text-slate-300">{!debtsPlan.length ? 'Aucune dette en cours.' : allDebtsDate ? `D'après tes échéanciers, le ${fmtDate(allDebtsDate, 'long')}.` : "Certaines dettes n'ont pas d'échéancier suffisant : crée-en un dans « Dettes »."}</div>
               {debtsPlan.length > 0 && <ul className="mt-1 space-y-0.5 text-xs text-slate-500">{debtsPlan.map((x) => <li key={x.d.id}>{x.d.person} ({fmt(x.rem, x.d.currency)}) : {x.date ? fmtDate(x.date) : 'non planifié'}{!x.planned && x.d.dueDate ? ' (échéance)' : ''}</li>)}</ul>}</li>
             <li><div className="font-medium">Combien aurai-je économisé dans un an ?</div><div className="text-slate-600 dark:text-slate-300">{M(saving12)} affectés à tes objectifs si les versements programmés sont respectés.</div></li>
             {wishes.slice(0, 3).map((w) => { const d = dateForAmount(cap, L.conv(w.price, w.currency), true); return <li key={w.id}><div className="font-medium">À quelle date pourrai-je acheter « {w.name} » ?</div><div className="text-slate-600 dark:text-slate-300">{d ? `De façon raisonnable à partir du ${fmtDate(d, 'long')}.` : 'Pas dans les 12 prochains mois sans changement.'}</div></li>; })}
-            <li><div className="font-medium">Puis-je financer plusieurs projets ou achats simultanément ?</div><div className="text-slate-600 dark:text-slate-300">Utilise le <Link to="/decision" className="font-medium text-brand-600 hover:underline">centre de décision</Link> pour tester la combinaison et obtenir un calendrier.</div></li>
-            <li><div className="font-medium">Quel sera mon solde si je déménage ?</div><div className="text-slate-600 dark:text-slate-300">Voir le <Link to="/simulations" className="font-medium text-brand-600 hover:underline">simulateur de déménagement</Link> (onglet « Changement de situation »).</div></li>
           </ul>
         </Card>
         <Card title="Projection mois par mois" pad={false}>
           <div className="scroll-thin max-h-[420px] overflow-y-auto px-4 pb-3 sm:px-5">
-            <Table head={['Mois', 'Entrées', 'Sorties', 'Variables', 'Disponible fin']}>
-              {data.months.map((m) => <tr key={m.key}><td className={td + ' capitalize'}>{monthLabel(m.key)}</td><td className={td}><Money v={m.inflow} cur={main} className="text-emerald-600" /></td><td className={td}><Money v={m.outflow} cur={main} className="text-rose-600" /></td><td className={td}><Money v={-m.variable} cur={main} className="text-slate-500" /></td><td className={td + ' font-semibold'}><Money v={m.free} cur={main} colored={m.free < 0} />{m.free < s.settings.safetyThreshold && <Badge tone="red" className="ml-1">seuil</Badge>}</td></tr>)}
+            <Table head={['Mois', 'Entrées', 'Sorties', 'Fin du mois']}>
+              {data.months.map((m) => <tr key={m.key}><td className={td + ' capitalize'}>{monthLabel(m.key)}</td><td className={td}><Money v={m.inflow} cur={main} className="text-emerald-600" /></td><td className={td}><Money v={m.outflow - m.variable} cur={main} className="text-rose-600" /></td><td className={td + ' font-semibold'}><Money v={m.free} cur={main} colored={m.free < 0} /></td></tr>)}
             </Table>
           </div>
         </Card>

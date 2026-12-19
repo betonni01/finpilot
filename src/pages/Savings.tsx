@@ -38,16 +38,16 @@ export default function Savings() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Épargne" subtitle="L'argent mis de côté reste à toi. Il sort seulement du montant que tu peux dépenser."
+      <PageHeader title="Épargne" subtitle="L'argent mis de côté reste à toi."
         actions={<Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouvel objectif</Button>} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {goals.length > 0 && <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Épargne totale" value={fmt(L.totalSavings(), main)} tone="good" />
         <Stat label="Réservée à tes objectifs" value={fmt(sum(goals.map((g) => L.conv(L.goalSaved(g), g.currency))), main)} />
         <Stat label="Prévu chaque mois" value={fmt(sum(L.activeRules().filter((r) => r.kind === 'saving').map((r) => L.ruleMonthly(r))), main)} />
         <Stat label="Objectifs actifs" value={String(goals.length)} />
-      </div>
+      </div>}
 
-      <Card title={<span className="flex items-center gap-2"><ShieldCheck size={16} className="text-emerald-500" />Fonds d'urgence</span>} subtitle="Ta capacité à absorber un imprévu (perte de revenu, réparation, santé)">
+      {(ess.total > 0 || ef) && <Card title={<span className="flex items-center gap-2"><ShieldCheck size={16} className="text-emerald-500" />Fonds d'urgence</span>} subtitle="De l'argent pour un imprévu : santé, réparation, perte de revenu">
         <div className="grid gap-5 lg:grid-cols-3">
           <div>
             <div className="text-xs text-slate-500">Dépenses essentielles mensuelles</div>
@@ -62,12 +62,12 @@ export default function Savings() {
           </div>
           <div className="flex flex-col items-center justify-center rounded-xl bg-slate-50 p-4 text-center dark:bg-slate-800/50">
             <div className="text-xs text-slate-500">Couverture actuelle</div>
-            <div className={`num text-4xl font-semibold ${cover >= 3 ? 'text-emerald-600' : cover >= 1 ? 'text-amber-600' : 'text-rose-600'}`}>{cover.toFixed(1)} <span className="text-base font-normal">mois</span></div>
+            <div className={`num text-4xl font-semibold ${cover >= 3 ? 'text-emerald-600' : cover >= 1 ? 'text-amber-600' : 'text-rose-600'}`}>{cover.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} <span className="text-base font-normal">mois</span></div>
             <div className="text-xs text-slate-500">{ef ? `${fmt(efSaved, main)} dans « ${ef.name} »` : 'Aucun objectif fonds d\'urgence'}</div>
             {!ef && <Button size="sm" className="mt-2" variant="soft" onClick={() => setForm({ name: "Fonds d'urgence", isEmergency: true, target: ess.total * 3, priority: 1 })}>Créer le fonds d'urgence (3 mois)</Button>}
           </div>
         </div>
-      </Card>
+      </Card>}
 
       {!goals.length ? <Card><Empty icon={<PiggyBank size={36} />} title="Aucun objectif" text="Fonds d'urgence, téléphone, voyage ou capital." action={<Button variant="primary" onClick={() => setForm({})}>Créer un objectif</Button>} /></Card> : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -105,14 +105,13 @@ export default function Savings() {
         <Card title="Évolution de l'épargne affectée (12 mois)"><LinesChart data={history} cur={main} lines={[{ key: 'Épargne', name: 'Épargne', color: '#10b981' }]} /></Card>
         <Card title="Comparaison des objectifs"><BarsChart data={goals.map((g) => ({ label: g.name.slice(0, 14), Épargné: L.conv(L.goalSaved(g), g.currency), Reste: L.conv(Math.max(0, g.target - L.goalSaved(g)), g.currency) }))} cur={main} stacked bars={[{ key: 'Épargné', name: 'Épargné', color: '#10b981' }, { key: 'Reste', name: 'Reste', color: '#e2e8f0' }]} /></Card>
       </div>}
-      <Card title="Historique des mouvements" pad={false}>
+      {s.goalMoves.length > 0 && <Card title="Historique des mouvements" pad={false}>
         <div className="px-4 pb-3 sm:px-5">
           <Table head={['Date', 'Objectif', 'Note', 'Montant']}>
             {s.goalMoves.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 60).map((m) => { const g = s.goals.find((x) => x.id === m.goalId); return <tr key={m.id}><td className={td + ' text-xs'}>{fmtDate(m.date)}</td><td className={td}>{g?.name}</td><td className={td + ' text-xs text-slate-500'}>{m.note}</td><td className={td + ' text-right'}><Money v={m.amount} cur={g?.currency ?? main} colored sign /></td></tr>; })}
           </Table>
-          {!s.goalMoves.length && <p className="py-4 text-sm text-slate-500">Aucun mouvement.</p>}
         </div>
-      </Card>
+      </Card>}
       <GoalForm initial={form} onClose={() => setForm(null)} />
       <MoveForm m={move} onClose={() => setMove(null)} />
       <RuleForm open={!!rule} onClose={() => setRule(null)} initial={rule ?? undefined} />

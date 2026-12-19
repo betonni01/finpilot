@@ -686,7 +686,11 @@ def pilot_users(request):
         qs = qs.filter(subscriptions__plan__code=request.query_params["plan"], subscriptions__status__in=["active", "trialing", "grace"])
     if request.query_params.get("hold"):
         # Cagnottes en pause de sécurité (nouvel appareil, numéro ou mot de passe changé).
-        qs = qs.filter(profile__pot_hold_until__gt=timezone.now()).order_by("profile__pot_hold_until")
+        # Seuls les comptes qui ont une cagnotte (membres d'une famille) comptent : la pause d'un compte sans famille
+        # ne bloque rien, l'afficher « à traiter » faisait monter le compteur à chaque nouvelle connexion.
+        from django.db.models import Q as _Q
+        qs = qs.filter(profile__pot_hold_until__gt=timezone.now()).filter(
+            _Q(families_owned__isnull=False) | _Q(family_memberships__status="active")).order_by("profile__pot_hold_until")
     return Response({"users": [_user_brief(u) for u in qs.distinct()[:300]]})
 
 
@@ -822,12 +826,17 @@ def pilot_families(request):
     qs = Family.objects.select_related("owner").prefetch_related("members").order_by("-created_at")
     q = request.query_params.get("q", "").strip()
     if q:
-        qs = qs.filter(Q(name__icontains=q) | Q(owner__email__icontains=q) | Q(members__email__icontains=q)).distinct()
+        from .identity import normalize_login
+        n = normalize_login(q)
+        # Les comptes par numéro n'ont pas d'e-mail : on cherche aussi sur l'identifiant (le numéro normalisé).
+        qs = qs.filter(Q(name__icontains=q) | Q(owner__email__icontains=q) | Q(members__email__icontains=q)
+                       | Q(owner__username__icontains=n) | Q(members__user__username__icontains=n)).distinct()
+    from .identity import display
     out = []
     for f in qs[:200]:
-        members = [{"email": f.owner.email, "status": "active", "owner": True, "joined_at": f.created_at}]
-        members += [{"email": m.email, "status": m.status, "owner": False, "joined_at": m.joined_at} for m in f.members.all()]
-        out.append({"id": f.id, "name": f.name, "owner_email": f.owner.email, "created_at": f.created_at,
+        members = [{"email": display(f.owner), "status": "active", "owner": True, "joined_at": f.created_at}]
+        members += [{"email": display(m.user) if m.user else m.email, "status": m.status, "owner": False, "joined_at": m.joined_at} for m in f.members.all()]
+        out.append({"id": f.id, "name": f.name, "owner_email": display(f.owner), "created_at": f.created_at,
                     "members": members, "entries": f.entries.count(), "active": own_plan_has_family(f.owner)})
     return Response({"families": out})
 

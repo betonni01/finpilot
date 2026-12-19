@@ -20,7 +20,7 @@ export default function Onboarding() {
   const [step, setStep] = useState(-1);
   const [name, setName] = useState(s.settings.userName || (activeProfile().name !== 'Mon profil' ? activeProfile().name : ''));
   const [cur, setCur] = useState('XOF');
-  const [thr, setThr] = useState<number | null>(15000);
+  const [thr, setThr] = useState<number | null>(null);
   const [accs, setAccs] = useState<AccDraft[]>([{ name: 'Mobile Money', type: 'mobile', currency: 'XOF', balance: null }, { name: 'Espèces', type: 'especes', currency: 'XOF', balance: null }]);
   const [income, setIncome] = useState<{ amount: number | null; day: number; label: string }>({ amount: null, day: 28, label: 'Revenu' });
   const [rent, setRent] = useState<{ amount: number | null; day: number }>({ amount: null, day: 5 });
@@ -97,7 +97,7 @@ export default function Onboarding() {
           <div className="space-y-5">
             <label className="block"><span className={label}>Ton prénom</span><Input className={big} value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Aïcha" autoFocus /></label>
             <label className="block"><span className={label}>Ta monnaie</span><Select className={big} value={cur} onChange={(e) => { const next = e.target.value; setAccs((list) => list.map((a) => a.currency === cur ? { ...a, currency: next } : a)); setCur(next); }} options={currencyOptions} /></label>
-            <div><span className={label}>Toujours garder au moins</span><MoneyInput value={thr} onChange={setThr} currency={cur} /><p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">FinPilot te prévient avant que tu descendes en dessous.</p></div>
+            <div><span className={label}>Argent à ne jamais toucher <span className="font-normal text-slate-500">(facultatif)</span></span><MoneyInput value={thr} onChange={setThr} currency={cur} fixedCurrency placeholder="ex. 10 000" /><p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">FinPilot te prévient avant d'y arriver.</p></div>
           </div>
         )}
         {step === 1 && (
@@ -109,11 +109,8 @@ export default function Onboarding() {
                   <input value={a.name} onChange={(e) => setAcc(i, { name: e.target.value })} placeholder="Nom du compte" className="min-w-0 flex-1 bg-transparent text-base font-semibold outline-none placeholder:text-slate-400" />
                   {accs.length > 1 && <button className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 active:scale-95" onClick={() => setAccs(accs.filter((_, j) => j !== i))} aria-label="Retirer ce compte"><X size={18} /></button>}
                 </div>
-                <div className="mt-3 grid grid-cols-[1fr_6rem] gap-2">
-                  <Select value={a.type} onChange={(e) => setAcc(i, { type: e.target.value as AccountType })} options={TYPES} aria-label="Type de compte" />
-                  <Select value={a.currency} onChange={(e) => setAcc(i, { currency: e.target.value })} options={currencyOptions.map((c) => ({ value: c.value, label: c.value }))} aria-label="Monnaie" />
-                </div>
-                <div className="mt-2"><MoneyInput value={a.balance} onChange={(v) => setAcc(i, { balance: v })} currency={a.currency} placeholder="Solde aujourd'hui" /></div>
+                <div className="mt-3"><Select value={a.type} onChange={(e) => setAcc(i, { type: e.target.value as AccountType })} options={TYPES} aria-label="Type de compte" /></div>
+                <div className="mt-2"><MoneyInput value={a.balance} onChange={(v) => setAcc(i, { balance: v })} currency={a.currency} fixedCurrency placeholder="Combien aujourd'hui ?" /></div>
               </div>
             ))}
             <button className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 text-sm font-semibold text-brand-700 transition active:scale-[.99] dark:border-white/10 dark:text-brand-300" onClick={() => setAccs([...accs, { name: '', type: 'mobile', currency: cur, balance: null }])}><Plus size={16} />Ajouter un compte</button>
@@ -124,14 +121,14 @@ export default function Onboarding() {
             <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-900/5 dark:bg-white/5 dark:ring-white/10">
               <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"><ArrowDownLeft size={18} /></span><input value={income.label} onChange={(e) => setIncome({ ...income, label: e.target.value })} className="min-w-0 flex-1 bg-transparent text-[15px] font-semibold outline-none" aria-label="Nom du revenu" /></div>
               <div className="mt-3 grid grid-cols-[1fr_6.5rem] gap-2">
-                <MoneyInput value={income.amount} onChange={(v) => setIncome({ ...income, amount: v })} currency={accs[0]?.currency ?? cur} placeholder="Par mois" />
+                <MoneyInput value={income.amount} onChange={(v) => setIncome({ ...income, amount: v })} currency={accs[0]?.currency ?? cur} fixedCurrency placeholder="Par mois" />
                 <label className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">le</span><Input type="number" min={1} max={31} className="pl-8" value={income.day} onChange={(e) => setIncome({ ...income, day: Number(e.target.value) })} aria-label="Jour de versement" /></label>
               </div>
             </div>
             <div className="rounded-3xl bg-slate-50 p-4 ring-1 ring-slate-900/5 dark:bg-white/5 dark:ring-white/10">
               <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Home size={18} /></span><span className="text-[15px] font-semibold">Loyer</span></div>
               <div className="mt-3 grid grid-cols-[1fr_6.5rem] gap-2">
-                <MoneyInput value={rent.amount} onChange={(v) => setRent({ ...rent, amount: v })} currency={accs[0]?.currency ?? cur} placeholder="Par mois" />
+                <MoneyInput value={rent.amount} onChange={(v) => setRent({ ...rent, amount: v })} currency={accs[0]?.currency ?? cur} fixedCurrency placeholder="Par mois" />
                 <label className="relative block"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">le</span><Input type="number" min={1} max={31} className="pl-8" value={rent.day} onChange={(e) => setRent({ ...rent, day: Number(e.target.value) })} aria-label="Jour de paiement" /></label>
               </div>
             </div>

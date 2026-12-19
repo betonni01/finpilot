@@ -251,7 +251,7 @@ export default function Abonnement() {
                 ? <div className="mt-4 flex h-12 items-center justify-center rounded-2xl bg-slate-100 text-sm font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400">Ta formule actuelle</div>
                 : planRank(p.code) < planRank(current)
                   ? <div className="mt-4 flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-brand-50 text-sm font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Check size={16} />Inclus dans ta formule {planInfo(current).name}</div>
-                  : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/20 dark:bg-brand-500 dark:text-slate-950' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : current === 'decouverte' ? `Choisir ${p.name}` : `Passer à ${p.name}`}</button>}
+                  : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/20 dark:bg-brand-500 dark:text-slate-950' : 'bg-brand-50 text-brand-800 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : current === 'decouverte' ? `Choisir ${p.name}` : `Passer à ${p.name}`}</button>}
             </div>
           );
         })}
@@ -293,7 +293,7 @@ export default function Abonnement() {
           <div className="py-4 text-center">
             <span className="mx-auto flex h-20 w-20 animate-pulse items-center justify-center rounded-full bg-gold-100 text-gold-700 dark:bg-gold-400/15 dark:text-gold-300"><Phone size={34} /></span>
             <h3 className="mt-5 text-xl font-extrabold">Valide sur ton téléphone</h3>
-            <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{opLabel} t'envoie une demande de <b className="num">{fmt(pending.amount, pending.currency)}</b>. Tape ton code secret pour confirmer. {hint}</p>
+            <p className="mx-auto mt-2 max-w-xs text-sm text-slate-500 dark:text-slate-400">{opLabel} t'envoie une demande de <b className="num">{fmt(pending.amount, pending.currency)}</b>. {hint || 'Tape ton code secret pour confirmer.'}</p>
             {pending.test_mode !== false && <Button variant="primary" className="mt-6 w-full" onClick={simulate}>Confirmer le paiement test</Button>}
             <Button variant="ghost" className="mt-2 w-full" onClick={async () => { const me = await api('/billing/me/').catch(() => null); if (me?.payments?.some((p: Pay) => p.reference === pending.reference && p.status === 'succeeded')) { setPending(null); setDone(true); await load(); } else ui.toast('Pas encore confirmé. Valide la demande sur ton téléphone, puis réessaie.', 'info'); }}>J'ai validé</Button>
           </div>

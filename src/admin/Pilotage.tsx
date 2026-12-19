@@ -462,6 +462,7 @@ function Abonnements() {
   const promos = usePilot('/promos/');
   const [userEmail, setUserEmail] = useState('');
   const [plan, setPlan] = useState('essentiel');
+  const [promoPlan, setPromoPlan] = useState(''); // menu à part : avant, le code de réduction et l'attribution partageaient la même formule
   const [days, setDays] = useState('30');
   const [reason, setReason] = useState('');
   const [status, setStatus] = useState('');
@@ -496,8 +497,8 @@ function Abonnements() {
         <div className="grid gap-2 sm:grid-cols-4">
           <Field label="Code"><Input value={code} onChange={(e) => setCode(e.target.value)} /></Field>
           <Field label="Réduction (%)"><Input value={percent} onChange={(e) => setPercent(e.target.value)} /></Field>
-          <Field label="Formule"><Select value={plan} onChange={(e) => setPlan(e.target.value)} options={[{ value: '', label: 'Toutes' }, ...planOptions]} /></Field>
-          <div className="flex items-end"><Button onClick={async () => { try { await pilot('/promos/', { method: 'POST', body: JSON.stringify({ code, percent: Number(percent) || 0, plan }) }); setCode(''); ui.toast('Code créé.'); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></div>
+          <Field label="Formule"><Select value={promoPlan} onChange={(e) => setPromoPlan(e.target.value)} options={[{ value: '', label: 'Toutes' }, ...planOptions]} /></Field>
+          <div className="flex items-end"><Button onClick={async () => { try { await pilot('/promos/', { method: 'POST', body: JSON.stringify({ code, percent: Number(percent) || 0, plan: promoPlan }) }); setCode(''); ui.toast('Code créé.'); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></div>
         </div>
         <div className="admin-rows mt-3">{(promos.data?.promos ?? []).map((p: any) => <div key={p.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${p.active ? ' ok' : ''}`} /><span><b className="font-mono">{p.code}</b><small>{p.percent ? `${p.percent} %` : `${p.amount_off} ${p.currency}`} · utilisé {p.uses}/{p.max_uses || '∞'} · {p.plan || 'toutes les formules'}</small></span></span><Button size="sm" onClick={async () => { try { await pilot(`/promos/${p.id}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) }); promos.load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>{p.active ? 'Désactiver' : 'Activer'}</Button></div>)}</div>
       </Card>
@@ -507,14 +508,15 @@ function Abonnements() {
 
 function Familles() {
   const ui = useUI();
-  const [q, setQ] = useState(() => new URLSearchParams(useLocation().search).get('q') ?? '');
+  const loc = useLocation(); // hors de useState : un hook ne s'appelle pas dans une fonction d'initialisation
+  const [q, setQ] = useState(() => new URLSearchParams(loc.search).get('q') ?? '');
   const [rows, setRows] = useState<any[]>([]);
   const load = async () => { const r = await pilot(`/families/?q=${encodeURIComponent(q)}`); setRows(r.families); };
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []); // eslint-disable-line
   return (
     <div className="space-y-4">
       <p className="text-sm text-slate-500">Famille : 5 personnes incluses, 50 F par personne en plus. Le budget commun est chiffré, seuls les membres le lisent.</p>
-      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom de famille ou e-mail d'un membre" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button></form>
+      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); load(); }}><Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nom de la famille, numéro ou e-mail d'un membre" /><Button variant="primary" type="submit" icon={<Search size={15} />}>Chercher</Button></form>
       {!rows.length && <Card><Empty icon={<House size={32} />} title="Aucune famille" text="Les familles apparaissent ici quand un client Famille crée la sienne." /></Card>}
       {rows.map((f) => (
         <Card key={f.id} title={f.name} subtitle={`Créée le ${when(f.created_at)} par ${f.owner_email} · ${f.entries} ligne(s) de budget commun`} action={<Badge tone={f.active ? 'green' : 'amber'}>{f.active ? 'Formule active' : 'Formule inactive'}</Badge>}>
@@ -816,10 +818,29 @@ function Roles() {
     <MfaBox onReady={load} /></div>;
 }
 
+/** Le journal en phrases : le code technique reste visible au survol. */
+const ACTIONS: Record<string, string> = {
+  'user.suspend': 'Compte suspendu', 'user.reactivate': 'Compte réactivé', 'user.block': 'Compte bloqué', 'user.anonymize': 'Compte anonymisé', 'user.delete': 'Compte supprimé',
+  'user.end_hold': 'Pause cagnotte levée', 'user.note': 'Note ajoutée', 'user.reset_code': 'Code mot de passe créé', 'user.update': 'Compte modifié',
+  'mfa.enable': 'Double vérification activée', 'session.revoke': 'Sessions fermées', 'staff.grant': 'Accès équipe donné', 'staff.update': 'Accès équipe modifié',
+  'settings.update': 'Paramètres modifiés', 'legal.publish': 'Texte légal publié', 'feature.update': 'Fonction modifiée', 'template.update': 'Modèle de message modifié',
+  'plan.create': 'Formule créée', 'plan.update': 'Formule modifiée', 'promo.create': 'Code de réduction créé', 'promo.update': 'Code de réduction modifié',
+  'subscription.grant': 'Formule accordée', 'subscription.extend': 'Abonnement prolongé', 'subscription.suspend': 'Abonnement suspendu', 'subscription.reactivate': 'Abonnement réactivé',
+  'subscription.cancel': 'Abonnement résilié', 'subscription.change': 'Formule changée', 'payment.refund': 'Paiement remboursé', 'payment.verify': 'Paiement vérifié', 'payment.dispute': 'Paiement contesté',
+  'country.create': 'Pays ajouté', 'country.update': 'Pays modifié', 'method.save': 'Moyen de paiement modifié', 'provider.create': 'Prestataire ajouté', 'provider.update': 'Prestataire modifié',
+  'notify.user': 'Message envoyé à une personne', 'notify.broadcast': 'Message envoyé à un groupe', 'message.retry': 'Message renvoyé',
+  'incident.open': 'Incident ouvert', 'incident.update': 'Incident mis à jour', 'backup.record': 'Sauvegarde notée', 'account_request.update': 'Demande traitée',
+  'ticket.update': 'Demande d\'aide mise à jour', 'desk.reply': 'Réponse du service client', 'desk.new': 'Nouvelle demande (service client)', 'desk.update': 'Demande modifiée (service client)',
+  'desk.search': 'Recherche (service client)', 'desk.campaign': 'Campagne (service client)', 'desk.quick.create': 'Réponse rapide créée', 'desk.quick.delete': 'Réponse rapide supprimée',
+};
+const actionLabel = (code: string) => <span title={code}>{ACTIONS[code] ?? code}</span>;
+const TARGETS: Record<string, string> = { user: 'Compte', plan: 'Formule', subscription: 'Abonnement', payment: 'Paiement', country: 'Pays', promo: 'Code', staff: 'Équipe', settings: '', family: 'Famille' };
+const targetLabel = (type: string, id: unknown) => { const t = TARGETS[type] ?? type; return t ? `${t} n° ${id}` : '-'; };
+
 function Journal() {
   const { data } = usePilot('/audit/');
   if (!data) return null;
-  return <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Quand', 'Qui', 'Action', 'Cible', 'Motif']}>{data.entries.map((a: any) => <tr key={a.id}><td className={td + ' whitespace-nowrap text-xs text-slate-500'}>{when(a.at)}</td><td className={td + ' text-xs'}>{a.actor}</td><td className={td}><Badge tone="slate" className="font-mono">{a.action}</Badge></td><td className={td + ' text-xs'}>{a.target_type} {a.target_id}</td><td className={td + ' text-xs'}>{a.reason}</td></tr>)}</Table></div></Card>;
+  return <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Quand', 'Qui', 'Action', 'Cible', 'Motif']}>{data.entries.map((a: any) => <tr key={a.id}><td className={td + ' whitespace-nowrap text-xs text-slate-500'}>{when(a.at)}</td><td className={td + ' text-xs'}>{a.actor}</td><td className={td}>{actionLabel(a.action)}</td><td className={td + ' text-xs'}>{targetLabel(a.target_type, a.target_id)}</td><td className={td + ' text-xs'}>{a.reason}</td></tr>)}</Table></div></Card>;
 }
 
 function Incidents() {

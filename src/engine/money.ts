@@ -45,7 +45,7 @@ export function fmt(minor: number, cur: string, opts: { sign?: boolean; compact?
     }
     fmtCache.set(key, f);
   }
-  const s = f.format(toMajor(minor, cur));
+  const s = f.format(toMajor(minor, cur) || 0); // « || 0 » : jamais de « −0 FCFA » à l'écran
   return opts.sign && minor > 0 ? '+' + s : s;
 }
 

@@ -103,7 +103,7 @@ ROLES = {
     ]),
 }
 TEMPLATES = {
-    "signup": ("Ton compte FINPILOT est créé", "Bonjour,\nTon compte {email} est créé. Vérifie cette adresse depuis l'application pour sécuriser la récupération."),
+    "signup": ("Bienvenue sur FinPilot", "Bonjour,\nTon compte est prêt. Commence par indiquer combien tu as sur tes comptes. Garde bien ton mot de passe : il protège aussi tes données."),
     "payment": ("Paiement FINPILOT", "Ton paiement {reference} de {amount} {currency} est {status}."),
     "contribution": ("Cotisation FINPILOT", "Le paiement {reference} ({label}) est {status}."),
     "renewal": ("Renouvellement d'abonnement", "Ton abonnement {plan} est renouvelé jusqu'au {until}."),
@@ -221,9 +221,10 @@ def _seed():
     for kind, (subject, body) in TEMPLATES.items():
         for channel in ("email", "sms", "app"):
             row, created = NotifTemplate.objects.get_or_create(kind=kind, channel=channel, defaults={"subject": subject, "body": body, "active": channel != "sms" or kind in ("security", "expiry", "payment")})
-            if not created and kind == "signup" and row.subject == "Bienvenue sur FINPILOT":
-                row.subject = subject
-                row.save(update_fields=["subject"])
+            # Anciens textes d'inscription (« Ton compte  est créé » quand le compte est un numéro) : remplacés, sauf s'ils ont été modifiés dans l'admin.
+            if not created and kind == "signup" and (row.subject in ("Bienvenue sur FINPILOT", "Ton compte FINPILOT est créé") or "Vérifie cette adresse" in row.body):
+                row.subject, row.body = subject, body
+                row.save(update_fields=["subject", "body"])
     config()
     ensure_legal()
 

@@ -28,7 +28,7 @@ function teamSite(dir: string, page: string) {
     name: `finpilot-${page}-site`,
     closeBundle() {
       mkdirSync(dir, { recursive: true });
-      for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png']) {
+      for (const f of ['icon.svg', 'icon-192.png', 'icon-512.png', ...(page === 'support' ? ['miniyi-64.png', 'miniyi-192.png', 'miniyi-512.png'] : [])]) {
         if (existsSync('public/' + f)) copyFileSync('public/' + f, `${dir}/${f}`);
       }
       if (existsSync(`${dir}/${page}.html`)) {
@@ -85,7 +85,7 @@ export default defineConfig(({ mode }) => {
       outDir: single ? 'dist-single' : admin ? 'dist-admin' : support ? 'dist-support' : 'dist',
       emptyOutDir: true,
       chunkSizeWarningLimit: 3000,
-      rollupOptions: admin ? { input: { admin: resolve('admin.html') } } : support ? { input: { support: resolve('support.html') } } : undefined,
+      rollupOptions: admin ? { input: { admin: resolve('admin.html') } } : support ? { input: { support: resolve('support.html'), contact: resolve('contact.html') } } : undefined,
     },
     server: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },
     preview: { headers: isolation, proxy: { '/api': process.env.FINPILOT_API ?? 'http://localhost:8000' } },

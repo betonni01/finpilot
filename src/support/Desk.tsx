@@ -16,7 +16,7 @@ import { fmtDuration, useVoiceNote, voiceNoteSupported, type VoiceNote } from '.
 const desk = (path: string, init: RequestInit = {}) => adminApi(`/desk${path}`, init);
 const loadFile = (id: number) => teamBlob(`/support/files/${id}/`);
 
-type Me = { id: number; email: string; name: string; role_name: string; perms: string[]; statuses: { code: string; label: string }[]; categories: { code: string; label: string }[] };
+type Me = { id: number; email: string; name: string; role_name: string; perms: string[]; statuses: { code: string; label: string }[]; categories: { code: string; label: string }[]; products?: { code: string; name: string; active: boolean }[] };
 type Counts = Record<string, number>;
 
 const STATUS: Record<string, { label: string; tone: 'blue' | 'amber' | 'violet' | 'green' }> = {
@@ -49,7 +49,7 @@ export function Mark() {
 }
 
 // ------------------------------------------------------------------ boîte de réception
-function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
+function Inbox_({ me, product, onCounts }: { me: Me; product: string; onCounts: (c: Counts) => void }) {
   const loc = useLocation();
   const nav = useNavigate();
   const params = new URLSearchParams(loc.search);
@@ -62,10 +62,10 @@ function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
   const filter = FILTERS.find((x) => x.id === f) ?? FILTERS[0];
   const load = useCallback(async () => {
     try {
-      const r = await desk(`/tickets/?${filter.q}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`);
+      const r = await desk(`/tickets/?${filter.q}${product ? `&product=${encodeURIComponent(product)}` : ''}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`);
       setRows(r.tickets); onCounts(r.counts); setErr('');
     } catch (e) { setErr((e as Error).message); }
-  }, [filter.q, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [filter.q, q, product]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); const t = window.setInterval(load, 20000); return () => window.clearInterval(t); }, [load]);
   const open = (tid: number) => nav(`/t/${tid}?f=${f}`);
   return (
@@ -94,8 +94,10 @@ function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
                 <span className="desk-row-preview">{t.preview}</span>
                 <span className="desk-row-tags">
                   <Badge tone={STATUS[t.status]?.tone ?? 'blue'}>{STATUS[t.status]?.label ?? t.status}</Badge>
+                  {(me.products?.length ?? 0) > 1 && <span className="desk-tag product">{me.products?.find((x) => x.code === t.product)?.name ?? t.product}</span>}
                   <span className="desk-tag">{me.categories.find((c) => c.code === t.category)?.label ?? t.category}</span>
                   {t.escalated && <span className="desk-tag warn"><Wrench size={11} />Chez l’équipe technique</span>}
+                  {t.channel === 'email' ? <span className="desk-tag">E-mail</span> : t.channel === 'web' ? <span className="desk-tag">Page contact</span> : null}
                   {t.files > 0 && <span className="desk-tag"><Paperclip size={11} />{t.files}</span>}
                   {t.assignee ? <span className="desk-tag"><User size={11} />{t.assignee.id === me.id ? 'Moi' : t.assignee.email.split('@')[0]}</span> : <span className="desk-tag warn">Sans agent</span>}
                 </span>
@@ -144,7 +146,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
   const patch = async (body: Record<string, unknown>) => {
     try {
       setT(await desk(`/tickets/${id}/`, { method: 'PATCH', body: JSON.stringify(body) })); onChanged();
-      ui.toast('status' in body ? 'État changé' : 'assignee' in body ? (body.assignee ? 'Demande attribuée' : 'Demande sans agent') : 'urgent' in body ? (body.urgent ? 'Marquée urgente' : 'Plus urgente') : 'Demande mise à jour');
+      ui.toast('product' in body ? 'Produit changé' : 'status' in body ? 'État changé' : 'assignee' in body ? (body.assignee ? 'Demande attribuée' : 'Demande sans agent') : 'urgent' in body ? (body.urgent ? 'Marquée urgente' : 'Plus urgente') : 'Demande mise à jour');
     }
     catch (e) { ui.toast((e as Error).message, 'err'); }
   };
@@ -164,6 +166,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
       <div className="desk-controls">
         <label><span>État</span><Select value={t.status} onChange={(e) => patch({ status: e.target.value })} options={me.statuses.map((s) => ({ value: s.code, label: s.label }))} /></label>
         <label><span>Agent</span><Select value={t.assignee ? String(t.assignee.id) : ''} onChange={(e) => patch({ assignee: e.target.value ? Number(e.target.value) : null })} options={manage ? assignOptions : assignOptions.filter((o) => !o.value || o.value === String(me.id) || o.value === String(t.assignee?.id ?? ''))} /></label>
+        {(me.products?.length ?? 0) > 1 && <label><span>Produit</span><Select value={t.product} onChange={(e) => patch({ product: e.target.value })} options={(me.products ?? []).map((x) => ({ value: x.code, label: x.name }))} /></label>}
         <button className={`desk-urgent${t.urgent ? ' on' : ''}`} aria-pressed={t.urgent} onClick={() => patch({ urgent: !t.urgent })}><AlertTriangle size={14} />{t.urgent ? 'Urgente' : 'Marquer urgente'}</button>
         {!t.escalated && <Button size="sm" variant="soft" icon={<Wrench size={14} />} onClick={() => setEscalating(true)}>Transmettre à l’équipe technique</Button>}
       </div>
@@ -180,6 +183,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
           <ResizeHandle target={thread} height={threadH} onChange={setThreadH} />
           <Composer
             quick={quick}
+            guest={t.customer?.guest ? { email: t.customer.email, phone: t.customer.phone } : undefined}
             onSend={async (form) => {
               busy.current = true;
               try { setT(await desk(`/tickets/${id}/`, { method: 'POST', body: form })); onChanged(); return true; }
@@ -274,7 +278,7 @@ function EscalateDialog({ open, onClose, onSend }: { open: boolean; onClose: () 
   );
 }
 
-function Composer({ quick, onSend }: { quick: any[]; onSend: (form: FormData) => Promise<boolean> }) {
+function Composer({ quick, onSend, guest }: { quick: any[]; onSend: (form: FormData) => Promise<boolean>; guest?: { email: string; phone: string } }) {
   const ui = useUI();
   const [internal, setInternal] = useState(false);
   const [text, setText] = useState('');
@@ -314,11 +318,11 @@ function Composer({ quick, onSend }: { quick: any[]; onSend: (form: FormData) =>
       )}
       <div className="desk-composer-bar">
         <input ref={pick} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { const list = [...files, ...Array.from(e.target.files ?? [])].slice(0, MAX_FILES); setFiles(list); e.target.value = ''; }} />
-        <button className="admin-icon-btn" title="Joindre une photo, une vidéo ou un PDF" aria-label="Joindre un fichier" onClick={() => pick.current?.click()} disabled={files.length >= MAX_FILES}><Paperclip size={17} /></button>
-        {voiceNoteSupported() && (rec.recording
+        <button className="admin-icon-btn" title={guest && !internal ? 'Pas de fichier par e-mail : passe par WhatsApp' : 'Joindre une photo, une vidéo ou un PDF'} aria-label="Joindre un fichier" onClick={() => pick.current?.click()} disabled={files.length >= MAX_FILES || (!!guest && !internal)}><Paperclip size={17} /></button>
+        {voiceNoteSupported() && !(guest && !internal) && (rec.recording
           ? <span className="desk-rec"><i />{fmtDuration(rec.ms)}<button onClick={rec.stop} title="Terminer"><Square size={12} />Terminer</button><button onClick={rec.cancel} title="Annuler"><X size={13} /></button></span>
           : <button className="admin-icon-btn" title="Répondre par vocal" aria-label="Enregistrer un vocal" onClick={() => { if (voice) setVoice(null); rec.start(); }}><Mic size={17} /></button>)}
-        <span className="desk-hint">Ctrl + Entrée pour envoyer</span>
+        <span className="desk-hint">{guest && !internal ? (guest.email ? `Part par e-mail à ${guest.email}` : 'Pas d’e-mail : réponds sur WhatsApp') : 'Ctrl + Entrée pour envoyer'}</span>
         {!internal && <Button size="sm" variant="soft" disabled={empty || sending || rec.recording} onClick={() => send('resolved')}>Envoyer et résoudre</Button>}
         <Button size="sm" variant="primary" icon={<Send size={14} />} disabled={empty || sending || rec.recording} onClick={() => send()}>{sending ? 'Envoi…' : internal ? 'Ajouter la note' : 'Envoyer'}</Button>
       </div>
@@ -345,7 +349,15 @@ function Customer({ c, t, onClose }: { c: any; t: any; onClose: () => void }) {
         <h4>Autres demandes</h4>
         {c.tickets.length ? <ul className="desk-mini-list">{c.tickets.map((o: any) => <li key={o.id}><button onClick={() => nav(`/t/${o.id}`)}><b>{o.subject}</b><small>#{o.id} · {ago(o.updated_at)}</small></button><Badge tone={STATUS[o.status]?.tone ?? 'blue'}>{STATUS[o.status]?.label ?? o.status}</Badge></li>)}</ul> : <p className="desk-muted">Première demande de ce client.</p>}
         <p className="desk-lock"><ShieldCheck size={13} />Le coffre du client reste chiffré : aucune opération n’est visible ici.</p>
-      </> : <p className="desk-muted">Demande envoyée sans compte FINPILOT.</p>}
+      </> : <>
+        <p className="desk-muted">{c.channel === 'email' ? 'A écrit par e-mail' : 'A écrit depuis la page contact'}, sans compte FinPilot. Tes réponses partent {c.email ? 'par e-mail' : 'seulement par WhatsApp ou téléphone'}.</p>
+        <dl className="desk-facts">
+          <div><dt>E-mail</dt><dd>{c.email || '-'}</dd></div>
+          <div><dt>Téléphone</dt><dd>{c.phone || '-'}</dd></div>
+        </dl>
+        {c.phone && <a className="desk-wa" href={`https://wa.me/${c.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Bonjour ${c.name || ''}, ici le service client MINIYI au sujet de votre demande n° ${t.id}.`)}`} target="_blank" rel="noopener noreferrer">Écrire sur WhatsApp</a>}
+        {c.tickets?.length > 0 && <><h4>Autres demandes</h4><ul className="desk-mini-list">{c.tickets.map((o: any) => <li key={o.id}><button onClick={() => nav(`/t/${o.id}`)}><b>{o.subject}</b><small>#{o.id} · {ago(o.updated_at)}</small></button><Badge tone={STATUS[o.status]?.tone ?? 'blue'}>{STATUS[o.status]?.label ?? o.status}</Badge></li>)}</ul></>}
+      </>}
     </div>
   );
 }
@@ -391,6 +403,10 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
   const loc = useLocation();
   const me = initialMe;
   const [counts, setCounts] = useState<Counts>({});
+  // Produit suivi (FinPilot, Miniyi Transport…) : vide = tous. Gardé sur l'appareil.
+  const products = me.products ?? [];
+  const [product, setProductRaw] = useState(() => { try { return localStorage.getItem('miniyi.desk.product') ?? ''; } catch { return ''; } });
+  const setProduct = (v: string) => { setProductRaw(v); try { localStorage.setItem('miniyi.desk.product', v); } catch { /* privé */ } };
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('miniyi.desk.collapsed') === '1'; } catch { return false; } });
   const [dark, setDark] = useState(() => { try { return localStorage.getItem('miniyi.desk.theme') === 'dark'; } catch { return false; } });
@@ -424,7 +440,9 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
       <div className="admin-column">
         <header className="admin-top no-print">
           <button className="admin-menu" aria-label="Ouvrir le menu" onClick={() => setOpen(true)}><Menu size={18} /></button>
-          <div className="desk-top-title"><b>FINPILOT</b><span>Demandes des utilisateurs</span></div>
+          <div className="desk-top-title"><b>MINIYI</b>{products.length > 1
+            ? <label className="desk-product"><span className="sr-only">Produit</span><select value={product} onChange={(e) => setProduct(e.target.value)} aria-label="Produit"><option value="">Tous les produits</option>{products.map((x) => <option key={x.code} value={x.code}>{x.name}{x.active ? '' : ' (arrêté)'}</option>)}</select></label>
+            : <span>Demandes des clients</span>}</div>
           <div className="admin-top-right">
             <span className={`admin-env${live ? ' live' : ''}`} title={adminServer()}><i />{live ? 'Production' : 'Local'}</span>
             {counts.urgent ? <span className="admin-env desk-env-urgent"><AlertTriangle size={14} />{counts.urgent} urgente{counts.urgent > 1 ? 's' : ''}</span> : null}
@@ -432,7 +450,7 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
           </div>
         </header>
         <main className={page === 'inbox' ? 'desk-main' : 'admin-main'}>
-          {page === 'inbox' ? <Inbox_ me={me} onCounts={setCounts} /> : <div className="admin-main-inner">{page === 'quick' ? <QuickReplies me={me} /> : page === 'campaigns' && canCampaign ? <Campaigns /> : <Team />}</div>}
+          {page === 'inbox' ? <Inbox_ me={me} product={product} onCounts={setCounts} /> : <div className="admin-main-inner">{page === 'quick' ? <QuickReplies me={me} /> : page === 'campaigns' && canCampaign ? <Campaigns /> : <Team />}</div>}
         </main>
       </div>
     </div>

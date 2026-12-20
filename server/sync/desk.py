@@ -23,7 +23,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .platform_models import AdminMembership, Escalation, MoneyTx, QuickReply, Ticket, TicketFile, TicketMessage
+from .platform_models import AdminMembership, Escalation, MoneyTx, Product, QuickReply, Ticket, TicketFile, TicketMessage
 from .platform_ops import (
     access_for, audit, current_subscription, has_perm, mask_phone, member_of, mfa_token_ok, notify, profile_of,
     token_portal,
@@ -362,6 +362,7 @@ def desk_me(request):
     return Response({"email": request.user.email or request.user.username, "name": _agent_name(request.user), "id": request.user.id,
                      "role": member.role.code, "role_name": member.role.name, "perms": _perms(member),
                      "statuses": [{"code": k, "label": v} for k, v in STATUSES.items()],
+                     "products": _products(),
                      "categories": [{"code": k, "label": v} for k, v in CATEGORIES.items()]})
 
 
@@ -376,10 +377,17 @@ def _esc(e):
             "resolved_by": (e.resolved_by.email or e.resolved_by.username) if e.resolved_by_id else ""}
 
 
+def _products():
+    rows = list(Product.objects.values("code", "name", "active"))
+    if not any(r["code"] == "finpilot" for r in rows):
+        rows.insert(0, {"code": "finpilot", "name": "FinPilot", "active": True})
+    return rows
+
+
 def _team_ticket(t):
     return {
-        "id": t.id, "subject": t.subject, "category": t.category, "status": t.status, "urgent": t.urgent, "priority": t.priority,
-        "email": t.requester_email, "channel": t.channel, "last_from": t.last_from,
+        "id": t.id, "product": t.product, "subject": t.subject, "category": t.category, "status": t.status, "urgent": t.urgent, "priority": t.priority,
+        "email": t.requester_name or t.requester_email, "channel": t.channel, "last_from": t.last_from, "guest": not t.user_id,
         "assignee": {"id": t.assignee_id, "email": t.assignee.email or t.assignee.username} if t.assignee_id else None,
         "created_at": t.created_at, "updated_at": t.updated_at, "preview": _preview(t),
         "files": t.files.count(),
@@ -403,6 +411,9 @@ def desk_tickets(request):
         qs = qs.filter(status=status)
     if p.get("category") in CATEGORIES:
         qs = qs.filter(category=p["category"])
+    product = (p.get("product") or "").strip()
+    if product:
+        qs = qs.filter(product=product)
     if p.get("urgent"):
         qs = qs.filter(urgent=True)
     if p.get("mine"):
@@ -413,25 +424,33 @@ def desk_tickets(request):
         qs = qs.filter(escalations__status__in=("open", "doing"))
     q = (p.get("q") or "").strip()
     if q:
-        cond = Q(requester_email__icontains=q) | Q(subject__icontains=q) | Q(user__profile__phone__icontains=q)
+        cond = Q(requester_email__icontains=q) | Q(subject__icontains=q) | Q(user__profile__phone__icontains=q) | Q(requester_name__icontains=q) | Q(requester_phone__icontains=q)
         if q.lstrip("#").isdigit():
             cond |= Q(pk=int(q.lstrip("#")))
         qs = qs.filter(cond)
     qs = qs.order_by("-urgent", F("last_from").desc(), "-updated_at") if status != "resolved" else qs.order_by("-updated_at")
     live = Ticket.objects.exclude(status="resolved")
-    counts = {k: v for k, v in Ticket.objects.values_list("status").annotate(n=Count("id"))}
+    if product:
+        live = live.filter(product=product)
+    counts = {k: v for k, v in (Ticket.objects.filter(product=product) if product else Ticket.objects).values_list("status").annotate(n=Count("id"))}
+    by_product = {k: v for k, v in Ticket.objects.exclude(status="resolved").values_list("product").annotate(n=Count("id"))}
     return Response({
         "tickets": [_team_ticket(t) for t in qs.distinct()[:200]],
         "counts": {**{k: counts.get(k, 0) for k in STATUSES}, "active": live.count(), "urgent": live.filter(urgent=True).count(),
                    "mine": live.filter(assignee=request.user).count(), "unassigned": live.filter(assignee__isnull=True).count(),
-                   "escalated": Ticket.objects.filter(escalations__status__in=("open", "doing")).distinct().count()},
+                   "escalated": live.filter(escalations__status__in=("open", "doing")).distinct().count()},
+        "by_product": by_product,
     })
 
 
 def _customer(t):
     u = t.user
     if not u:
-        return {"email": t.requester_email, "name": t.requester_email}
+        # Venue de la page contact ou d'un e-mail : pas de compte FinPilot, on montre ce que la personne a donné.
+        mail = t.requester_email if "@" in (t.requester_email or "") else ""
+        others = Ticket.objects.filter(requester_email=t.requester_email, user__isnull=True).exclude(pk=t.pk).order_by("-updated_at")[:5] if t.requester_email else []
+        return {"guest": True, "email": mail, "name": t.requester_name or mail or t.requester_phone, "phone": t.requester_phone,
+                "channel": t.channel, "tickets": [{"id": o.id, "subject": o.subject, "status": o.status, "updated_at": o.updated_at} for o in others]}
     prof = profile_of(u)
     sub = current_subscription(u)
     pays = MoneyTx.objects.filter(user=u).order_by("-created_at")[:5]
@@ -498,6 +517,13 @@ def desk_ticket(request, pk):
                 t.status = new
                 t.resolved_at = timezone.now() if new == "resolved" else None
                 events.append(f"État : {STATUSES[new]}")
+        if "product" in d:
+            code = str(d.get("product") or "")
+            if not Product.objects.filter(code=code).exists():
+                return _err("Produit inconnu.")
+            if code != t.product:
+                t.product = code
+                events.append(f"Produit : {Product.objects.get(code=code).name}")
         if "urgent" in d:
             urgent = bool(d.get("urgent"))
             if urgent != t.urgent:
@@ -536,6 +562,8 @@ def desk_ticket(request, pk):
         except ValueError as exc:
             return _err(str(exc))
         has_voice = any(r["voice"] for r in ready)
+        if not internal and not t.user_id and (ready or not body):
+            return _err("Cette personne n'a pas l'application : réponds par écrit (le texte part par e-mail). Pour un vocal, passe par WhatsApp.")
         next_status = str(request.data.get("status") or "")
         with transaction.atomic():
             msg = TicketMessage.objects.create(ticket=t, author=me, sender="agent", internal=internal,
@@ -557,6 +585,9 @@ def desk_ticket(request, pk):
         if not internal and t.user_id:
             notify(t.user, "support_reply", {"subject": t.subject[:60]}, ("app", "email"))
             _push(t.user, "Réponse du service client", f"Nouvelle réponse à « {t.subject[:60]} ».")
+        elif not internal:
+            from .contact import email_reply
+            _event(t, me, email_reply(t, body, me))
     t.refresh_from_db()
     return Response(_team_detail(t))
 

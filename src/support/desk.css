@@ -225,3 +225,9 @@
 .desk-conv-wrap.sized { overflow-y: auto; }
 .desk-conv-wrap.sized > * { flex-shrink: 0; }
 .desk-conv-wrap.sized .desk-conv-body, .desk-conv-wrap.sized .desk-thread-col { min-height: auto; flex: none; }
+
+/* Choix du produit MINIYI dans la barre du haut */
+.desk-product select { height: 26px; margin-top: 1px; padding: 0 26px 0 8px; border: 0; border-radius: 8px; background-color: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+.desk-tag.product { background: color-mix(in srgb, #0ea5e9 12%, transparent); color: #0369a1; }
+.dark .desk-tag.product { color: #7dd3fc; }
+.desk-wa { display: inline-flex; align-items: center; justify-content: center; height: 34px; margin: 4px 0 10px; padding: 0 14px; border-radius: 10px; background: #25d366; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; }

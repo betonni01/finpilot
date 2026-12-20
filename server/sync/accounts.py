@@ -302,6 +302,19 @@ def admin_mail(request):
             box.brevo_key = seal_key(key)
         if request.data.get("clear_key"):
             box.brevo_key = ""
+        # Boîte Gmail lue par le service client (e-mails des clients de toutes les applis MINIYI).
+        if "imap_user" in request.data:
+            imap_user = str(request.data.get("imap_user") or "").strip().lower()[:200]
+            if imap_user and not imap_user.endswith(("@gmail.com", "@googlemail.com")):
+                return Response({"detail": "Pour l'instant, seule une adresse Gmail peut être lue."}, status=400)
+            box.imap_user = imap_user
+            if not imap_user:
+                box.imap_password = ""
+        pw = "".join(str(request.data.get("imap_password") or "").split())
+        if pw:
+            if len(pw) != 16 or not pw.isalpha():
+                return Response({"detail": "Le mot de passe d'application Gmail fait 16 lettres (Google › Sécurité › Mots de passe des applications)."}, status=400)
+            box.imap_password = seal_key(pw)
         box.save()
     return Response(_mail_state(box))
 
@@ -313,7 +326,25 @@ def _mail_state(box):
         "key_set": bool(box.brevo_key or settings.RESEND_API_KEY or settings.EMAIL_HOST),
         "via_env": bool(settings.EMAIL_HOST or settings.RESEND_API_KEY),
         "provider": "smtp" if settings.EMAIL_HOST else "brevo" if brevo_key() else "resend" if resend_key() else "",
+        "imap_user": box.imap_user, "imap_set": bool(box.imap_user and box.imap_password),
+        "imap_checked_at": box.imap_checked_at, "imap_error": box.imap_error,
     }
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminPortal])
+def admin_mail_poll(request):
+    """« Relever maintenant » : lit tout de suite la boîte Gmail du service client."""
+    _, deny = _staff(request, "settings.manage")
+    if deny:
+        return deny
+    from .inbox_mail import poll
+    done = poll()
+    if not done.get("configured"):
+        return Response({"detail": "Enregistre d'abord l'adresse Gmail et son mot de passe d'application."}, status=400)
+    if done.get("error"):
+        return Response({"detail": done["error"]}, status=503)
+    return Response(done)
 
 
 @api_view(["POST"])

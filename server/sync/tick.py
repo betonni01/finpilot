@@ -36,6 +36,12 @@ def tick(request):
     from .platform_ops import refresh_states, run_checks
     refresh_states()
     done["subscriptions"] = True
+    # E-mails reçus par le service client (boîte Gmail) : rangés comme des demandes.
+    try:
+        from .inbox_mail import poll
+        done["mail"] = poll()
+    except Exception:
+        log.exception("Boîte du service client : échec")
     # Contrôles techniques : une fois par heure au plus.
     if cache.add("finpilot-tick-checks", 1, timeout=3600):
         run_checks()

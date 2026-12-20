@@ -155,6 +155,11 @@ class Mailbox(models.Model):
     brevo_key = models.TextField(blank=True)
     smtp_user = models.CharField(max_length=200, blank=True)
     smtp_password = models.TextField(blank=True)
+    # Boîte Gmail du service client lue toutes les 10 minutes (IMAP, mot de passe d'application chiffré « enc: »).
+    imap_user = models.CharField(max_length=200, blank=True)
+    imap_password = models.TextField(blank=True)
+    imap_checked_at = models.DateTimeField(null=True, blank=True)
+    imap_error = models.CharField(max_length=300, blank=True)
 
 
 class LegacyPassword(models.Model):

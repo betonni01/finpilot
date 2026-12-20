@@ -288,8 +288,24 @@ class AuditLog(models.Model):
         indexes = [models.Index(fields=["target_type", "target_id"])]
 
 
+class Product(models.Model):
+    """Produit de MINIYI TECHNOLOGIES servi par le service client (FinPilot, Miniyi Transport…)."""
+    code = models.SlugField(max_length=32, primary_key=True)
+    name = models.CharField(max_length=80)
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+
 class Ticket(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="tickets")
+    # Produit concerné : les demandes venant de l'application FinPilot sont « finpilot ».
+    product = models.CharField(max_length=32, default="finpilot", db_index=True)
+    # Demande venue sans compte FinPilot (page contact d'une appli MINIYI, e-mail) : nom et numéro donnés par la personne.
+    requester_name = models.CharField(max_length=80, blank=True)
+    requester_phone = models.CharField(max_length=32, blank=True)
     requester_email = models.CharField(max_length=200, blank=True)
     category = models.CharField(max_length=32, default="autre")
     subject = models.CharField(max_length=160)

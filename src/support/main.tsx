@@ -13,7 +13,7 @@ const LOGIN: LoginCopy = {
   endpoint: '/desk/login/', product: 'MINIYI', space: 'Service client', mark: <Mark />,
   headline: <>Chaque demande a une réponse, <em>en français comme en fon.</em></>,
   bullets: [
-    { icon: <MessagesSquare />, text: 'Toutes les demandes FINPILOT dans une seule boîte.' },
+    { icon: <MessagesSquare />, text: 'Les demandes de tous les produits MINIYI dans une seule boîte.' },
     { icon: <Mic />, text: 'Écoute les vocaux, réponds par écrit, par vocal ou avec un fichier.' },
     { icon: <ShieldCheck />, text: 'Les coffres restent chiffrés : tu vois le compte, jamais les chiffres.' },
   ],

@@ -28,12 +28,16 @@ def seal_key(plain: str) -> str:
     return "enc:" + seal(plain) if plain else ""
 
 
-def saved_key(box) -> str:
-    raw = (box.brevo_key or "").strip() if box else ""
+def open_key(raw: str) -> str:
+    raw = (raw or "").strip()
     if raw.startswith("enc:"):
         from .secrets import open_secret
         return open_secret(raw[4:])
     return raw  # ancienne valeur en clair, rechiffrée par la migration 0036
+
+
+def saved_key(box) -> str:
+    return open_key(box.brevo_key if box else "")
 
 
 UA = "FinPilot/1.1 (+https://finpilot-pilotage.web.app)"
@@ -101,19 +105,27 @@ def explain_mail_error(exc: Exception) -> str:
     return "L'e-mail n'a pas pu être envoyé. Réessaie dans un moment."
 
 
+def _reply_to() -> str:
+    """Les réponses des clients vont dans la boîte Gmail lue par le service client, si elle est réglée."""
+    box = _saved()
+    return (box.imap_user or "").strip() if box else ""
+
+
 def mail_error_text(exc: Exception) -> str:
     """Pour le suivi des envois : l'explication en clair, puis la réponse brute du service (raccourcie)."""
     raw = str(exc).strip()
     return f"{explain_mail_error(exc)} ({raw[:140]})"[:300] if raw else explain_mail_error(exc)
 
 
-def _send_resend(to: str, subject: str, body: str, key: str):
+def _send_resend(to: str, subject: str, body: str, key: str, from_name: str = ""):
     name, email = _sender()
+    name = from_name or name
     payload = json.dumps({
         "from": f"{name} <{email}>",
         "to": [to],
         "subject": subject,
         "text": body,
+        **({"reply_to": _reply_to()} if _reply_to() else {}),
     }).encode()
     req = urllib.request.Request(
         "https://api.resend.com/emails",
@@ -129,13 +141,15 @@ def _send_resend(to: str, subject: str, body: str, key: str):
         raise OSError(detail or "envoi impossible") from e
 
 
-def _send_brevo(to: str, subject: str, body: str, key: str):
+def _send_brevo(to: str, subject: str, body: str, key: str, from_name: str = ""):
     name, email = _sender()
+    name = from_name or name
     payload = json.dumps({
         "sender": {"name": name, "email": email},
         "to": [{"email": to}],
         "subject": subject,
         "textContent": body,
+        **({"replyTo": {"email": _reply_to()}} if _reply_to() else {}),
     }).encode()
     req = urllib.request.Request(
         "https://api.brevo.com/v3/smtp/email",
@@ -153,18 +167,19 @@ def _send_brevo(to: str, subject: str, body: str, key: str):
         raise OSError(f"Brevo injoignable : {e.reason}") from e
 
 
-def deliver(to: str, subject: str, body: str):
+def deliver(to: str, subject: str, body: str, from_name: str = ""):
+    """from_name : nom affiché de l'expéditeur (ex. « Service client MINIYI » pour les autres applis)."""
     if settings.EMAIL_HOST:
         send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [to], fail_silently=False)
         return
     key = brevo_key()
     if key:
-        _send_brevo(to, subject, body, key)
+        _send_brevo(to, subject, body, key, from_name)
         return
     key = resend_key()
     if not key:
         raise OSError("expéditeur manquant")
-    _send_resend(to, subject, body, key)
+    _send_resend(to, subject, body, key, from_name)
 
 
 def send_reset_code(to: str, code: str, hours: int = 1):

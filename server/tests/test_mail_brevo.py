@@ -32,7 +32,10 @@ def test_brevo_key_wins_and_sends_with_api_key_header(settings, monkeypatch):
     assert seen["url"] == "https://api.brevo.com/v3/smtp/email"
     assert seen["headers"]["Api-key"] == "xkeysib-test" and "User-agent" in seen["headers"]
     assert seen["body"]["sender"] == {"name": "FINPILOT", "email": "finpilot.app@gmail.com"}
-    assert seen["body"]["to"] == [{"email": "ami@outlook.com"}]
+    assert seen["body"]["to"] == [{"email": "ami@outlook.com"}] and "replyTo" not in seen["body"]
+    Mailbox.objects.filter(pk=1).update(imap_user="miniyi.support@gmail.com")
+    mailer.deliver("ami@outlook.com", "Bienvenue", "Bonjour", from_name="Service client MINIYI")
+    assert seen["body"]["replyTo"] == {"email": "miniyi.support@gmail.com"} and seen["body"]["sender"]["name"] == "Service client MINIYI"
 
 
 def test_errors_are_explained_in_french():

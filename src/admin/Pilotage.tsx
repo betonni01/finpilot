@@ -35,7 +35,7 @@ const SUB: Record<string, string> = {
   pays: 'Pays ouverts, devises, prestataires et moyens de paiement.', fonctions: 'Activer ou couper une fonction de l’application, par pays.',
   notifications: 'Écrire à une personne, à une liste ou à tout un groupe d’utilisateurs.', roles: 'Comptes de l’équipe, agents du service client et double authentification.',
   transmissions: 'Demandes transmises par le service client : régler, puis écrire le compte rendu.',
-  journal: 'Chaque action de l’équipe, tracée.', sante: 'Pannes ouvertes, contrôles automatiques et sauvegardes.', parametres: 'Réglages généraux et documents légaux.',
+  journal: 'Chaque action de l’équipe, tracée.', sante: 'Pannes ouvertes, contrôles automatiques et sauvegardes.', parametres: 'Réglages généraux, envoi des e-mails, produits MINIYI et documents légaux.',
 };
 const GROUP_OF = Object.fromEntries(GROUPS.flatMap((g) => g.ids.map((id) => [id, g.label]))) as Record<string, string>;
 const initials = (s?: string) => (s || '?').replace(/@.*/, '').split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -892,6 +892,7 @@ const ACTIONS: Record<string, string> = {
   'user.end_hold': 'Pause cagnotte levée', 'user.note': 'Note ajoutée', 'user.reset_code': 'Code mot de passe créé', 'user.update': 'Compte modifié',
   'mfa.enable': 'Double vérification activée', 'session.revoke': 'Sessions fermées', 'staff.grant': 'Accès équipe donné', 'staff.update': 'Accès équipe modifié',
   'settings.update': 'Paramètres modifiés', 'legal.publish': 'Texte légal publié', 'feature.update': 'Fonction modifiée', 'template.update': 'Modèle de message modifié',
+  'product.create': 'Produit ajouté', 'product.update': 'Produit modifié', 'escalation.take': 'Transmission prise en charge', 'escalation.done': 'Transmission réglée', 'desk.escalate': 'Transmise à l’équipe technique', 'user.unlock_login': 'Connexion débloquée', 'user.logout_all': 'Appareils déconnectés',
   'plan.create': 'Formule créée', 'plan.update': 'Formule modifiée', 'promo.create': 'Code de réduction créé', 'promo.update': 'Code de réduction modifié',
   'subscription.grant': 'Formule accordée', 'subscription.extend': 'Abonnement prolongé', 'subscription.suspend': 'Abonnement suspendu', 'subscription.reactivate': 'Abonnement réactivé',
   'subscription.cancel': 'Abonnement résilié', 'subscription.change': 'Formule changée', 'payment.refund': 'Paiement remboursé', 'payment.verify': 'Paiement vérifié', 'payment.dispute': 'Paiement contesté',
@@ -902,7 +903,7 @@ const ACTIONS: Record<string, string> = {
   'desk.search': 'Recherche (service client)', 'desk.campaign': 'Campagne (service client)', 'desk.quick.create': 'Réponse rapide créée', 'desk.quick.delete': 'Réponse rapide supprimée',
 };
 const actionLabel = (code: string) => <span title={code}>{ACTIONS[code] ?? code}</span>;
-const TARGETS: Record<string, string> = { user: 'Compte', plan: 'Formule', subscription: 'Abonnement', payment: 'Paiement', country: 'Pays', promo: 'Code', staff: 'Équipe', settings: '', family: 'Famille' };
+const TARGETS: Record<string, string> = { user: 'Compte', plan: 'Formule', subscription: 'Abonnement', payment: 'Paiement', country: 'Pays', promo: 'Code', staff: 'Équipe', settings: '', family: 'Famille', product: 'Produit', escalation: 'Transmission', ticket: 'Demande' };
 const targetLabel = (type: string, id: unknown) => { const t = TARGETS[type] ?? type; return t ? `${t} n° ${id}` : '-'; };
 
 function Journal() {
@@ -952,6 +953,52 @@ function EnvoiMails() {
     </div>
     <div className="mt-3 flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={save}>Enregistrer</Button><Button disabled={busy || !st.enabled} onClick={test}>M’envoyer un essai</Button></div>
     <p className="mt-2 text-xs text-slate-500">L’essai part à l’adresse de ton compte admin. La clé n’est jamais réaffichée.</p>
+    <BoiteGmail st={st} onSaved={load} />
+  </Card>;
+}
+
+/** Boîte Gmail du service client : les e-mails des clients (toutes les applis MINIYI) arrivent dans le service client. */
+function BoiteGmail({ st, onSaved }: { st: any; onSaved: () => void }) {
+  const ui = useUI();
+  const [user, setUser] = useState(st.imap_user || '');
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await adminApi('/admin/mail/', { method: 'PUT', body: JSON.stringify({ from_email: st.from_email, imap_user: user.trim(), ...(pw.trim() ? { imap_password: pw } : {}) }) }); setPw(''); ui.toast(user.trim() ? 'Boîte Gmail enregistrée' : 'Boîte Gmail retirée'); onSaved(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  const poll = async () => {
+    setBusy(true);
+    try { const r = await adminApi('/admin/mail/poll/', { method: 'POST', body: '{}' }); ui.toast(r.new || r.added ? `${r.new} nouvelle(s) demande(s), ${r.added} réponse(s) ajoutée(s)` : 'Aucun nouvel e-mail'); onSaved(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  return <div className="mt-5 border-t border-slate-200 pt-4 dark:border-white/10">
+    <p className="text-sm font-semibold">E-mails reçus par le service client</p>
+    <p className="mb-3 text-xs text-slate-500">Les e-mails envoyés à cette adresse Gmail arrivent dans le service client (toutes les 10 minutes), et les réponses des clients rejoignent leur demande. Il faut un « mot de passe d’application » Google (16 lettres), pas ton mot de passe Gmail.</p>
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="Adresse Gmail du service client"><Input value={user} onChange={(e) => setUser(e.target.value)} placeholder="miniyi.support@gmail.com" inputMode="email" /></Field>
+      <Field label={st.imap_set ? 'Nouveau mot de passe d’application (vide = garder)' : 'Mot de passe d’application (16 lettres)'}><Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="abcd efgh ijkl mnop" autoComplete="off" /></Field>
+    </div>
+    <div className="mt-3 flex flex-wrap items-center gap-2"><Button variant="primary" disabled={busy} onClick={save}>Enregistrer</Button><Button disabled={busy || !st.imap_set} onClick={poll}>Relever maintenant</Button>
+      {st.imap_set && <span className="text-xs text-slate-500">{st.imap_error ? <span className="text-rose-600">{st.imap_error}</span> : st.imap_checked_at ? `Dernier relevé : ${when(st.imap_checked_at)}` : 'Pas encore relevée'}</span>}</div>
+  </div>;
+}
+
+/** Produits de MINIYI TECHNOLOGIES suivis par le service client. */
+function Produits() {
+  const ui = useUI();
+  const { data, load } = usePilot('/products/');
+  const [name, setName] = useState('');
+  if (!data) return null;
+  const add = async () => {
+    if (name.trim().length < 2) return ui.toast('Écris le nom du produit, ex. : Miniyi Transport.', 'err');
+    try { await pilot('/products/', { method: 'POST', body: JSON.stringify({ name: name.trim() }) }); setName(''); ui.toast('Produit ajouté'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
+  const toggle = async (p: any) => { try { await pilot(`/products/${p.code}/`, { method: 'PATCH', body: JSON.stringify({ active: !p.active }) }); ui.toast(p.active ? 'Produit arrêté' : 'Produit réactivé'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } };
+  return <Card title="Produits MINIYI" subtitle="Le service client range chaque demande par produit et peut filtrer par produit.">
+    <div className="admin-rows">{data.products.map((p: any) => <div key={p.code} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${p.active ? ' ok' : ''}`} /><span><b>{p.name}</b><small>{p.open} demande{p.open > 1 ? 's' : ''} en cours</small></span>{!p.active && <Badge tone="slate">Arrêté</Badge>}</span>{p.code !== 'finpilot' && <span className="admin-row-act"><Button size="sm" onClick={() => toggle(p)}>{p.active ? 'Arrêter' : 'Réactiver'}</Button></span>}</div>)}</div>
+    <div className="mt-3 flex gap-2"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nouveau produit, ex. : Miniyi Transport" onKeyDown={(e) => { if (e.key === 'Enter') add(); }} /><Button variant="primary" onClick={add}>Ajouter</Button></div>
   </Card>;
 }
 
@@ -993,6 +1040,7 @@ function Parametres() {
     </div>
   </Card>
   <EnvoiMails />
+  <Produits />
   <Card title="Documents légaux">
     {data.legal.map((d: any) => <p key={d.id} className="text-sm"><b>{d.kind === 'privacy' ? 'Confidentialité' : 'Conditions'}</b> v{d.version} {d.active ? '(en vigueur)' : ''}</p>)}
     <div className="mt-3 grid gap-2">

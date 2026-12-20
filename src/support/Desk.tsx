@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronsLeft, ChevronsRight, CircleDot, Clock, Inbox, LogOut, Menu, MessageSquareText, Mic, Moon,
+  AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleDot, Clock, Inbox, LogOut, Menu, MessageSquareText, Mic, Moon,
   Megaphone, PenSquare, Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, Wrench, X, Zap,
 } from 'lucide-react';
 import { Badge, Button, Modal, Select, Textarea, useUI } from '../ui/ui';
@@ -138,6 +138,9 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
     if (n !== lastCount.current) { lastCount.current = n; requestAnimationFrame(() => thread.current?.scrollTo({ top: thread.current.scrollHeight })); }
   }, [t]);
   const [escalating, setEscalating] = useState(false);
+  // Hauteur de la conversation choisie à la main (poignée à glisser), gardée sur cet appareil.
+  const [threadH, setThreadHRaw] = useState<number | null>(() => { try { const v = Number(localStorage.getItem('miniyi.desk.threadH')); return v > 0 ? v : null; } catch { return null; } });
+  const setThreadH = (v: number | null) => { setThreadHRaw(v); try { if (v) localStorage.setItem('miniyi.desk.threadH', String(Math.round(v))); else localStorage.removeItem('miniyi.desk.threadH'); } catch { /* privé */ } };
   const patch = async (body: Record<string, unknown>) => {
     try {
       setT(await desk(`/tickets/${id}/`, { method: 'PATCH', body: JSON.stringify(body) })); onChanged();
@@ -149,7 +152,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
   if (!t) return <div className="desk-conv-loading"><div className="admin-skel" style={{ height: 64 }} /><div className="admin-skel" style={{ height: 280 }} /></div>;
   const assignOptions = [{ value: '', label: 'Sans agent' }, ...team.map((a) => ({ value: String(a.id), label: `${a.id === me.id ? 'Moi' : a.name || a.email} · ${a.open} en cours` }))];
   return (
-    <div className="desk-conv-wrap">
+    <div className={`desk-conv-wrap${threadH ? ' sized' : ''}`}>
       <header className="desk-conv-head">
         <button className="admin-icon-btn desk-back" aria-label="Retour à la liste" onClick={onBack}><ArrowLeft size={18} /></button>
         <div className="desk-conv-title">
@@ -171,9 +174,10 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
       }} />
       <div className="desk-conv-body">
         <div className="desk-thread-col">
-          <div className="desk-thread chat" ref={thread}>
+          <div className="desk-thread chat" ref={thread} style={threadH ? { height: threadH, flex: 'none' } : undefined}>
             <ChatThread messages={t.messages} perspective="team" load={loadFile} customer={t.customer?.name || t.email} me={me.email} />
           </div>
+          <ResizeHandle target={thread} height={threadH} onChange={setThreadH} />
           <Composer
             quick={quick}
             onSend={async (form) => {
@@ -198,15 +202,54 @@ const ESC_KINDS = [
 
 /** Suivi des transmissions dans la conversation : ce qui a été envoyé et le compte rendu de l'équipe. */
 function Escalations({ list }: { list: any[] }) {
+  // Réglées : repliées sur une ligne (la conversation garde la place). En cours : ouvertes.
+  const [open, setOpen] = useState<Record<number, boolean>>({});
   if (!list.length) return null;
-  return <div className="desk-esc-list">{list.map((e) => (
-    <div key={e.id} className={`desk-esc ${e.status}`}>
-      <div className="desk-esc-top"><Wrench size={14} /><b>{e.kind_label}</b><Badge tone={e.status === 'done' ? 'green' : e.status === 'doing' ? 'amber' : 'blue'}>{e.status_label}</Badge><small>{when(e.created_at)}{e.by ? ` · ${e.by}` : ''}</small></div>
-      {e.status === 'done'
-        ? <p><b>Compte rendu{e.resolved_by ? ` (${e.resolved_by.split('@')[0]})` : ''} :</b> {e.resolution}<br /><span className="desk-esc-hint">Préviens le client avec tes mots, puis marque la demande résolue.</span></p>
-        : <p className="desk-esc-hint">{e.status === 'doing' ? `${e.assignee ? e.assignee.split('@')[0] : 'L’équipe'} s’en occupe. Le compte rendu arrivera ici.` : 'En attente d’un ingénieur. Le compte rendu arrivera ici et la demande remontera en tête de liste.'}</p>}
+  return <div className="desk-esc-list">{list.map((e) => {
+    const shown = open[e.id] ?? e.status !== 'done';
+    return (
+      <div key={e.id} className={`desk-esc ${e.status}${shown ? '' : ' folded'}`}>
+        <button type="button" className="desk-esc-top" aria-expanded={shown} onClick={() => setOpen({ ...open, [e.id]: !shown })}>
+          <Wrench size={14} /><b>{e.kind_label}</b><Badge tone={e.status === 'done' ? 'green' : e.status === 'doing' ? 'amber' : 'blue'}>{e.status_label}</Badge>
+          {!shown && e.status === 'done' && <span className="desk-esc-peek">{e.resolution}</span>}
+          <small>{when(e.created_at)}</small><ChevronDown size={15} className="desk-esc-chev" />
+        </button>
+        {shown && (e.status === 'done'
+          ? <p><b>Compte rendu{e.resolved_by ? ` (${e.resolved_by.split('@')[0]})` : ''} :</b> {e.resolution}<br /><span className="desk-esc-hint">Préviens le client avec tes mots, puis marque la demande résolue.</span></p>
+          : <p className="desk-esc-hint">{e.status === 'doing' ? `${e.assignee ? e.assignee.split('@')[0] : 'L’équipe'} s’en occupe. Le compte rendu arrivera ici.` : 'En attente d’un ingénieur. Le compte rendu arrivera ici et la demande remontera en tête de liste.'}</p>)}
+      </div>
+    );
+  })}</div>;
+}
+
+/** Poignée entre la conversation et la réponse : glisser pour agrandir ou réduire la zone de lecture, double-clic pour revenir à la taille auto. */
+function ResizeHandle({ target, height, onChange }: { target: React.RefObject<HTMLDivElement>; height: number | null; onChange: (v: number | null) => void }) {
+  const start = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = target.current;
+    if (!el) return;
+    e.preventDefault();
+    const y0 = e.clientY;
+    const h0 = el.getBoundingClientRect().height;
+    const max = Math.max(240, window.innerHeight * 0.9);
+    const move = (ev: PointerEvent) => onChange(Math.min(max, Math.max(140, h0 + ev.clientY - y0)));
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); document.body.classList.remove('desk-resizing'); };
+    document.body.classList.add('desk-resizing');
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const el = target.current;
+    if (!el || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const h = el.getBoundingClientRect().height + (e.key === 'ArrowDown' ? 40 : -40);
+    onChange(Math.max(140, h));
+  };
+  return (
+    <div className="desk-resize" role="separator" aria-orientation="horizontal" aria-label="Agrandir ou réduire la conversation" tabIndex={0}
+      title="Glisse pour agrandir la conversation · double-clic : taille automatique" onPointerDown={start} onDoubleClick={() => onChange(null)} onKeyDown={key}>
+      <span />{height ? <button type="button" onClick={() => onChange(null)} onPointerDown={(e) => e.stopPropagation()}>Taille auto</button> : null}
     </div>
-  ))}</div>;
+  );
 }
 
 function EscalateDialog({ open, onClose, onSend }: { open: boolean; onClose: () => void; onSend: (kind: string, summary: string) => Promise<boolean> }) {

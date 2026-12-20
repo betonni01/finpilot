@@ -1129,8 +1129,11 @@ def pilot_message_retry(request, pk):
         return _err("Introuvable.", 404)
     m.attempts += 1
     if m.channel == "email" and m.user_id:
-        from .mailer import deliver, mail_enabled
-        if not mail_enabled():
+        from .mailer import deliver, mail_enabled, mail_error_text
+        if not m.user.email:
+            m.error = "Ce compte n'a pas d'adresse e-mail (créé avec un numéro)."
+            m.status = "failed"
+        elif not mail_enabled():
             m.error = "E-mail non configuré."
             m.status = "failed"
         else:
@@ -1138,7 +1141,7 @@ def pilot_message_retry(request, pk):
                 deliver(m.user.email, m.subject, m.body)
                 m.status, m.sent_at, m.error = "sent", timezone.now(), ""
             except OSError as exc:
-                m.status, m.error = "failed", str(exc)[:300]
+                m.status, m.error = "failed", mail_error_text(exc)
     else:
         m.status = "queued"
     m.save()

@@ -18,7 +18,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Invite, Mailbox, PasswordReset, SyncRecord, Vault
-from .mailer import explain_mail_error, mail_enabled, send_reset_code, send_test
+from .mailer import brevo_key, explain_mail_error, mail_enabled, resend_key, send_reset_code, send_test
 from .throttles import AuthThrottle
 
 User = get_user_model()
@@ -295,8 +295,8 @@ def admin_mail(request):
         key = str(request.data.get("api_key") or request.data.get("brevo_key") or "").strip()
         if email and "@" not in email:
             return Response({"detail": "Adresse d'expédition invalide."}, status=400)
-        if key and not key.startswith("re_"):
-            return Response({"detail": "La clé Resend commence par re_."}, status=400)
+        if key and not key.startswith(("re_", "xkeysib-")):
+            return Response({"detail": "Colle une clé Brevo (xkeysib-…) ou Resend (re_…)."}, status=400)
         box.from_email = email[:200]
         if key:
             box.brevo_key = key
@@ -312,6 +312,7 @@ def _mail_state(box):
         "from_email": box.from_email,
         "key_set": bool(box.brevo_key or settings.RESEND_API_KEY or settings.EMAIL_HOST),
         "via_env": bool(settings.EMAIL_HOST or settings.RESEND_API_KEY),
+        "provider": "smtp" if settings.EMAIL_HOST else "brevo" if brevo_key() else "resend" if resend_key() else "",
     }
 
 
@@ -322,7 +323,7 @@ def admin_mail_test(request):
     if deny:
         return deny
     if not mail_enabled():
-        return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé Resend."}, status=400)
+        return Response({"detail": "Enregistre d'abord l'adresse d'expédition et la clé Brevo."}, status=400)
     try:
         send_test(request.user.email)
     except OSError as e:

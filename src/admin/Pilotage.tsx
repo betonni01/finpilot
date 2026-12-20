@@ -910,6 +910,38 @@ function Incidents() {
     <Card title="Contrôles"><div className="admin-rows">{(checks.data?.checks ?? []).map((c: any, n: number) => <div key={n} className="admin-row"><span className="admin-row-main"><span className={`admin-dot ${c.ok ? 'ok' : 'bad'}`} /><span><b>{c.service}</b><small>{c.detail}</small></span></span><Badge tone={c.ok ? 'green' : 'red'}>{c.ok ? 'OK' : 'Échec'}</Badge></div>)}{!(checks.data?.checks ?? []).length && <p className="admin-muted">Lance un contrôle pour voir l’état des services.</p>}</div></Card></div>;
 }
 
+/** Expéditeur des e-mails. Sans nom de domaine, Brevo (gratuit, 300 e-mails par jour) accepte une adresse Gmail vérifiée. */
+function EnvoiMails() {
+  const ui = useUI();
+  const [st, setSt] = useState<any>(null);
+  const [from, setFrom] = useState('');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = async () => { try { const r = await adminApi('/admin/mail/'); setSt(r); setFrom((r.from_email || '').replace(/^.*<([^>]+)>\s*$/, '$1')); } catch (e) { ui.toast((e as Error).message, 'err'); } };
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!st) return null;
+  const save = async () => {
+    const k = key.trim();
+    if (k && !/^(xkeysib-|re_)/.test(k)) return ui.toast('La clé Brevo commence par xkeysib-', 'err');
+    const addr = from.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(addr)) return ui.toast('Écris l’adresse d’expédition, ex. : finpilot.app@gmail.com', 'err');
+    setBusy(true);
+    try { setSt(await adminApi('/admin/mail/', { method: 'PUT', body: JSON.stringify({ from_email: `FINPILOT <${addr}>`, ...(k ? { api_key: k } : {}) }) })); setKey(''); ui.toast('Envoi des e-mails enregistré'); load(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); }
+  };
+  const test = async () => { setBusy(true); try { const r = await adminApi('/admin/mail/test/', { method: 'POST', body: '{}' }); ui.toast(`Essai envoyé à ${r.sent_to}`); } catch (e) { ui.toast((e as Error).message, 'err'); } finally { setBusy(false); } };
+  const via = st.provider === 'brevo' ? 'Brevo' : st.provider === 'resend' ? 'Resend' : st.provider === 'smtp' ? 'SMTP' : '';
+  return <Card title="Envoi des e-mails" subtitle={via ? `Service utilisé : ${via}` : 'Aucun service réglé : les e-mails ne partent pas.'} action={st.enabled ? <Badge tone="green">Actif</Badge> : <Badge tone="amber">Inactif</Badge>}>
+    {st.provider === 'resend' && <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">Resend n’envoie pas depuis une adresse Gmail sans nom de domaine. Colle une clé Brevo ci-dessous : elle passera avant Resend.</p>}
+    <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="Adresse d’expédition (vérifiée chez Brevo)"><Input value={from} onChange={(e) => setFrom(e.target.value)} placeholder="finpilot.app@gmail.com" inputMode="email" /></Field>
+      <Field label={st.key_set ? 'Nouvelle clé API (laisse vide pour garder l’actuelle)' : 'Clé API Brevo (xkeysib-…)'}><Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="xkeysib-…" autoComplete="off" /></Field>
+    </div>
+    <div className="mt-3 flex flex-wrap gap-2"><Button variant="primary" disabled={busy} onClick={save}>Enregistrer</Button><Button disabled={busy || !st.enabled} onClick={test}>M’envoyer un essai</Button></div>
+    <p className="mt-2 text-xs text-slate-500">L’essai part à l’adresse de ton compte admin. La clé n’est jamais réaffichée.</p>
+  </Card>;
+}
+
 function Parametres() {
   const ui = useUI();
   const { data, load } = usePilot('/settings/');
@@ -947,6 +979,7 @@ function Parametres() {
       <Button onClick={() => save({ maintenance: !data.maintenance })}>{data.maintenance ? 'Sortir de maintenance' : 'Activer la maintenance'}</Button>
     </div>
   </Card>
+  <EnvoiMails />
   <Card title="Documents légaux">
     {data.legal.map((d: any) => <p key={d.id} className="text-sm"><b>{d.kind === 'privacy' ? 'Confidentialité' : 'Conditions'}</b> v{d.version} {d.active ? '(en vigueur)' : ''}</p>)}
     <div className="mt-3 grid gap-2">

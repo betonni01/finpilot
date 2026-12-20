@@ -1,4 +1,7 @@
-"""Envoi du code de mot de passe à l'adresse du compte qui le demande, via Resend."""
+"""Envoi des e-mails de l'application : Brevo (clé xkeysib-…), Resend (clé re_…) ou SMTP.
+
+Brevo accepte un expéditeur Gmail vérifié par un simple clic dans un e-mail, sans nom de domaine :
+c'est la voie tant que le domaine n'est pas acheté. Resend exige un domaine vérifié."""
 import json
 import logging
 import re
@@ -19,6 +22,23 @@ def _saved():
         return None
 
 
+UA = "FinPilot/1.1 (+https://finpilot-pilotage.web.app)"
+
+
+def _keys():
+    box = _saved()
+    raw = [getattr(settings, "RESEND_API_KEY", ""), settings.BREVO_API_KEY, (box.brevo_key if box else "")]
+    return [(k or "").strip() for k in raw if (k or "").strip()]
+
+
+def brevo_key() -> str:
+    # La clé enregistrée dans l'admin passe avant celle de Render : c'est la plus récente.
+    for key in reversed(_keys()):
+        if key.startswith("xkeysib-"):
+            return key
+    return ""
+
+
 def resend_key() -> str:
     for raw in (getattr(settings, "RESEND_API_KEY", ""), settings.BREVO_API_KEY):
         key = (raw or "").strip()
@@ -30,9 +50,7 @@ def resend_key() -> str:
 
 
 def mail_enabled() -> bool:
-    if settings.EMAIL_HOST or resend_key():
-        return True
-    return False
+    return bool(settings.EMAIL_HOST or brevo_key() or resend_key())
 
 
 def _sender():
@@ -46,6 +64,18 @@ def _sender():
 
 def explain_mail_error(exc: Exception) -> str:
     text = str(exc).lower()
+    if "brevo" in text:
+        if "sender" in text or "expéditeur" in text:
+            return "Brevo ne connaît pas cette adresse d'expédition. Dans Brevo, ouvre Expéditeurs, ajoute-la et clique le lien reçu par e-mail."
+        if "unauthorized" in text or "key" in text or "401" in text:
+            return "Brevo a refusé la clé. Dans Brevo, ouvre SMTP et API, onglet Clés API, et colle une clé qui commence par xkeysib-."
+        if "injoignable" in text:
+            return "Le serveur n'a pas pu joindre Brevo. Réessaie dans un moment."
+        if "not yet activated" in text or "activated" in text:
+            return "Le compte Brevo n'est pas encore activé pour l'envoi. Termine l'inscription chez Brevo (profil, téléphone)."
+        return "Brevo n'a pas pu envoyer l'e-mail. Réessaie dans un moment."
+    if "domain is not verified" in text or ("gmail.com" in text and "domain" in text):
+        return "Resend refuse les adresses Gmail sans nom de domaine. Passe par Brevo (gratuit) : colle une clé Brevo xkeysib- dans Paramètres › Envoi des e-mails."
     if "1010" in text:
         return "Le service d'envoi a refusé la connexion du serveur (erreur 1010). Mets le serveur à jour puis réessaie."
     if any(s in text for s in ("401", "403", "invalid api", "api key", "unauthorized")):
@@ -55,6 +85,12 @@ def explain_mail_error(exc: Exception) -> str:
     if "only send" in text or "testing" in text:
         return "Cette clé ne peut écrire qu'à toi. Ajoute ton domaine dans Resend pour écrire à tes amis."
     return "L'e-mail n'a pas pu être envoyé. Réessaie dans un moment."
+
+
+def mail_error_text(exc: Exception) -> str:
+    """Pour le suivi des envois : l'explication en clair, puis la réponse brute du service (raccourcie)."""
+    raw = str(exc).strip()
+    return f"{explain_mail_error(exc)} ({raw[:140]})"[:300] if raw else explain_mail_error(exc)
 
 
 def _send_resend(to: str, subject: str, body: str, key: str):
@@ -69,7 +105,7 @@ def _send_resend(to: str, subject: str, body: str, key: str):
         "https://api.resend.com/emails",
         data=payload,
         # Sans User-Agent, Cloudflare (devant api.resend.com) refuse « Python-urllib » : « error code: 1010 ».
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "FinPilot/1.1 (+https://finpilot-pilotage.web.app)"},
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": UA},
     )
     try:
         urllib.request.urlopen(req, timeout=20)
@@ -79,9 +115,37 @@ def _send_resend(to: str, subject: str, body: str, key: str):
         raise OSError(detail or "envoi impossible") from e
 
 
+def _send_brevo(to: str, subject: str, body: str, key: str):
+    name, email = _sender()
+    payload = json.dumps({
+        "sender": {"name": name, "email": email},
+        "to": [{"email": to}],
+        "subject": subject,
+        "textContent": body,
+    }).encode()
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=payload,
+        headers={"api-key": key, "Content-Type": "application/json", "Accept": "application/json", "User-Agent": UA},
+    )
+    try:
+        urllib.request.urlopen(req, timeout=20)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        log.warning("envoi Brevo refusé (%s)", e.code)
+        raise OSError(f"Brevo {e.code} {detail}".strip()) from e
+    except urllib.error.URLError as e:
+        # Réseau : le message parle de Brevo, pas d'une clé Resend.
+        raise OSError(f"Brevo injoignable : {e.reason}") from e
+
+
 def deliver(to: str, subject: str, body: str):
     if settings.EMAIL_HOST:
         send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [to], fail_silently=False)
+        return
+    key = brevo_key()
+    if key:
+        _send_brevo(to, subject, body, key)
         return
     key = resend_key()
     if not key:

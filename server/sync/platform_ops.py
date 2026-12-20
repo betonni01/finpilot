@@ -16,7 +16,7 @@ from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .mailer import deliver, mail_enabled
+from .mailer import deliver, mail_enabled, mail_error_text
 from .models import Notice
 from .platform_models import (
     AccountRequest, AdminMembership, AdminRole, AuditLog, BackupRun, Country, DeviceSession,
@@ -366,6 +366,9 @@ def _notify(user, kind, ctx, channels=None, force=False):
             wanted = tuple(c for c in wanted if c != "sms")
         if prof and "app" in wanted and not prof.notify_app and kind != "security":
             wanted = tuple(c for c in wanted if c != "app")
+    if user and not user.email:
+        # Compte créé avec un numéro, sans e-mail : rien à envoyer par e-mail (sinon un envoi « échoué » de plus).
+        wanted = tuple(c for c in wanted if c != "email")
     for channel in wanted:
         subject, body = _render(kind, channel, ctx)
         if kind == "promo":
@@ -382,7 +385,7 @@ def _notify(user, kind, ctx, channels=None, force=False):
                 deliver(user.email, subject, body)
                 msg.status, msg.sent_at, msg.attempts = "sent", timezone.now(), 1
             except OSError as exc:
-                msg.status, msg.attempts, msg.error = "failed", 1, str(exc)[:300]
+                msg.status, msg.attempts, msg.error = "failed", 1, mail_error_text(exc)
             msg.save()
         elif channel == "sms":
             from .sms import SmsError, redact, send_sms, sms_enabled

@@ -3,11 +3,12 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Check, ChevronsLeft, ChevronsRight, CircleDot, Clock, Inbox, LogOut, Menu, MessageSquareText, Mic, Moon,
-  Megaphone, PenSquare, Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, X, Zap,
+  Megaphone, PenSquare, Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, Wrench, X, Zap,
 } from 'lucide-react';
-import { Badge, Button, Select, Textarea, useUI } from '../ui/ui';
+import { Badge, Button, Modal, Select, Textarea, useUI } from '../ui/ui';
 import { adminApi, adminServer, clearAdminSession, teamBlob } from '../admin/session';
 import { ChatThread } from '../ui/chat';
+import miniyiMark from '../assets/miniyi-mark.webp';
 import { Campaigns, NewMessage } from './Outreach';
 import { ACCEPT, MAX_FILES, fmtSize } from '../ui/attachments';
 import { fmtDuration, useVoiceNote, voiceNoteSupported, type VoiceNote } from '../ui/voiceNote';
@@ -28,6 +29,7 @@ const FILTERS: { id: string; label: string; icon: typeof Inbox; q: string }[] = 
   { id: 'unassigned', label: 'Sans agent', icon: CircleDot, q: 'unassigned=1' },
   { id: 'open', label: 'Nouvelles', icon: Zap, q: 'status=open' },
   { id: 'waiting', label: 'En attente du client', icon: Clock, q: 'status=waiting' },
+  { id: 'escalated', label: 'Chez l’équipe technique', icon: Wrench, q: 'escalated=1' },
   { id: 'resolved', label: 'Résolues', icon: Check, q: 'status=resolved' },
 ];
 const initials = (s?: string) => (s || '?').replace(/@.*/, '').split(/[.\s_-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
@@ -43,7 +45,7 @@ const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR', { d
 const money = (n: number, c: string) => `${n.toLocaleString('fr-FR')} ${c}`;
 
 export function Mark() {
-  return <span className="desk-mark" aria-hidden>M</span>;
+  return <img className="desk-mark" src={miniyiMark} alt="" aria-hidden width={32} height={32} />;
 }
 
 // ------------------------------------------------------------------ boîte de réception
@@ -93,6 +95,7 @@ function Inbox_({ me, onCounts }: { me: Me; onCounts: (c: Counts) => void }) {
                 <span className="desk-row-tags">
                   <Badge tone={STATUS[t.status]?.tone ?? 'blue'}>{STATUS[t.status]?.label ?? t.status}</Badge>
                   <span className="desk-tag">{me.categories.find((c) => c.code === t.category)?.label ?? t.category}</span>
+                  {t.escalated && <span className="desk-tag warn"><Wrench size={11} />Chez l’équipe technique</span>}
                   {t.files > 0 && <span className="desk-tag"><Paperclip size={11} />{t.files}</span>}
                   {t.assignee ? <span className="desk-tag"><User size={11} />{t.assignee.id === me.id ? 'Moi' : t.assignee.email.split('@')[0]}</span> : <span className="desk-tag warn">Sans agent</span>}
                 </span>
@@ -134,6 +137,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
     const n = t?.messages?.length ?? 0;
     if (n !== lastCount.current) { lastCount.current = n; requestAnimationFrame(() => thread.current?.scrollTo({ top: thread.current.scrollHeight })); }
   }, [t]);
+  const [escalating, setEscalating] = useState(false);
   const patch = async (body: Record<string, unknown>) => {
     try {
       setT(await desk(`/tickets/${id}/`, { method: 'PATCH', body: JSON.stringify(body) })); onChanged();
@@ -158,7 +162,13 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
         <label><span>État</span><Select value={t.status} onChange={(e) => patch({ status: e.target.value })} options={me.statuses.map((s) => ({ value: s.code, label: s.label }))} /></label>
         <label><span>Agent</span><Select value={t.assignee ? String(t.assignee.id) : ''} onChange={(e) => patch({ assignee: e.target.value ? Number(e.target.value) : null })} options={manage ? assignOptions : assignOptions.filter((o) => !o.value || o.value === String(me.id) || o.value === String(t.assignee?.id ?? ''))} /></label>
         <button className={`desk-urgent${t.urgent ? ' on' : ''}`} aria-pressed={t.urgent} onClick={() => patch({ urgent: !t.urgent })}><AlertTriangle size={14} />{t.urgent ? 'Urgente' : 'Marquer urgente'}</button>
+        {!t.escalated && <Button size="sm" variant="soft" icon={<Wrench size={14} />} onClick={() => setEscalating(true)}>Transmettre à l’équipe technique</Button>}
       </div>
+      <Escalations list={t.escalations ?? []} />
+      <EscalateDialog open={escalating} onClose={() => setEscalating(false)} onSend={async (kind, summary) => {
+        try { setT(await desk(`/tickets/${id}/escalate/`, { method: 'POST', body: JSON.stringify({ kind, summary }) })); onChanged(); ui.toast('Transmise à l’équipe technique'); return true; }
+        catch (e) { ui.toast((e as Error).message, 'err'); return false; }
+      }} />
       <div className="desk-conv-body">
         <div className="desk-thread-col">
           <div className="desk-thread chat" ref={thread}>
@@ -177,6 +187,47 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
         <aside className={`desk-customer${showCustomer ? ' show' : ''}`}><Customer c={t.customer} t={t} onClose={() => setShowCustomer(false)} /></aside>
       </div>
     </div>
+  );
+}
+
+const ESC_KINDS = [
+  { value: 'compte', label: 'Intervention sur le compte (connexion, formule, blocage…)' },
+  { value: 'paiement', label: 'Paiement ou abonnement' },
+  { value: 'technique', label: 'Problème technique de l’application (bogue, écran, lenteur)' },
+];
+
+/** Suivi des transmissions dans la conversation : ce qui a été envoyé et le compte rendu de l'équipe. */
+function Escalations({ list }: { list: any[] }) {
+  if (!list.length) return null;
+  return <div className="desk-esc-list">{list.map((e) => (
+    <div key={e.id} className={`desk-esc ${e.status}`}>
+      <div className="desk-esc-top"><Wrench size={14} /><b>{e.kind_label}</b><Badge tone={e.status === 'done' ? 'green' : e.status === 'doing' ? 'amber' : 'blue'}>{e.status_label}</Badge><small>{when(e.created_at)}{e.by ? ` · ${e.by}` : ''}</small></div>
+      {e.status === 'done'
+        ? <p><b>Compte rendu{e.resolved_by ? ` (${e.resolved_by.split('@')[0]})` : ''} :</b> {e.resolution}<br /><span className="desk-esc-hint">Préviens le client avec tes mots, puis marque la demande résolue.</span></p>
+        : <p className="desk-esc-hint">{e.status === 'doing' ? `${e.assignee ? e.assignee.split('@')[0] : 'L’équipe'} s’en occupe. Le compte rendu arrivera ici.` : 'En attente d’un ingénieur. Le compte rendu arrivera ici et la demande remontera en tête de liste.'}</p>}
+    </div>
+  ))}</div>;
+}
+
+function EscalateDialog({ open, onClose, onSend }: { open: boolean; onClose: () => void; onSend: (kind: string, summary: string) => Promise<boolean> }) {
+  const [kind, setKind] = useState('compte');
+  const [summary, setSummary] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setKind('compte'); setSummary(''); setBusy(false); } }, [open]);
+  const left = Math.max(0, 15 - summary.trim().length);
+  const go = async () => { if (left || busy) return; setBusy(true); if (await onSend(kind, summary.trim())) onClose(); else setBusy(false); };
+  return (
+    <Modal open={open} onClose={onClose} title="Transmettre à l’équipe technique"
+      footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant="primary" icon={<Send size={14} />} disabled={!!left || busy} onClick={go}>{busy ? 'Envoi…' : 'Transmettre'}</Button></>}>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600 dark:text-slate-300">L’équipe technique ne voit pas la conversation : écris ce qu’il faut faire, avec les détails utiles (téléphone utilisé, heure, message d’erreur). Son compte rendu reviendra ici.</p>
+        <label className="block"><span className="mb-1 block font-semibold">Type de problème</span><Select value={kind} onChange={(e) => setKind(e.target.value)} options={ESC_KINDS} /></label>
+        <label className="block"><span className="mb-1 block font-semibold">Ce qu’il faut faire</span>
+          <Textarea rows={5} value={summary} maxLength={2000} onChange={(e) => setSummary(e.target.value)} autoFocus placeholder="Ex. : Le client ne peut plus se connecter depuis hier soir (« Trop de tentatives »). Il a changé de téléphone. Merci de débloquer sa connexion." />
+        </label>
+        {left > 0 && <p className="text-xs text-amber-600">Encore {left} caractère{left > 1 ? 's' : ''}.</p>}
+      </div>
+    </Modal>
   );
 }
 

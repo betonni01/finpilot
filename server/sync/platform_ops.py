@@ -73,7 +73,7 @@ PERMS = [
     "providers.view", "providers.manage", "countries.view", "countries.manage",
     "features.view", "features.manage", "notifications.view", "notifications.manage", "notifications.send",
     "support.view", "support.manage", "roles.view", "roles.manage",
-    "audit.view", "audit.export", "incidents.view", "incidents.manage",
+    "audit.view", "audit.export", "incidents.view", "incidents.manage", "escalations.manage",
     "settings.view", "settings.manage", "reports.view", "reports.export", "backups.view",
     # Service client MINIYI (site à part) : lire et répondre, puis assigner et gérer les réponses rapides.
     "desk.view", "desk.reply", "desk.manage", "desk.campaign",
@@ -99,7 +99,7 @@ ROLES = {
     "desk_lead": ("Responsable service client", ["desk.view", "desk.reply", "desk.manage", "desk.campaign"]),
     "technique": ("Administrateur technique", [
         "dashboard.view", "incidents.view", "incidents.manage", "notifications.view", "providers.view",
-        "backups.view", "audit.view", "settings.view",
+        "backups.view", "audit.view", "settings.view", "escalations.manage", "users.view", "users.suspend", "users.note",
     ]),
 }
 TEMPLATES = {

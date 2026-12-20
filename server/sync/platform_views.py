@@ -25,7 +25,7 @@ from .card import CARD_PROVIDER, CardError, app_url_ok, start_checkout, refresh 
 from .platform_models import (
     AccountRequest, AdminMembership, AdminRole, AuditLog, BackupRun, Country, DeviceSession,
     FeatureFlag, Incident, LegalDoc, MoneyTx, NotifTemplate, OutboundMessage, PayMethod,
-    PaymentProvider, Plan, PlanPrice, PromoCode, Subscription, SubscriptionEvent, Ticket,
+    LoginAttempt, PaymentProvider, Plan, PlanPrice, PromoCode, Subscription, SubscriptionEvent, Ticket,
     TicketMessage, UserNote,
 )
 from .platform_ops import (
@@ -715,8 +715,20 @@ def pilot_user(request, pk):
             prof.save(update_fields=["pot_hold_until"])
             audit(request, "user.end_hold", "user", u.pk, before=before, after={"pot_hold_until": None}, reason=reason or "pause levée")
             return Response(_user_brief(u))
+        if action == "unlock_login":
+            # Client bloqué par « Trop de tentatives » : on efface ses essais ratés, il peut réessayer tout de suite.
+            n = LoginAttempt.objects.filter(email=u.username.lower(), ok=False).delete()[0]
+            audit(request, "user.unlock_login", "user", u.pk, after={"cleared": n}, reason=reason or "déblocage connexion")
+            return Response({**_user_brief(u), "cleared": n})
         if u.pk == request.user.pk:
             return _err("Tu ne peux pas modifier ton propre accès ici.")
+        if action == "logout_all":
+            # Téléphone perdu ou volé : toutes les sessions ferment, la personne se reconnecte avec son mot de passe.
+            from .accounts import revoke_sessions
+            revoke_sessions(u)
+            DeviceSession.objects.filter(user=u).update(revoked=True)
+            audit(request, "user.logout_all", "user", u.pk, reason=reason or "déconnexion de tous les appareils")
+            return Response(_user_brief(u))
         prof = profile_of(u)
         before = {"status": prof.status, "is_active": u.is_active}
         if action == "suspend":

@@ -23,7 +23,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_cla
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from .platform_models import AdminMembership, MoneyTx, QuickReply, Ticket, TicketFile, TicketMessage
+from .platform_models import AdminMembership, Escalation, MoneyTx, QuickReply, Ticket, TicketFile, TicketMessage
 from .platform_ops import (
     access_for, audit, current_subscription, has_perm, mask_phone, member_of, mfa_token_ok, notify, profile_of,
     token_portal,
@@ -361,6 +361,17 @@ def desk_me(request):
                      "categories": [{"code": k, "label": v} for k, v in CATEGORIES.items()]})
 
 
+ESC_KINDS = {"compte": "Intervention sur le compte", "technique": "Problème technique de l'application", "paiement": "Paiement ou abonnement"}
+ESC_STATUS = {"open": "Transmise", "doing": "En cours chez l'équipe", "done": "Réglée"}
+
+
+def _esc(e):
+    return {"id": e.id, "kind": e.kind, "kind_label": ESC_KINDS.get(e.kind, e.kind), "summary": e.summary, "status": e.status,
+            "status_label": ESC_STATUS.get(e.status, e.status), "resolution": e.resolution, "created_at": e.created_at, "resolved_at": e.resolved_at,
+            "by": _agent_name(e.created_by) if e.created_by_id else "", "assignee": (e.assignee.email or e.assignee.username) if e.assignee_id else "",
+            "resolved_by": (e.resolved_by.email or e.resolved_by.username) if e.resolved_by_id else ""}
+
+
 def _team_ticket(t):
     return {
         "id": t.id, "subject": t.subject, "category": t.category, "status": t.status, "urgent": t.urgent, "priority": t.priority,
@@ -368,6 +379,8 @@ def _team_ticket(t):
         "assignee": {"id": t.assignee_id, "email": t.assignee.email or t.assignee.username} if t.assignee_id else None,
         "created_at": t.created_at, "updated_at": t.updated_at, "preview": _preview(t),
         "files": t.files.count(),
+        # Transmise à l'équipe technique et pas encore réglée.
+        "escalated": t.escalations.exclude(status="done").exists(),
     }
 
 
@@ -392,6 +405,8 @@ def desk_tickets(request):
         qs = qs.filter(assignee=request.user)
     if p.get("unassigned"):
         qs = qs.filter(assignee__isnull=True)
+    if p.get("escalated"):
+        qs = qs.filter(escalations__status__in=("open", "doing"))
     q = (p.get("q") or "").strip()
     if q:
         cond = Q(requester_email__icontains=q) | Q(subject__icontains=q) | Q(user__profile__phone__icontains=q)
@@ -404,7 +419,8 @@ def desk_tickets(request):
     return Response({
         "tickets": [_team_ticket(t) for t in qs.distinct()[:200]],
         "counts": {**{k: counts.get(k, 0) for k in STATUSES}, "active": live.count(), "urgent": live.filter(urgent=True).count(),
-                   "mine": live.filter(assignee=request.user).count(), "unassigned": live.filter(assignee__isnull=True).count()},
+                   "mine": live.filter(assignee=request.user).count(), "unassigned": live.filter(assignee__isnull=True).count(),
+                   "escalated": Ticket.objects.filter(escalations__status__in=("open", "doing")).distinct().count()},
     })
 
 
@@ -427,7 +443,8 @@ def _customer(t):
 
 def _team_detail(t):
     return {**_team_ticket(t), "messages": _messages(t, team=True), "customer": _customer(t),
-            "first_response_at": t.first_response_at, "resolved_at": t.resolved_at}
+            "first_response_at": t.first_response_at, "resolved_at": t.resolved_at,
+            "escalations": [_esc(e) for e in t.escalations.select_related("created_by", "assignee", "resolved_by")]}
 
 
 def _event(t, actor, text):
@@ -538,6 +555,38 @@ def desk_ticket(request, pk):
             _push(t.user, "Réponse du service client", f"Nouvelle réponse à « {t.subject[:60]} ».")
     t.refresh_from_db()
     return Response(_team_detail(t))
+
+
+@api_view(["POST"])
+def desk_escalate(request, pk):
+    """L'agent transmet la demande à l'équipe technique / administration, avec un résumé écrit par lui."""
+    _, deny = desk_guard(request, "desk.reply")
+    if deny:
+        return deny
+    t = Ticket.objects.select_related("user").filter(pk=pk).first()
+    if not t:
+        return _err("Demande introuvable.", 404)
+    kind = str(request.data.get("kind") or "")
+    if kind not in ESC_KINDS:
+        return _err("Choisis le type de problème.")
+    summary = str(request.data.get("summary") or "").strip()[:2000]
+    if len(summary) < 15:
+        return _err("Décris le problème en une ou deux phrases (15 caractères minimum).")
+    if t.escalations.exclude(status="done").exists():
+        return _err("Cette demande est déjà chez l'équipe technique. Attends son retour.")
+    me = request.user
+    with transaction.atomic():
+        e = Escalation.objects.create(ticket=t, user=t.user, created_by=me, kind=kind, summary=summary)
+        _event(t, me, f"Transmise à l'équipe technique : {ESC_KINDS[kind]}")
+        TicketMessage.objects.create(ticket=t, author=me, sender="agent", internal=True, body=f"Résumé transmis à l'équipe technique :\n{summary}")
+        if not t.assignee_id:
+            t.assignee = me
+        if t.status in ("open", "resolved"):
+            t.status, t.resolved_at = "progress", None
+        t.save()
+    audit(request, "desk.escalate", "ticket", t.id, after={"escalation": e.id, "kind": kind})
+    t.refresh_from_db()
+    return Response(_team_detail(t), status=201)
 
 
 @api_view(["GET"])

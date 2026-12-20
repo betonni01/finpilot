@@ -22,12 +22,26 @@ def _saved():
         return None
 
 
+def seal_key(plain: str) -> str:
+    """La clé d'envoi est gardée chiffrée en base (clé dérivée de SECRET_KEY, qui n'est que sur Render)."""
+    from .secrets import seal
+    return "enc:" + seal(plain) if plain else ""
+
+
+def saved_key(box) -> str:
+    raw = (box.brevo_key or "").strip() if box else ""
+    if raw.startswith("enc:"):
+        from .secrets import open_secret
+        return open_secret(raw[4:])
+    return raw  # ancienne valeur en clair, rechiffrée par la migration 0036
+
+
 UA = "FinPilot/1.1 (+https://finpilot-pilotage.web.app)"
 
 
 def _keys():
     box = _saved()
-    raw = [getattr(settings, "RESEND_API_KEY", ""), settings.BREVO_API_KEY, (box.brevo_key if box else "")]
+    raw = [getattr(settings, "RESEND_API_KEY", ""), settings.BREVO_API_KEY, saved_key(box)]
     return [(k or "").strip() for k in raw if (k or "").strip()]
 
 
@@ -45,7 +59,7 @@ def resend_key() -> str:
         if key.startswith("re_"):
             return key
     box = _saved()
-    key = (box.brevo_key or "").strip() if box else ""
+    key = saved_key(box)
     return key if key.startswith("re_") else ""
 
 

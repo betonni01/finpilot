@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, ArrowUpRight, Bell, CheckCircle2, ChevronsLeft, ChevronsRight, Moon, Sun, X, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Mail, Menu, MessageSquare, RefreshCw, ScrollText, Search, Send, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
+import { Activity, ArrowUpRight, Bell, CheckCircle2, ChevronsLeft, ChevronsRight, Moon, Sun, X, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Mail, Menu, MessageSquare, RefreshCw, ScrollText, Search, Send, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet, Wrench } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
 import { adminApi, adminServer, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
@@ -13,10 +13,10 @@ const NAV = [
   ['tableau', 'Tableau de bord'], ['utilisateurs', 'Utilisateurs'], ['abonnements', 'Abonnements'], ['paiements', 'Paiements'],
   ['pays', 'Pays et paiement'], ['fonctions', 'Fonctions'], ['notifications', 'Notifications'],
   ['roles', 'Rôles'], ['journal', 'Journal'], ['sante', 'Santé du service'],
-  ['parametres', 'Paramètres'], ['invitations', 'Invitations'], ['familles', 'Familles'],
+  ['parametres', 'Paramètres'], ['invitations', 'Invitations'], ['familles', 'Familles'], ['transmissions', 'Transmissions'],
 ] as const;
 const GROUPS: { label: string; ids: string[] }[] = [
-  { label: 'Opérations', ids: ['tableau', 'utilisateurs', 'familles', 'paiements', 'invitations'] },
+  { label: 'Opérations', ids: ['tableau', 'transmissions', 'utilisateurs', 'familles', 'paiements', 'invitations'] },
   { label: 'Offre', ids: ['abonnements', 'pays'] },
   { label: 'Communication', ids: ['notifications'] },
   { label: 'Contrôle', ids: ['roles', 'journal', 'sante', 'parametres', 'fonctions'] },
@@ -34,6 +34,7 @@ const SUB: Record<string, string> = {
   familles: 'Les familles créées et leurs membres.', paiements: 'Tous les paiements, à valider ou rembourser.', invitations: 'Codes d’invitation à l’application.',
   pays: 'Pays ouverts, devises, prestataires et moyens de paiement.', fonctions: 'Activer ou couper une fonction de l’application, par pays.',
   notifications: 'Écrire à une personne, à une liste ou à tout un groupe d’utilisateurs.', roles: 'Comptes de l’équipe, agents du service client et double authentification.',
+  transmissions: 'Demandes transmises par le service client : régler, puis écrire le compte rendu.',
   journal: 'Chaque action de l’équipe, tracée.', sante: 'Pannes ouvertes, contrôles automatiques et sauvegardes.', parametres: 'Réglages généraux et documents légaux.',
 };
 const GROUP_OF = Object.fromEntries(GROUPS.flatMap((g) => g.ids.map((id) => [id, g.label]))) as Record<string, string>;
@@ -42,7 +43,7 @@ const initials = (s?: string) => (s || '?').replace(/@.*/, '').split(/[.\s_-]+/)
 const NEEDS: Record<string, string> = {
   tableau: 'dashboard.view', utilisateurs: 'users.view', familles: 'users.view', abonnements: 'subscriptions.view', paiements: 'payments.view',
   invitations: 'settings.view', pays: 'countries.view', fonctions: 'features.view', notifications: 'notifications.view',
-  roles: 'roles.view', journal: 'audit.view', sante: 'incidents.view', parametres: 'settings.view',
+  roles: 'roles.view', journal: 'audit.view', sante: 'incidents.view', parametres: 'settings.view', transmissions: 'escalations.manage',
 };
 const FR: Record<string, string> = {
   active: 'Actif', trialing: 'Essai', grace: 'Grâce', expired: 'Expiré', suspended: 'Suspendu', cancelled: 'Résilié', blocked: 'Bloqué',
@@ -53,7 +54,7 @@ const fr = (v?: string | null) => (v ? FR[v] ?? v : '-');
 const ICONS: Record<string, typeof Shield> = {
   tableau: LayoutDashboard, utilisateurs: Users, familles: House, abonnements: CreditCard, paiements: Wallet, invitations: Ticket,
   pays: Globe, fonctions: SlidersHorizontal, notifications: Bell,
-  roles: Shield, journal: ScrollText, sante: Activity, parametres: Settings,
+  roles: Shield, journal: ScrollText, sante: Activity, parametres: Settings, transmissions: Wrench,
 };
 const when = (s?: string | null) => (s ? new Date(s).toLocaleString('fr-FR') : '-');
 const dayLabel = (value: unknown) => {
@@ -157,14 +158,15 @@ function useTodo() {
   const [todo, setTodo] = useState<Record<string, number> | null>(null);
   const load = useCallback(async () => {
     const safe = async (p: string, f: (r: any) => number) => { try { return f(await pilot(p)); } catch { return -1; } };
-    const [declared, tickets, incidents, failed, holds] = await Promise.all([
+    const [escalations, declared, tickets, incidents, failed, holds] = await Promise.all([
+      safe('/escalations/', (r) => r.counts.open + r.counts.doing),
       safe('/payments/?status=declared&fund=', (r) => r.payments.length),
       safe('/desk-stats/', (r) => r.open + r.progress),
       safe('/incidents/', (r) => r.incidents.filter((i: any) => i.status !== 'resolved').length),
       safe('/messages/', (r) => r.messages.filter((m: any) => m.status === 'failed').length),
       safe('/users/?hold=1', (r) => r.users.length),
     ]);
-    setTodo({ declared, tickets, incidents, failed, holds });
+    setTodo({ escalations, declared, tickets, incidents, failed, holds });
   }, []);
   useEffect(() => { load(); }, [load]);
   return { todo, reload: load };
@@ -189,6 +191,7 @@ function Tableau() {
   const ca = week('montant');
   const conv = data.users.total ? Math.round((data.subscribers / data.users.total) * 100) : 0;
   const items = todo ? [
+    { k: 'escalations', label: 'Transmis par le service client', hint: 'À régler, puis compte rendu', icon: <Wrench />, to: '/transmissions', tone: 'red' },
     { k: 'declared', label: 'Paiements à valider', hint: 'Déclarés par Mobile Money', icon: <Wallet />, to: '/paiements', tone: 'amber' },
     { k: 'tickets', label: 'Demandes d’aide', hint: 'Traitées dans MINIYI Service Client', icon: <LifeBuoy />, to: DESK, tone: 'sky' },
     { k: 'holds', label: 'Cagnottes en pause', hint: 'Pause de sécurité à vérifier', icon: <ShieldCheck />, to: '/utilisateurs?hold=1', tone: 'amber' },
@@ -208,7 +211,7 @@ function Tableau() {
               <ArrowUpRight className="admin-todo-go" />
             </button>
           ); })}
-          {!todo && [0, 1, 2, 3, 4].map((i) => <div key={i} className="admin-skel" style={{ height: 92 }} />)}
+          {!todo && [0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="admin-skel" style={{ height: 92 }} />)}
         </div>
         {data.alerts.length > 0 && <div className="admin-alerts">{data.alerts.map((a: any, i: number) => <div key={i}><TriangleAlert />{a.title}</div>)}</div>}
       </section>
@@ -448,6 +451,15 @@ function Utilisateurs() {
           <Button variant="danger" onClick={() => setDialog('anonymize')}>Anonymiser</Button>
         </div>
         <p className="mt-1 text-xs text-slate-500">État actuel : <b>{fr(one.status)}</b>. La suppression du compte se fait par le client lui-même (son coffre est chiffré).</p>
+        <div className="mt-3 rounded-2xl border border-slate-200 p-3 dark:border-white/10">
+          <p className="text-sm font-semibold">Dépannage rapide</p>
+          <p className="mb-2 text-xs text-slate-500">Pour les petits soucis de compte. Le coffre (les chiffres du client) reste chiffré : personne ne peut le lire ni le corriger ici.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="soft" onClick={async () => { try { const r = await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action: 'unlock_login' }) }); ui.toast(r.cleared ? 'Connexion débloquée : le client peut réessayer tout de suite' : 'Aucun blocage de connexion en cours'); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Débloquer la connexion (« Trop de tentatives »)</Button>
+            <Button size="sm" variant="soft" onClick={async () => { if (!(await ui.confirm({ title: 'Déconnecter tous ses appareils ?', text: 'Utile si le téléphone est perdu ou volé. La personne devra se reconnecter avec son mot de passe.' }))) return; try { await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action: 'logout_all' }) }); ui.toast('Tous ses appareils sont déconnectés'); open(one.id); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Déconnecter tous ses appareils</Button>
+            {can('subscriptions.grant') && <Button size="sm" variant="soft" onClick={() => nav(`/abonnements?email=${encodeURIComponent(one.username || one.email)}`)}>Accorder ou prolonger une formule</Button>}
+          </div>
+        </div>
         {can('roles.manage') && <ResetCode user={one} />}
         <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => {
           if (!note.trim()) return ui.toast('Écris la note avant de cliquer sur Noter.', 'err');
@@ -501,7 +513,8 @@ function Abonnements() {
   const ui = useUI();
   const { data, load } = usePilot('/plans/');
   const promos = usePilot('/promos/');
-  const [userEmail, setUserEmail] = useState('');
+  const loc = useLocation();
+  const [userEmail, setUserEmail] = useState(() => new URLSearchParams(loc.search).get('email') ?? '');
   const [plan, setPlan] = useState('essentiel');
   const [promoPlan, setPromoPlan] = useState(''); // menu à part : avant, le code de réduction et l'attribution partageaient la même formule
   const [days, setDays] = useState('30');
@@ -1022,7 +1035,48 @@ function Invitations() {
   return <Card title="Invitations" subtitle="Un code par personne, valable 14 jours. La personne le tape dans « Code d’invitation » en créant son compte dans l’application."><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button variant="primary" onClick={async () => { try { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(`Code créé : ${r.code}`); setNote(''); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></div><div className="admin-rows mt-3">{rows.map((i) => <div key={i.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${i.valid ? ' ok' : ''}`} /><span><b className="font-mono">{i.code}</b><small>{i.note || '-'}{i.expires_at ? ` · jusqu’au ${new Date(i.expires_at).toLocaleDateString('fr-FR')}` : ''}</small></span><Badge tone={i.valid ? 'green' : 'slate'}>{state(i)} · {i.uses}/{i.max_uses}</Badge></span>{i.valid && <span className="admin-row-act"><Button size="sm" variant="soft" onClick={() => open(`https://wa.me/?text=${encodeURIComponent(`Ton code d'invitation FinPilot : ${i.code}\nOuvre https://finpilot-pilotage.web.app, choisis « Je crée mon compte » et tape ce code dans « Code d'invitation ».`)}`, '_blank')}>WhatsApp</Button><Button size="sm" variant="danger" onClick={async () => { if (!(await ui.confirm({ title: `Annuler le code ${i.code} ?`, text: 'Il ne marchera plus, tout de suite.', danger: true, confirmLabel: 'Annuler le code' }))) return; try { await adminApi(`/admin/invites/${i.id}/`, { method: 'DELETE' }); ui.toast('Code annulé'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Annuler le code</Button></span>}</div>)}</div></Card>;
 }
 
-const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, pays: PaysPaiement, fonctions: Fonctions, notifications: Notifications, roles: Roles, journal: Journal, sante: Sante, parametres: Parametres, invitations: Invitations };
+/** Circuit service client → équipe technique → service client. L'équipe ne lit pas la conversation : seulement le résumé de l'agent. */
+function Transmissions() {
+  const ui = useUI();
+  const nav = useNavigate();
+  const [status, setStatus] = useState('live');
+  const [data, setData] = useState<any>(null);
+  const [closing, setClosing] = useState<any>(null);
+  const [text, setText] = useState('');
+  const load = useCallback(async () => { try { setData(await pilot(`/escalations/?status=${status}`)); } catch (e) { ui.toast((e as Error).message, 'err'); } }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [load]);
+  const act = async (e: any, body: Record<string, unknown>, done: string) => {
+    try { await pilot(`/escalations/${e.id}/`, { method: 'PATCH', body: JSON.stringify(body) }); ui.toast(done); load(); return true; }
+    catch (err) { ui.toast((err as Error).message, 'err'); return false; }
+  };
+  const left = Math.max(0, 10 - text.trim().length);
+  return <div className="space-y-4">
+    <Card><p className="text-sm text-slate-600 dark:text-slate-300"><b>Comment ça marche.</b> Un agent du service client transmet une demande avec un résumé. Tu cliques « Je m’en occupe », tu règles (fiche du client, abonnements, ou correction par les ingénieurs), puis « Réglé » avec un compte rendu en mots simples. Le compte rendu arrive dans la conversation du service client, qui prévient le client.</p></Card>
+    <div className="admin-toolbar">{[['live', 'À régler'], ['done', 'Réglées'], ['all', 'Toutes']].map(([v, l]) => <button key={v} type="button" className={`admin-filter${status === v ? ' on' : ''}`} aria-pressed={status === v} onClick={() => setStatus(v)}>{l}{v === 'live' && data ? ` (${data.counts.open + data.counts.doing})` : ''}</button>)}</div>
+    {!data ? <div className="admin-skel" style={{ height: 120 }} /> : !data.escalations.length ? <Empty title={status === 'live' ? 'Rien à régler' : 'Aucune demande'} text="Les demandes transmises par le service client apparaissent ici." /> : data.escalations.map((e: any) => (
+      <Card key={e.id} title={<span className="flex flex-wrap items-center gap-2"><Wrench size={15} />{e.kind_label}<Badge tone={e.status === 'done' ? 'green' : e.status === 'doing' ? 'amber' : 'red'}>{e.status_label}</Badge></span>} subtitle={`Demande n° ${e.ticket} · transmise ${when(e.created_at)} par ${e.by || 'le service client'}`}>
+        <p className="whitespace-pre-wrap text-sm">{e.summary}</p>
+        {e.customer && <p className="mt-2 text-sm text-slate-500">Client : <b>{e.customer.name}</b>{e.customer.phone ? ` · ${e.customer.phone}` : ''} · compte {fr(e.customer.status).toLowerCase()}</p>}
+        {e.status === 'done' && <p className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200"><b>Compte rendu ({e.resolved_by.split('@')[0]}, {when(e.resolved_at)}) :</b> {e.resolution}</p>}
+        {e.status === 'doing' && e.assignee && <p className="mt-2 text-xs text-slate-500">Pris par {e.assignee}.</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {e.customer && can('users.view') && <Button size="sm" variant="soft" onClick={() => nav(`/utilisateurs?q=${encodeURIComponent(e.customer.name)}`)}>Ouvrir la fiche du client</Button>}
+          {e.status === 'open' && <Button size="sm" onClick={() => act(e, { action: 'take' }, 'Tu t’en occupes')}>Je m’en occupe</Button>}
+          {e.status !== 'done' && <Button size="sm" variant="primary" onClick={() => { setText(''); setClosing(e); }}>Réglé : écrire le compte rendu</Button>}
+        </div>
+      </Card>
+    ))}
+    <Modal open={!!closing} onClose={() => setClosing(null)} title="Compte rendu pour le service client" footer={<><Button variant="ghost" onClick={() => setClosing(null)}>Annuler</Button><Button variant="primary" disabled={!!left} onClick={async () => { if (await act(closing, { action: 'done', resolution: text.trim() }, 'Compte rendu envoyé au service client')) setClosing(null); }}>Envoyer au service client</Button></>}>
+      <div className="space-y-2 text-sm">
+        <p className="text-slate-600 dark:text-slate-300">Écris ce qui a été fait et ce que le client doit faire maintenant, en mots simples. L’agent le reprendra pour répondre au client.</p>
+        <Textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} autoFocus placeholder="Ex. : Connexion débloquée. Le client peut se reconnecter tout de suite avec son mot de passe habituel." />
+        {left > 0 && <p className="text-xs text-amber-600">Encore {left} caractère{left > 1 ? 's' : ''}.</p>}
+      </div>
+    </Modal>
+  </div>;
+}
+
+const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, pays: PaysPaiement, fonctions: Fonctions, notifications: Notifications, roles: Roles, journal: Journal, sante: Sante, parametres: Parametres, invitations: Invitations, transmissions: Transmissions };
 
 type PalItem = { key: string; label: string; hint: string; icon: typeof Shield; to: string };
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();

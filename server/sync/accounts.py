@@ -18,7 +18,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import Invite, Mailbox, PasswordReset, SyncRecord, Vault
-from .mailer import brevo_key, explain_mail_error, mail_enabled, resend_key, send_reset_code, send_test
+from .mailer import brevo_key, seal_key, explain_mail_error, mail_enabled, resend_key, send_reset_code, send_test
 from .throttles import AuthThrottle
 
 User = get_user_model()
@@ -299,7 +299,7 @@ def admin_mail(request):
             return Response({"detail": "Colle une clé Brevo (xkeysib-…) ou Resend (re_…)."}, status=400)
         box.from_email = email[:200]
         if key:
-            box.brevo_key = key
+            box.brevo_key = seal_key(key)
         if request.data.get("clear_key"):
             box.brevo_key = ""
         box.save()

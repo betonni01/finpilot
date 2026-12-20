@@ -1,5 +1,5 @@
 /* MINIYI Service Client : même finition que l'administration (admin.css), avec une boîte de réception en deux volets. */
-.desk-mark { display: grid; height: 32px; width: 32px; flex-shrink: 0; place-items: center; border-radius: 10px; background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; font-size: 16px; font-weight: 800; letter-spacing: -0.04em; box-shadow: 0 6px 18px -6px rgba(234, 88, 12, 0.6); }
+.desk-mark { display: block; height: 32px; width: 32px; flex-shrink: 0; border-radius: 10px; object-fit: cover; background: #000; box-shadow: 0 6px 18px -6px rgba(14, 165, 233, 0.6); }
 .admin-login-card .desk-mark { height: 40px; width: 40px; font-size: 19px; }
 .admin-mark .desk-mark { height: 100%; width: 100%; border-radius: 0; box-shadow: none; }
 .desk-app .admin-link { position: relative; }
@@ -201,3 +201,12 @@
 .desk-new-who { background: var(--panel-2, rgba(148, 163, 184, 0.12)); }
 .desk-new-list button { background: var(--panel-2, rgba(148, 163, 184, 0.12)); }
 .desk-camp-side h4 { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* Transmissions à l'équipe technique, au-dessus de la conversation */
+.desk-esc-list { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.desk-esc { border-radius: 12px; padding: 10px 12px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; color: var(--ink); }
+.desk-esc.done { background: color-mix(in srgb, #10b981 9%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, #10b981 35%, transparent); }
+.desk-esc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.desk-esc-top small { margin-left: auto; color: var(--muted); font-size: 12px; }
+.desk-esc p { margin: 0; line-height: 1.45; white-space: pre-wrap; }
+.desk-esc-hint { color: var(--muted); font-size: 12px; }

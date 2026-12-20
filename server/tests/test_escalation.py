@@ -70,3 +70,20 @@ def test_mail_key_is_sealed_and_never_returned():
     stored = Mailbox.objects.get(pk=1).brevo_key
     assert stored.startswith("enc:") and "secret123" not in stored
     assert brevo_key() == "xkeysib-secret123"
+
+
+@pytest.mark.django_db
+def test_existing_roles_get_escalation_right():
+    from importlib import import_module
+    from django.apps import apps
+    from sync.platform_models import AdminRole
+    from sync.platform_ops import ensure_catalog
+    ensure_catalog()
+    for code in ("admin", "technique"):
+        r = AdminRole.objects.get(code=code)
+        r.permissions = [p for p in r.permissions if p != "escalations.manage"]
+        r.save()
+    import_module("sync.migrations.0037_escalation_perms").grant(apps, None)
+    assert "escalations.manage" in AdminRole.objects.get(code="admin").permissions
+    tech = AdminRole.objects.get(code="technique").permissions
+    assert {"escalations.manage", "users.view", "users.suspend"} <= set(tech)

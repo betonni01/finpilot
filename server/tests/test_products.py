@@ -108,3 +108,58 @@ def test_gmail_password_sealed_and_poll_reads_unseen(monkeypatch):
     assert res.status_code == 200 and res.data["new"] == 1
     assert calls["login"] == ("miniyi.support@gmail.com", "abcdefghijklmnop") and calls["seen"] == "\\Seen"
     assert Ticket.objects.filter(requester_email="ama@x.fr", channel="email").exists()
+
+
+@pytest.mark.django_db
+def test_contact_limits_and_single_acknowledgment(monkeypatch):
+    """La page contact ne sert pas à envoyer des e-mails en masse : un accusé par adresse et par jour, plafonds par adresse et au total."""
+    from django.core.cache import cache
+    from rest_framework.test import APIClient
+    from sync import contact, mailer
+    cache.clear()
+    sent = []
+    monkeypatch.setattr(mailer, "mail_enabled", lambda: True)
+    monkeypatch.setattr(mailer, "deliver", lambda to, subject, body, from_name="": sent.append(to))
+    anon = APIClient()
+    msg = lambda email: {"name": "Kofi", "email": email, "message": "Mon trajet a disparu de l'appli."}
+    for _ in range(contact.PER_CONTACT_DAY):
+        assert anon.post("/api/contact/", msg("victime@x.fr"), format="json").status_code == 201
+    assert sent == ["victime@x.fr"]  # un seul accusé de réception
+    assert anon.post("/api/contact/", msg("victime@x.fr"), format="json").status_code == 429  # plafond par adresse
+    assert anon.post("/api/contact/", msg("autre@x.fr"), format="json").status_code == 201
+
+    monkeypatch.setattr(contact, "ACK_PER_DAY", 6)
+    assert anon.post("/api/contact/", msg("troisieme@x.fr"), format="json").status_code == 201
+    assert "troisieme@x.fr" not in sent  # plafond d'accusés du jour atteint : la demande est gardée, sans e-mail
+
+    monkeypatch.setattr(contact, "WEB_PER_HOUR", 7)
+    assert anon.post("/api/contact/", msg("quatrieme@x.fr"), format="json").status_code == 429  # plafond global
+    cache.clear()
+
+
+@pytest.mark.django_db
+def test_poll_keeps_failed_email_unread(monkeypatch):
+    """Un e-mail qu'on n'arrive pas à ranger reste non lu (repris au relevé suivant) et ne bloque pas les autres."""
+    from sync import inbox_mail
+    from sync.mailer import seal_key
+    from sync.models import Mailbox
+    Mailbox.objects.update_or_create(pk=1, defaults={"imap_user": "miniyi.support@gmail.com", "imap_password": seal_key("abcdefghijklmnop")})
+    good = b"From: Ama <ama@x.fr>\r\nSubject: Aide\r\nContent-Type: text/plain\r\n\r\nMon colis est en retard."
+    bad = b"From: Bio <bio@x.fr>\r\nSubject: Casse\r\nContent-Type: text/plain\r\n\r\nCe message fera planter."
+    seen, fetched = [], []
+
+    class Fake:
+        def __init__(self, *a, **k): pass
+        def login(self, u, p): pass
+        def select(self, box): pass
+        def search(self, *a): return "OK", [b"1 2"]
+        def fetch(self, n, what): fetched.append(what); return "OK", [(n, bad if n == b"1" else good)]
+        def store(self, n, flag, value): seen.append(n)
+        def logout(self): pass
+
+    real = inbox_mail.store
+    monkeypatch.setattr(inbox_mail, "store", lambda s, n, subj, body: (_ for _ in ()).throw(RuntimeError("x")) if s == "bio@x.fr" else real(s, n, subj, body))
+    monkeypatch.setattr(inbox_mail.imaplib, "IMAP4_SSL", Fake)
+    res = inbox_mail.poll()
+    assert res["new"] == 1 and seen == [b"2"] and all("PEEK" in f for f in fetched)
+    assert "1 e-mail" in Mailbox.objects.get(pk=1).imap_error

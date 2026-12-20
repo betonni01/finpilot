@@ -105,19 +105,29 @@ def poll() -> dict:
         imap.select("INBOX")
         _, data = imap.search(None, "UNSEEN")
         ids = (data[0] or b"").split()[:MAX_PER_RUN]
+        failed = 0
         for num in ids:
-            _, raw = imap.fetch(num, "(RFC822)")
-            if not raw or not raw[0]:
+            # BODY.PEEK : lire sans marquer « lu ». Le message n'est marqué lu qu'une fois rangé :
+            # en cas d'erreur, il reste non lu et sera repris au prochain passage (rien n'est perdu).
+            try:
+                _, raw = imap.fetch(num, "(BODY.PEEK[])")
+                if not raw or not isinstance(raw[0], tuple):
+                    continue
+                msg = email.message_from_bytes(raw[0][1])
+                name, addr = parseaddr(_h(msg.get("From")))
+                if addr.lower() == box.imap_user.lower() or (addr and addr.lower() in own):
+                    done["skipped"] += 1
+                else:
+                    done[store(addr, name, _h(msg.get("Subject")), _text(msg))] += 1
+            except imaplib.IMAP4.error:
+                raise
+            except Exception:  # un e-mail illisible ne bloque pas les autres
+                failed += 1
+                log.exception("E-mail %s non rangé", num)
                 continue
-            msg = email.message_from_bytes(raw[0][1])
-            name, addr = parseaddr(_h(msg.get("From")))
-            if addr.lower() == box.imap_user.lower() or (addr and addr.lower() in own):
-                done["skipped"] += 1
-                continue
-            done[store(addr, name, _h(msg.get("Subject")), _text(msg))] += 1
             imap.store(num, "+FLAGS", "\\Seen")
         imap.logout()
-        box.imap_error = ""
+        box.imap_error = f"{failed} e-mail(s) non rangé(s), nouvel essai au prochain relevé." if failed else ""
     except imaplib.IMAP4.error as exc:
         box.imap_error = "Gmail a refusé la connexion : vérifie l'adresse et le mot de passe d'application (16 lettres)."[:300]
         log.warning("IMAP refusé : %s", exc)

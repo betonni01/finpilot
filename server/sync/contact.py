@@ -6,11 +6,13 @@
   revient dans la même demande (inbox_mail.py lit la boîte Gmail du service client).
 - La demande n'est jamais rattachée à un compte FinPilot d'après un e-mail non vérifié (usurpation)."""
 import re
+from datetime import timedelta
 
 from django.core.cache import cache
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -19,7 +21,10 @@ from .platform_models import Product, Ticket, TicketMessage
 from .platform_ops import audit, client_ip
 
 REF = re.compile(r"\[MINIYI\s*#(\d+)\]", re.I)
-PER_IP_HOUR = 6
+PER_IP_HOUR = 20       # large : au Bénin, beaucoup de téléphones partagent la même adresse chez l'opérateur
+PER_CONTACT_DAY = 5    # demandes par adresse e-mail ou numéro, sur 24 h
+WEB_PER_HOUR = 120     # plafond global de la page contact (protège la base)
+ACK_PER_DAY = 100      # accusés de réception par jour, au total : le quota Brevo (300/j) sert aussi aux codes et réponses
 FROM_NAME = "Service client MINIYI"
 
 
@@ -77,6 +82,13 @@ def contact(request):
         return Response({"detail": "Donne ton e-mail ou ton numéro pour qu'on puisse te répondre."}, status=400)
     if len(message) < 10:
         return Response({"detail": "Décris ton problème en quelques mots (10 caractères minimum)."}, status=400)
+    now = timezone.now()
+    web = Ticket.objects.filter(user=None, channel="web")
+    if web.filter(created_at__gte=now - timedelta(hours=1)).count() >= WEB_PER_HOUR:
+        return Response({"detail": "Beaucoup de messages en ce moment. Réessaie un peu plus tard ou écris-nous sur WhatsApp."}, status=429)
+    who = email or phone
+    if web.filter(requester_email=who, created_at__gte=now - timedelta(days=1)).count() >= PER_CONTACT_DAY:
+        return Response({"detail": "Tu nous as déjà écrit plusieurs fois aujourd'hui : un agent va te répondre. Pour ajouter une précision, réponds à notre e-mail ou écris-nous sur WhatsApp."}, status=429)
     product = product_of(str(d.get("product") or ""))
     with transaction.atomic():
         t = Ticket.objects.create(user=None, requester_email=email or phone, requester_name=name, requester_phone=phone, product=product,
@@ -84,7 +96,11 @@ def contact(request):
         TicketMessage.objects.create(ticket=t, sender="user", body=message)
     cache.set(key, cache.get(key, 0) + 1, timeout=3600)
     audit(None, "desk.contact", "ticket", t.id, after={"product": product, "channel": "web"})
-    if email:
+    # Accusé de réception : une seule fois par adresse sur 24 h et pas plus de ACK_PER_DAY au total,
+    # pour que la page ne serve pas à envoyer des e-mails en masse à des inconnus.
+    day = now - timedelta(days=1)
+    first = email and web.filter(requester_email=email, created_at__gte=day).count() == 1
+    if first and web.filter(created_at__gte=day, requester_email__contains="@").count() <= ACK_PER_DAY:
         from .mailer import deliver, mail_enabled
         if mail_enabled():
             try:

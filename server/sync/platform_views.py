@@ -742,7 +742,7 @@ def pilot_user(request, pk):
             if deny:
                 return deny
             if len(reason) < 10:
-                return _err("Indique le fondement de l'anonymisation.")
+                return _err("Indique un motif d'au moins 10 caractères (le fondement de l'anonymisation).")
             anonymize_user(u, reason)
             audit(request, "user.anonymize", "user", u.pk, before=before, reason=reason)
             return Response(_user_brief(u))
@@ -1315,8 +1315,12 @@ def pilot_roles(request):
     if deny:
         return deny
     staff = []
-    for m in AdminMembership.objects.select_related("role", "user").filter(active=True):
-        staff.append({"id": m.user_id, "email": m.user.email or m.user.username, "role": m.role.code, "role_name": m.role.name, "mfa": m.totp_enabled, "active": m.active})
+    now = timezone.now()
+    # Les accès désactivés restent listés (en bas) pour pouvoir les rétablir.
+    for m in AdminMembership.objects.select_related("role", "user").order_by("-active", "user__username"):
+        pending = bool(m.enroll_hash and m.enroll_until and m.enroll_until > now and not m.totp_enabled)
+        staff.append({"id": m.user_id, "email": m.user.email or m.user.username, "role": m.role.code, "role_name": m.role.name, "mfa": m.totp_enabled, "active": m.active,
+                      "code_pending": pending, "code_until": m.enroll_until if pending else None})
     return Response({"roles": [{"code": r.code, "name": r.name, "permissions": r.permissions} for r in AdminRole.objects.all()], "staff": staff, "me": {"mfa": bool(getattr(request.user, "admin_membership", None) and request.user.admin_membership.totp_enabled), "require_mfa": config().require_admin_mfa}})
 
 
@@ -1375,10 +1379,19 @@ def pilot_staff_one(request, pk):
         return _err("Seul un super administrateur modifie ce compte.", 403)
     if "active" in request.data:
         m.active = bool(request.data.get("active"))
+        # Rétablir un accès redonne aussi l'entrée au portail (is_staff), sinon le bouton ne servait à rien.
+        m.user.is_staff = m.active
+        m.user.save(update_fields=["is_staff"])
         if not m.active:
-            m.user.is_staff = False
-            m.user.save(update_fields=["is_staff"])
+            # Couper l'accès annule aussi un code d'activation pas encore utilisé.
+            m.enroll_hash = ""
+            m.enroll_until = None
     body = {"ok": True}
+    revoked = request.data.get("revoke_code") is True
+    if revoked:
+        # Code d'activation donné par erreur ou à la mauvaise personne : il ne marche plus, tout de suite.
+        m.enroll_hash = ""
+        m.enroll_until = None
     if request.data.get("reset_mfa") is True:
         # Appareil perdu ou changé : l'ancien code ne marche plus, la personne réactive avec un nouveau code.
         if m.user_id == request.user.id:
@@ -1389,7 +1402,7 @@ def pilot_staff_one(request, pk):
     m.save()
     if request.data.get("reset_mfa") is True or (request.data.get("new_code") is True and not m.totp_enabled):
         body.update(new_enroll_code(m))
-    audit(request, "staff.update", "user", m.user_id, after={"role": m.role.code, "active": m.active, "reset_mfa": request.data.get("reset_mfa") is True, "new_code": "activation_code" in body})
+    audit(request, "staff.update", "user", m.user_id, after={"role": m.role.code, "active": m.active, "reset_mfa": request.data.get("reset_mfa") is True, "new_code": "activation_code" in body, "revoke_code": revoked})
     return Response(body)
 
 

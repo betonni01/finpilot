@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Activity, ArrowUpRight, Bell, CheckCircle2, ChevronsLeft, ChevronsRight, Moon, Sun, X, CreditCard, Download, House, Database, FileBarChart, Globe, Landmark, LayoutDashboard, LifeBuoy, LogOut, Mail, Menu, MessageSquare, RefreshCw, ScrollText, Search, Send, Settings, Shield, ShieldCheck, SlidersHorizontal, Ticket, TrendingUp, TriangleAlert, UserCheck, UserMinus, Users, Wallet } from 'lucide-react';
-import { Badge, Button, Card, Empty, Field, Input, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
+import { Badge, Button, Card, Empty, Field, Input, Modal, Select, Stat, Table, Textarea, td, useUI } from '../ui/ui';
 import { adminApi, adminServer, clearAdminSession, downloadReport, pilot, rememberMfa } from './session';
 import { AuthenticatorQr } from './Authenticator';
 import logoMark from '../assets/logo-mark.webp';
@@ -78,8 +78,15 @@ const tip = {
 };
 const NAMES: Record<string, string> = { inscriptions: 'Inscriptions', montant: 'Montant', n: 'Nombre' };
 
+const PLAN_NAMES: Record<string, string> = { decouverte: 'Free', essentiel: 'Essentiel', pro: 'Pro', famille: 'Famille', groupes: 'Groupes' };
+const COUNTRY_NAMES: Record<string, string> = { BJ: 'Bénin', TG: 'Togo', CI: 'Côte d’Ivoire', SN: 'Sénégal', BF: 'Burkina Faso', ML: 'Mali', NE: 'Niger', CM: 'Cameroun', GA: 'Gabon', GH: 'Ghana', NG: 'Nigeria', FR: 'France' };
+// Tables synchronisées montrées à l'équipe, en mots ; les tables techniques (taux, réglages, journal…) restent cachées.
+const TABLE_NAMES: Record<string, string> = { txs: 'Opérations', accounts: 'Comptes', categories: 'Catégories', rules: 'Factures et revenus', budgets: 'Budgets', goals: 'Objectifs d’épargne', goalMoves: 'Versements d’épargne', debts: 'Dettes et prêts', cotisations: 'Tontines', projects: 'Projets', wishes: 'Envies d’achat', documents: 'Documents', occurrences: 'Échéances' };
+
 function Trend({ data, xKey, yKey, color, kind, unit }: { data: Record<string, unknown>[]; xKey: string; yKey: string; color: string; kind: 'line' | 'bar'; unit?: string }) {
-  if (!data.length) return <p className="admin-muted">Pas encore de données sur cette période.</p>;
+  if (!data.length || data.every((d) => !Number(d[yKey]))) return <div className="flex h-64 items-center justify-center"><p className="admin-muted">Rien sur cette période pour l’instant.</p></div>;
+  // Peu de jours remplis : 14 jours suffisent, sinon une seule barre reste collée au bord droit d'un graphique vide.
+  if (kind === 'bar' && data.length > 14) data = data.slice(-14);
   const axis = { fontSize: 11, fill: '#8a97a8' };
   const id = `g-${yKey}-${color.replace('#', '')}`;
   const fmtV = (v: unknown) => [`${Number(v).toLocaleString('fr-FR')}${unit ? ` ${unit}` : ''}`, NAMES[yKey] ?? yKey] as [string, string];
@@ -227,18 +234,18 @@ function Tableau() {
       </section>
 
       <div className="grid gap-4 xl:grid-cols-5">
-        <Card className="xl:col-span-3" title="Inscriptions" subtitle="30 derniers jours" action={<Delta pct={ins.pct} />}><Trend data={days} xKey="date" yKey="inscriptions" color="#10b981" kind={shape('inscriptions')} /></Card>
+        <Card className="xl:col-span-3" title="Inscriptions" subtitle={shape('inscriptions') === 'bar' ? '14 derniers jours' : '30 derniers jours'} action={<Delta pct={ins.pct} />}><Trend data={days} xKey="date" yKey="inscriptions" color="#10b981" kind={shape('inscriptions')} /></Card>
         <Card className="xl:col-span-2" title="Abonnements par état"><Bars rows={Object.entries(data.subscriptions).map(([k, n]) => [fr(k), Number(n)])} /></Card>
       </div>
       <div className="grid gap-4 xl:grid-cols-5">
-        {!data.money_hidden && <Card className="xl:col-span-3" title="Chiffre d’affaires confirmé" subtitle={`30 derniers jours, ${data.curves?.currency || 'XOF'}, hors fonds de tontine`} action={<Delta pct={ca.pct} />}><Trend data={days} xKey="date" yKey="montant" color="#0ea5e9" kind={shape('montant')} unit={data.curves?.currency || 'XOF'} /></Card>}
-        <Card className={data.money_hidden ? 'xl:col-span-5' : 'xl:col-span-2'} title="Abonnés par formule"><Bars rows={(data.by_plan as any[]).map((r) => [r.plan__code, Number(r.n)])} /></Card>
+        {!data.money_hidden && <Card className="xl:col-span-3" title="Chiffre d’affaires confirmé" subtitle={`${shape('montant') === 'bar' ? 14 : 30} derniers jours, ${data.curves?.currency || 'XOF'}, hors fonds de tontine`} action={<Delta pct={ca.pct} />}><Trend data={days} xKey="date" yKey="montant" color="#0ea5e9" kind={shape('montant')} unit={data.curves?.currency || 'XOF'} /></Card>}
+        <Card className={data.money_hidden ? 'xl:col-span-5' : 'xl:col-span-2'} title="Abonnés par formule"><Bars rows={(data.by_plan as any[]).map((r) => [PLAN_NAMES[r.plan__code] ?? r.plan__code, Number(r.n)])} /></Card>
       </div>
       {!data.money_hidden && <RevenueMonths rows={data.revenue_months ?? []} currency={data.curves?.currency || 'XOF'} />}
       <DeskCard />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Utilisateurs par pays"><Bars rows={(data.by_country as any[]).map((r) => [r.country || '?', Number(r.n)])} /></Card>
-        <Card title="Usage des fonctions" subtitle="Enregistrements synchronisés. Le contenu reste chiffré."><Bars rows={(data.usage as any[]).map((u) => [u.table, Number(u.n)])} /></Card>
+        <Card title="Utilisateurs par pays"><Bars rows={(data.by_country as any[]).map((r) => [COUNTRY_NAMES[r.country] ?? (r.country || 'Pays inconnu'), Number(r.n)])} /></Card>
+        <Card title="Usage des fonctions" subtitle="Nombre d’éléments enregistrés par les clients. Le contenu reste chiffré."><Bars rows={(data.usage as any[]).filter((u) => TABLE_NAMES[u.table]).map((u) => [TABLE_NAMES[u.table], Number(u.n)])} /></Card>
       </div>
     </div>
   );
@@ -373,6 +380,39 @@ function ResetCode({ user }: { user: any }) {
   );
 }
 
+type UserAct = 'suspend' | 'reactivate' | 'block' | 'anonymize';
+const USER_ACTS: Record<UserAct, { title: string; text: string; label: string; min: number; typed?: string; danger?: boolean }> = {
+  suspend: { title: 'Suspendre ce compte ?', text: 'La personne ne peut plus se connecter tant que le compte est suspendu. Ses données restent intactes et tu peux le réactiver.', label: 'Suspendre', min: 0 },
+  reactivate: { title: 'Réactiver ce compte ?', text: 'La personne peut de nouveau se connecter.', label: 'Réactiver', min: 0 },
+  block: { title: 'Bloquer ce compte ?', text: 'Blocage pour fraude ou abus : la personne ne peut plus se connecter. Le motif est gardé dans le journal.', label: 'Bloquer', min: 10, danger: true },
+  anonymize: { title: 'Anonymiser ce compte ?', text: 'Définitif : le coffre synchronisé est effacé et l’identité retirée. Les paiements restent, sans le nom.', label: 'Anonymiser', min: 10, typed: 'ANONYMISER', danger: true },
+};
+
+/** Une fenêtre par action : le motif se saisit dedans, le bouton reste gris tant qu'il manque quelque chose. */
+function UserActionDialog({ act, onClose, onDone }: { act: UserAct | null; onClose: () => void; onDone: (a: UserAct, reason: string) => Promise<boolean> }) {
+  const [reason, setReason] = useState('');
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setReason(''); setTyped(''); setBusy(false); }, [act]);
+  if (!act) return null;
+  const c = USER_ACTS[act];
+  const left = Math.max(0, c.min - reason.trim().length);
+  const ok = !left && (!c.typed || typed.trim().toUpperCase() === c.typed) && !busy;
+  const go = async () => { if (!ok) return; setBusy(true); if (await onDone(act, reason.trim())) onClose(); else setBusy(false); };
+  return (
+    <Modal open onClose={onClose} title={c.title} footer={<><Button variant="ghost" onClick={onClose}>Annuler</Button><Button variant={c.danger ? 'danger' : 'primary'} disabled={!ok} onClick={go}>{busy ? 'Un instant…' : c.label}</Button></>}>
+      <div className="space-y-3 text-sm text-slate-600 dark:text-slate-300">
+        <p>{c.text}</p>
+        <Field label={c.min ? `Motif (obligatoire, ${c.min} caractères minimum)` : 'Motif (facultatif)'}>
+          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} autoFocus placeholder={act === 'anonymize' ? 'Ex. : demande écrite du client reçue le 20/12' : act === 'block' ? 'Ex. : fraude au paiement signalée par MTN' : 'Ex. : appareil perdu, à la demande du client'} />
+        </Field>
+        {c.min > 0 && <p className={`text-xs ${left ? 'text-amber-600' : 'text-emerald-600'}`}>{left ? `Encore ${left} caractère${left > 1 ? 's' : ''}.` : 'Motif suffisant.'}</p>}
+        {c.typed && <Field label={<>Pour confirmer, tape <b>{c.typed}</b></>}><Input value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="characters" /></Field>}
+      </div>
+    </Modal>
+  );
+}
+
 function Utilisateurs() {
   const ui = useUI();
   const nav = useNavigate();
@@ -381,16 +421,16 @@ function Utilisateurs() {
   const [hold, setHold] = useState(() => search.get('hold') === '1');
   const [rows, setRows] = useState<any[]>([]);
   const [one, setOne] = useState<any>(null);
-  const [reason, setReason] = useState('');
+  const [dialog, setDialog] = useState<UserAct | null>(null);
   const [note, setNote] = useState('');
   const load = async () => { const r = await pilot(`/users/?q=${encodeURIComponent(q)}${hold ? '&hold=1' : ''}`); setRows(r.users); };
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, [hold]); // eslint-disable-line
   const open = async (id: number) => setOne(await pilot(`/users/${id}/`));
   useEffect(() => { if (!one) return; const h = (e: KeyboardEvent) => { if (e.key === 'Escape') setOne(null); }; addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, [one]);
-  const act = async (action: string) => {
-    if (!one) return;
-    try { setOne(await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action, reason }) })); setReason(''); load(); if (action === 'end_hold') await open(one.id); ui.toast('Compte mis à jour'); }
-    catch (e) { ui.toast((e as Error).message, 'err'); }
+  const act = async (action: string, reason = ''): Promise<boolean> => {
+    if (!one) return false;
+    try { await pilot(`/users/${one.id}/`, { method: 'PATCH', body: JSON.stringify({ action, reason }) }); load(); await open(one.id); ui.toast(DONE[action] ?? 'Compte mis à jour'); return true; }
+    catch (e) { ui.toast((e as Error).message, 'err'); return false; }
   };
   return (
     <div className="space-y-4">
@@ -401,14 +441,13 @@ function Utilisateurs() {
         <div className="admin-facts"><div><span>Inscrit</span><b>{when(one.date_joined)}</b></div><div><span>Dernière connexion</span><b>{when(one.last_login)}</b></div><div><span>Paiements</span><b>{(one.payments ?? []).length}</b></div><div><span>Cagnotte</span><b>{one.pot_hold_until ? 'En pause' : 'Normale'}</b></div></div>
         <div className="admin-drawer-body"><Button className="mb-3 w-full" variant="soft" icon={<Send size={15} />} onClick={() => nav(`/notifications?to=${one.id}&email=${encodeURIComponent(one.email)}`)}>Envoyer un message à cette personne</Button>
         <p className="mb-2 text-xs text-slate-500">Les mots de passe, codes PIN et opérations du coffre ne sont pas accessibles.</p>
-        <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <div className="mt-2 flex flex-wrap gap-2">
-          <Button onClick={() => act('suspend')}>Suspendre</Button>
-          <Button onClick={() => act('reactivate')}>Réactiver</Button>
+          {one.is_active ? <Button onClick={() => setDialog('suspend')}>Suspendre</Button> : <Button onClick={() => setDialog('reactivate')}>Réactiver</Button>}
           {one.pot_hold_until && <Button onClick={() => act('end_hold')}>Lever la pause cagnotte (jusqu'au {new Date(one.pot_hold_until).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })})</Button>}
-          <Button variant="danger" onClick={() => act('block')}>Bloquer</Button>
-          <Button variant="danger" onClick={async () => { if (await ui.confirm({ title: 'Anonymiser ce compte ?', text: 'Le coffre synchronisé est effacé. Les paiements restent, sans l\'identité.', danger: true, typed: 'ANONYMISER' })) act('anonymize'); }}>Anonymiser</Button>
+          {one.status !== 'blocked' && <Button variant="danger" onClick={() => setDialog('block')}>Bloquer</Button>}
+          <Button variant="danger" onClick={() => setDialog('anonymize')}>Anonymiser</Button>
         </div>
+        <p className="mt-1 text-xs text-slate-500">État actuel : <b>{fr(one.status)}</b>. La suppression du compte se fait par le client lui-même (son coffre est chiffré).</p>
         {can('roles.manage') && <ResetCode user={one} />}
         <div className="mt-3 flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note interne" /><Button onClick={async () => {
           if (!note.trim()) return ui.toast('Écris la note avant de cliquer sur Noter.', 'err');
@@ -419,9 +458,11 @@ function Utilisateurs() {
         <Table head={['Paiement', 'Fonds', 'Montant', 'Statut']} className="mt-3">{(one.payments ?? []).map((p: any) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}</td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{fr(p.status)}</td></tr>)}</Table>
       </div>
       </aside></div>}
+      <UserActionDialog act={dialog} onClose={() => setDialog(null)} onDone={(a, r) => act(a, r)} />
     </div>
   );
 }
+const DONE: Record<string, string> = { suspend: 'Compte suspendu', reactivate: 'Compte réactivé', block: 'Compte bloqué', anonymize: 'Compte anonymisé', end_hold: 'Pause cagnotte levée' };
 
 function PlanCard({ p, onSaved }: { p: any; onSaved: () => void }) {
   const ui = useUI();
@@ -487,7 +528,7 @@ function Abonnements() {
           <Field label="Jours"><Input value={days} onChange={(e) => setDays(e.target.value)} /></Field>
           <Field label="Motif"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </div>
-        <Button className="mt-2" variant="primary" onClick={async () => { try { await pilot('/subscriptions/', { method: 'POST', body: JSON.stringify({ email: userEmail.trim(), plan, days: Number(days), reason, cycle: 'monthly' }) }); ui.toast('Abonnement accordé.'); loadSubs(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Accorder</Button>
+        <Button className="mt-2" variant="primary" onClick={async () => { if (!userEmail.trim()) return ui.toast('Écris l’e-mail ou le numéro du client.', 'err'); if (reason.trim().length < 5) return ui.toast('Écris un motif (5 caractères minimum), ex. : geste commercial.', 'err'); try { await pilot('/subscriptions/', { method: 'POST', body: JSON.stringify({ email: userEmail.trim(), plan, days: Number(days), reason, cycle: 'monthly' }) }); ui.toast('Abonnement accordé.'); loadSubs(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Accorder</Button>
       </Card>
       <Card title="Abonnements en cours">
         <Select className="mb-3 max-w-xs" value={status} onChange={(e) => setStatus(e.target.value)} options={[{ value: '', label: 'Tous les états' }, { value: 'active', label: 'Actif' }, { value: 'trialing', label: 'Essai' }, { value: 'grace', label: 'Grâce' }, { value: 'suspended', label: 'Suspendu' }, { value: 'cancelled', label: 'Résilié' }]} />
@@ -534,7 +575,11 @@ function Paiements() {
   const [rows, setRows] = useState<any[]>([]);
   const load = async () => setRows((await pilot(`/payments/?status=${status}&fund=${fund}`)).payments);
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, [status, fund]); // eslint-disable-line
-  const act = async (ref: string, action: string, extra = {}) => { try { await pilot(`/payments/${ref}/`, { method: 'POST', body: JSON.stringify({ action, reason: 'traitement back-office', ...extra }) }); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } };
+  const PAY_DONE: Record<string, string> = { verify: 'Paiement validé', refund: 'Paiement marqué remboursé', dispute: 'Paiement mis en litige' };
+  const act = async (ref: string, action: string, extra = {}) => {
+    if (action !== 'verify' && !(await ui.confirm({ title: action === 'refund' ? `Marquer ${ref} comme remboursé ?` : `Mettre ${ref} en litige ?`, text: action === 'refund' ? 'L’argent se rend chez l’opérateur (MTN, Moov…) ; ici on note seulement le remboursement et l’abonnement s’arrête.' : 'Le paiement est signalé pour vérification. Rien n’est débité ni rendu.', danger: action === 'refund' }))) return;
+    try { await pilot(`/payments/${ref}/`, { method: 'POST', body: JSON.stringify({ action, reason: 'traitement back-office', ...extra }) }); ui.toast(PAY_DONE[action] ?? 'Fait'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); }
+  };
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-500">Les lignes « group » appartiennent aux tontines. Elles sont séparées du chiffre d'affaires FINPILOT.</p>
@@ -799,22 +844,32 @@ function Notifications() {
 function Roles() {
   const { data, err, load } = usePilot('/roles/');
   const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [role, setRole] = useState('support');
-  const [given, setGiven] = useState<{ email: string; code: string; until: string } | null>(null);
+  const [given, setGiven] = useState<{ email: string; code: string; until: string; role: string } | null>(null);
   const ui = useUI();
   if (err?.includes('MFA')) return <MfaBox onReady={load} />;
   if (!data) return err ? <Err text={err} /> : null;
-  const act = async (s: any, body: Record<string, unknown>, ask: string) => {
-    if (!window.confirm(ask)) return;
+  const act = async (s: any, body: Record<string, unknown>, ask: string, done: string, danger = false) => {
+    if (!(await ui.confirm({ title: ask, danger, confirmLabel: 'Oui' }))) return;
     try {
       const r = await pilot(`/staff/${s.id}/`, { method: 'PATCH', body: JSON.stringify(body) });
-      if (r.activation_code) setGiven({ email: s.email, code: r.activation_code, until: r.activation_until });
+      if (r.activation_code) setGiven({ email: s.email, code: r.activation_code, until: r.activation_until, role: s.role });
+      ui.toast(done);
       load();
     } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
+  // Un rôle qui n'a que des droits « desk.* » travaille sur le site Service Client, les autres sur ce portail.
+  const portal = (role: string) => { const p: string[] = data.roles.find((r: any) => r.code === role)?.permissions ?? []; return p.length && p.every((x) => x.startsWith('desk.')) ? DESK : `${location.origin}/`; };
+  const until = (d: string) => new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
   return <div className="space-y-3">
-    {given && <Card title="Code d'activation à transmettre"><p className="text-sm text-slate-500">Donne ce code à <b>{given.email}</b> de vive voix ou par un autre canal que son mot de passe. Il sert une seule fois, jusqu'au {new Date(given.until).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}, et ne sera plus affiché.</p><p className="mt-2 text-sm text-slate-500">À sa première connexion, la personne saisit ce code, puis scanne un QR code avec une application d’authentification sur son téléphone (Google Authenticator, Microsoft Authenticator…). Ensuite, elle se connecte avec son mot de passe et le code à 6 chiffres affiché par cette application.</p><p className="my-3 text-center font-mono text-2xl tracking-widest">{given.code}</p><Button size="sm" onClick={() => setGiven(null)}>C'est transmis</Button></Card>}
-    <Card title="Comptes d'administration"><div className="admin-rows">{data.staff.map((s: any) => <div key={s.id} className="admin-row"><span className="admin-row-main"><span className="admin-avatar-sm">{initials(s.email)}</span><span><b>{s.email}</b><small>{s.role_name}</small></span>{s.mfa ? <Badge tone="green"><ShieldCheck size={12} />Double vérification</Badge> : <Badge tone="amber">Sans double vérification</Badge>}</span><span className="flex gap-1">{s.mfa ? <Button size="sm" variant="soft" onClick={() => act(s, { reset_mfa: true }, `Réinitialiser la double vérification de ${s.email} ? Son appareil actuel ne marchera plus, un nouveau code d'activation sera créé.`)}>Appareil perdu</Button> : <Button size="sm" variant="soft" onClick={() => act(s, { new_code: true }, `Créer un nouveau code d'activation pour ${s.email} ?`)}>Nouveau code</Button>}<Button size="sm" onClick={() => act(s, { active: false }, `Désactiver l'accès de ${s.email} ? Ses sessions s'arrêtent tout de suite.`)}>Désactiver</Button></span></div>)}</div></Card>
-    <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail ou téléphone" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { const r = await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); if (r.activation_code) setGiven({ email: r.email, code: r.activation_code, until: r.activation_until }); setEmail(''); setPassword(''); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
+    {given && <Card title="Code d'activation à transmettre"><p className="text-sm text-slate-500">Donne ce code à <b>{given.email}</b> de vive voix ou par un autre canal que son mot de passe. Il sert une seule fois, jusqu'au {until(given.until)}, et ne sera plus affiché. Si tu t’es trompé de personne, clique « Annuler le code » sur sa ligne : il ne marchera plus.</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-slate-500"><li>La personne ouvre <b className="break-all">{portal(given.role)}</b>.</li><li>Elle se connecte avec son e-mail (ou numéro) et le mot de passe que tu lui as donné.</li><li>On lui demande ce code d’activation : elle le saisit.</li><li>Elle scanne le QR code avec une application d’authentification (Google Authenticator, Microsoft Authenticator…). Ensuite, à chaque connexion : mot de passe + code à 6 chiffres de cette application.</li></ol>
+      <p className="my-3 text-center font-mono text-2xl tracking-widest">{given.code}</p><Button size="sm" onClick={() => setGiven(null)}>C'est transmis</Button></Card>}
+    <Card title="Comptes d'administration" subtitle="Pour retirer l’accès à quelqu’un tout de suite : « Désactiver ». Ses sessions s’arrêtent et son code d’activation ne marche plus."><div className="admin-rows">{data.staff.map((s: any) => <div key={s.id} className={`admin-row${s.active ? '' : ' opacity-70'}`}><span className="admin-row-main"><span className="admin-avatar-sm">{initials(s.email)}</span><span><b>{s.email}</b><small>{s.role_name}{s.code_pending ? ` · code valable jusqu’au ${until(s.code_until)}` : ''}</small></span>{!s.active ? <Badge tone="red">Accès coupé</Badge> : s.mfa ? <Badge tone="green"><ShieldCheck size={12} />Double vérification</Badge> : s.code_pending ? <Badge tone="blue">Code en attente</Badge> : <Badge tone="amber">Pas encore activé</Badge>}</span>
+      <span className="flex flex-wrap gap-1">{!s.active ? <Button size="sm" variant="soft" onClick={() => act(s, { active: true }, `Rétablir l'accès de ${s.email} ?`, 'Accès rétabli')}>Rétablir l’accès</Button> : <>
+        {s.code_pending && <Button size="sm" variant="danger" onClick={() => act(s, { revoke_code: true }, `Annuler le code d'activation de ${s.email} ? Il ne marchera plus.`, 'Code annulé', true)}>Annuler le code</Button>}
+        {s.mfa ? <Button size="sm" variant="soft" onClick={() => act(s, { reset_mfa: true }, `Réinitialiser la double vérification de ${s.email} ? Son appareil actuel ne marchera plus, un nouveau code d'activation sera créé.`, 'Nouveau code créé')}>Appareil perdu</Button> : <Button size="sm" variant="soft" onClick={() => act(s, { new_code: true }, `Créer un nouveau code d'activation pour ${s.email} ? L'ancien ne marchera plus.`, 'Nouveau code créé')}>Nouveau code</Button>}
+        <Button size="sm" onClick={() => act(s, { active: false }, `Désactiver l'accès de ${s.email} ? Ses sessions s'arrêtent tout de suite.`, 'Accès désactivé', true)}>Désactiver</Button></>}</span></div>)}</div></Card>
+    <Card title="Nouveau compte"><div className="grid gap-2 sm:grid-cols-3"><Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail ou téléphone" /><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Mot de passe" /><Select value={role} onChange={(e) => setRole(e.target.value)} options={data.roles.map((r: any) => ({ value: r.code, label: r.name }))} /></div><Button className="mt-2" onClick={async () => { try { const r = await pilot('/staff/', { method: 'POST', body: JSON.stringify({ email, password, role }) }); if (r.activation_code) setGiven({ email: r.email, code: r.activation_code, until: r.activation_until, role: r.role }); ui.toast('Compte créé'); setEmail(''); setPassword(''); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></Card>
     <MfaBox onReady={load} /></div>;
 }
 
@@ -847,9 +902,11 @@ function Incidents() {
   const { data, load } = usePilot('/incidents/');
   const checks = usePilot('/checks/');
   const [title, setTitle] = useState('');
+  const ui = useUI();
+  const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); ui.toast(done); } catch (e) { ui.toast((e as Error).message, 'err'); } };
   if (!data) return null;
-  return <div className="space-y-4"><div className="admin-toolbar"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Décrire un nouvel incident" /><Button onClick={async () => { await pilot('/incidents/', { method: 'POST', body: JSON.stringify({ title, service: 'api', severity: 'warn' }) }); setTitle(''); load(); }}>Ouvrir</Button><Button onClick={() => { pilot('/checks/', { method: 'POST', body: '{}' }).then(checks.load); }}>Contrôler</Button></div>
-    {data.incidents.map((i: any) => <Card key={i.id} title={i.title} subtitle={`${i.service} · ${i.severity} · ${fr(i.status)}`} action={i.status !== 'resolved' ? <Button size="sm" onClick={() => pilot(`/incidents/${i.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }).then(load)}>Résoudre</Button> : undefined}><p className="text-sm">{i.detail}</p></Card>)}
+  return <div className="space-y-4"><div className="admin-toolbar"><Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Décrire un nouvel incident" /><Button onClick={() => { if (!title.trim()) return ui.toast('Décris l’incident avant de cliquer sur Ouvrir.', 'err'); run(async () => { await pilot('/incidents/', { method: 'POST', body: JSON.stringify({ title: title.trim(), service: 'api', severity: 'warn' }) }); setTitle(''); await load(); }, 'Incident ouvert'); }}>Ouvrir</Button><Button onClick={() => run(async () => { await pilot('/checks/', { method: 'POST', body: '{}' }); await checks.load(); }, 'Contrôle terminé')}>Contrôler</Button></div>
+    {data.incidents.map((i: any) => <Card key={i.id} title={i.title} subtitle={`${i.service} · ${i.severity} · ${fr(i.status)}`} action={i.status !== 'resolved' ? <Button size="sm" onClick={() => run(async () => { await pilot(`/incidents/${i.id}/`, { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) }); await load(); }, 'Incident résolu')}>Résoudre</Button> : undefined}><p className="text-sm">{i.detail}</p></Card>)}
     <Card title="Contrôles"><div className="admin-rows">{(checks.data?.checks ?? []).map((c: any, n: number) => <div key={n} className="admin-row"><span className="admin-row-main"><span className={`admin-dot ${c.ok ? 'ok' : 'bad'}`} /><span><b>{c.service}</b><small>{c.detail}</small></span></span><Badge tone={c.ok ? 'green' : 'red'}>{c.ok ? 'OK' : 'Échec'}</Badge></div>)}{!(checks.data?.checks ?? []).length && <p className="admin-muted">Lance un contrôle pour voir l’état des services.</p>}</div></Card></div>;
 }
 
@@ -913,10 +970,12 @@ function Sante() {
 
 function Sauvegardes() {
   const { data, load } = usePilot('/backups/');
+  const ui = useUI();
+  const note = async (body: Record<string, unknown>, done: string) => { try { await pilot('/backups/', { method: 'POST', body: JSON.stringify(body) }); ui.toast(done); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } };
   if (!data) return null;
   return <Card title="Sauvegardes" subtitle={data.last ? `Dernière : ${when(data.last.at)} · ${data.last.ok ? 'réussie' : 'échec'}${data.last.verified ? ' · restauration vérifiée' : ''}` : 'Aucune sauvegarde enregistrée'}>
     <p className="mb-2 text-xs text-slate-500">Le serveur note le résultat. La copie elle-même se fait par l'hébergeur. Une alerte s'ouvre si rien n'a réussi depuis deux jours.</p>
-    <div className="flex gap-2"><Button onClick={async () => { await pilot('/backups/', { method: 'POST', body: JSON.stringify({ ok: true, note: 'Sauvegarde constatée', verified: false }) }); load(); }}>Noter une sauvegarde</Button><Button onClick={async () => { await pilot('/backups/', { method: 'POST', body: JSON.stringify({ ok: true, note: 'Restauration d\'essai', verified: true }) }); load(); }}>Noter une restauration vérifiée</Button></div>
+    <div className="flex gap-2"><Button onClick={() => note({ ok: true, note: 'Sauvegarde constatée', verified: false }, 'Sauvegarde notée')}>Noter une sauvegarde</Button><Button onClick={() => note({ ok: true, note: 'Restauration d\'essai', verified: true }, 'Restauration notée')}>Noter une restauration vérifiée</Button></div>
   </Card>;
 }
 
@@ -926,7 +985,8 @@ function Invitations() {
   const [note, setNote] = useState('');
   const load = async () => setRows((await adminApi('/admin/invites/')).invites);
   useEffect(() => { load().catch((e) => ui.toast((e as Error).message, 'err')); }, []);
-  return <Card title="Invitations" subtitle="Un code par personne, valable 14 jours."><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button variant="primary" onClick={async () => { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(r.code); setNote(''); load(); }}>Créer</Button></div><div className="admin-rows mt-3">{rows.map((i) => <div key={i.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${i.valid ? ' ok' : ''}`} /><span><b className="font-mono">{i.code}</b><small>{i.note || '-'}</small></span></span><Badge tone={i.valid ? 'green' : 'slate'}>{i.uses}/{i.max_uses}{i.valid ? '' : ' · inactive'}</Badge></div>)}</div></Card>;
+  const state = (i: any) => (i.revoked ? 'annulé' : i.uses >= i.max_uses ? 'utilisé' : i.valid ? 'valide' : 'expiré');
+  return <Card title="Invitations" subtitle="Un code par personne, valable 14 jours. La personne le tape dans « Code d’invitation » en créant son compte dans l’application."><div className="flex gap-2"><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Pour qui" /><Button variant="primary" onClick={async () => { try { const r = await adminApi('/admin/invites/', { method: 'POST', body: JSON.stringify({ note, max_uses: 1, days: 14 }) }); ui.toast(`Code créé : ${r.code}`); setNote(''); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Créer</Button></div><div className="admin-rows mt-3">{rows.map((i) => <div key={i.id} className="admin-row"><span className="admin-row-main"><span className={`admin-dot${i.valid ? ' ok' : ''}`} /><span><b className="font-mono">{i.code}</b><small>{i.note || '-'}{i.expires_at ? ` · jusqu’au ${new Date(i.expires_at).toLocaleDateString('fr-FR')}` : ''}</small></span><Badge tone={i.valid ? 'green' : 'slate'}>{state(i)} · {i.uses}/{i.max_uses}</Badge></span>{i.valid && <span className="admin-row-act"><Button size="sm" variant="soft" onClick={() => open(`https://wa.me/?text=${encodeURIComponent(`Ton code d'invitation FinPilot : ${i.code}\nOuvre https://finpilot-pilotage.web.app, choisis « Je crée mon compte » et tape ce code dans « Code d'invitation ».`)}`, '_blank')}>WhatsApp</Button><Button size="sm" variant="danger" onClick={async () => { if (!(await ui.confirm({ title: `Annuler le code ${i.code} ?`, text: 'Il ne marchera plus, tout de suite.', danger: true, confirmLabel: 'Annuler le code' }))) return; try { await adminApi(`/admin/invites/${i.id}/`, { method: 'DELETE' }); ui.toast('Code annulé'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Annuler le code</Button></span>}</div>)}</div></Card>;
 }
 
 const PAGES: Record<string, () => JSX.Element | null> = { tableau: Tableau, familles: Familles, utilisateurs: Utilisateurs, abonnements: Abonnements, paiements: Paiements, pays: PaysPaiement, fonctions: Fonctions, notifications: Notifications, roles: Roles, journal: Journal, sante: Sante, parametres: Parametres, invitations: Invitations };

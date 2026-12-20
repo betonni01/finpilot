@@ -24,7 +24,7 @@
 .desk-list-head h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.03em; }
 .desk-list-head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .desk-search { display: flex; align-items: center; gap: 8px; height: 38px; margin: 0 14px 10px; padding: 0 12px; border-radius: 10px; background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
-.desk-search input { min-width: 0; flex: 1; border: 0; background: transparent; color: var(--ink); font-size: 13px; outline: none; }
+.desk-search input { min-width: 0; flex: 1; border: 0 !important; box-shadow: none !important; background: transparent !important; color: var(--ink); font-size: 13px; outline: none; padding: 0; height: auto; }
 .desk-search button { border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .desk-rows { min-height: 0; flex: 1; overflow-y: auto; padding: 0 8px 16px; }
 .desk-row { display: flex; width: 100%; gap: 10px; margin: 2px 0; padding: 11px 10px; border: 0; border-radius: 12px; background: transparent; color: inherit; text-align: left; cursor: pointer; }

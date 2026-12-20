@@ -29,7 +29,8 @@ def _call(provider, method: str, path: str, body: dict | None = None) -> dict:
         raise CardError("La clé secrète FedaPay n'est pas encore enregistrée dans l'administration.")
     data = json.dumps(body).encode() if body is not None else None
     req = urlreq.Request(BASES.get(provider.mode, BASES["test"]) + path, data=data, method=method,
-                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "application/json"})
+                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "application/json",
+                                  "User-Agent": "FinPilot/1.1 (+https://finpilot-pilotage.web.app)"})  # sinon Cloudflare : erreur 1010
     try:
         with urlreq.urlopen(req, timeout=20) as res:
             return json.loads(res.read() or b"{}")

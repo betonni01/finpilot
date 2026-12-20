@@ -37,9 +37,11 @@ export function ChatThread({ messages, perspective, load, customer, me, footer }
   const rows = useMemo(() => {
     const out: ({ t: 'day'; key: string; label: string } | { t: 'event'; m: ChatMessage } | { t: 'msg'; m: ChatMessage; side: Side; who: string; first: boolean; last: boolean })[] = [];
     let prev: { day: string; who: string; side: Side; at: number } | null = null;
+    // Le jour affiché se suit à part : après un événement (« état changé »…), prev repart à zéro mais le jour ne doit pas se répéter.
+    let lastDay = '';
     messages.forEach((m, i) => {
       const day = dayKey(m.at);
-      if (!prev || prev.day !== day) { out.push({ t: 'day', key: day, label: dayLabel(m.at) }); prev = null; }
+      if (lastDay !== day) { out.push({ t: 'day', key: day, label: dayLabel(m.at) }); prev = null; lastDay = day; }
       if (m.kind === 'event') { out.push({ t: 'event', m }); prev = null; return; }
       const mine = perspective === 'team' ? m.from === 'agent' : m.from === 'user';
       const side: Side = m.internal ? 'note' : mine ? 'out' : 'in';

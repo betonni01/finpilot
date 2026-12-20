@@ -148,6 +148,30 @@ def test_each_staff_account_gets_its_own_activation_code(settings):
 
 
 @pytest.mark.django_db
+def test_staff_code_can_be_revoked_and_access_restored(settings):
+    settings.FINPILOT_ADMIN_ENROLL_KEY = "cle-test"
+    assert reg("admin@x.fr").status_code == 201
+    admin = portal("admin@x.fr")
+    settings.FINPILOT_ADMIN_ENROLL_KEY = ""
+    code = admin.post("/api/pilotage/staff/", {"email": "aide@x.fr", "password": PWD, "role": "agent"}, format="json").data["activation_code"]
+    m = AdminMembership.objects.get(user__username="aide@x.fr")
+    row = next(s for s in admin.get("/api/pilotage/roles/").data["staff"] if s["id"] == m.user_id)
+    assert row["code_pending"] and row["code_until"]
+    # Code donné à la mauvaise personne : annulé, il ne marche plus.
+    assert admin.patch(f"/api/pilotage/staff/{m.user_id}/", {"revoke_code": True}, format="json").status_code == 200
+    assert APIClient().post("/api/desk/login/", {"username": "aide@x.fr", "password": PWD, "enroll_key": code}, format="json").status_code == 401
+    row = next(s for s in admin.get("/api/pilotage/roles/").data["staff"] if s["id"] == m.user_id)
+    assert not row["code_pending"]
+    # Désactivé : toujours listé, puis rétabli avec l'entrée au portail.
+    assert admin.patch(f"/api/pilotage/staff/{m.user_id}/", {"active": False}, format="json").status_code == 200
+    row = next(s for s in admin.get("/api/pilotage/roles/").data["staff"] if s["id"] == m.user_id)
+    assert row["active"] is False
+    assert admin.patch(f"/api/pilotage/staff/{m.user_id}/", {"active": True}, format="json").status_code == 200
+    m.refresh_from_db()
+    assert m.active and m.user.is_staff
+
+
+@pytest.mark.django_db
 def test_only_super_resets_a_super_account(settings):
     settings.FINPILOT_ADMIN_ENROLL_KEY = "cle-test"
     assert reg("admin@x.fr").status_code == 201

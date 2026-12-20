@@ -46,6 +46,8 @@ def _sender():
 
 def explain_mail_error(exc: Exception) -> str:
     text = str(exc).lower()
+    if "1010" in text:
+        return "Le service d'envoi a refusé la connexion du serveur (erreur 1010). Mets le serveur à jour puis réessaie."
     if any(s in text for s in ("401", "403", "invalid api", "api key", "unauthorized")):
         return "Resend a refusé la clé. Dans Resend, ouvre API Keys et colle une clé qui commence par re_."
     if any(s in text for s in ("domain", "not verified", "from", "sender")):
@@ -66,7 +68,8 @@ def _send_resend(to: str, subject: str, body: str, key: str):
     req = urllib.request.Request(
         "https://api.resend.com/emails",
         data=payload,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        # Sans User-Agent, Cloudflare (devant api.resend.com) refuse « Python-urllib » : « error code: 1010 ».
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "FinPilot/1.1 (+https://finpilot-pilotage.web.app)"},
     )
     try:
         urllib.request.urlopen(req, timeout=20)

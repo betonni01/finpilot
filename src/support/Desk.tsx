@@ -135,7 +135,10 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
     if (n !== lastCount.current) { lastCount.current = n; requestAnimationFrame(() => thread.current?.scrollTo({ top: thread.current.scrollHeight })); }
   }, [t]);
   const patch = async (body: Record<string, unknown>) => {
-    try { setT(await desk(`/tickets/${id}/`, { method: 'PATCH', body: JSON.stringify(body) })); onChanged(); }
+    try {
+      setT(await desk(`/tickets/${id}/`, { method: 'PATCH', body: JSON.stringify(body) })); onChanged();
+      ui.toast('status' in body ? 'État changé' : 'assignee' in body ? (body.assignee ? 'Demande attribuée' : 'Demande sans agent') : 'urgent' in body ? (body.urgent ? 'Marquée urgente' : 'Plus urgente') : 'Demande mise à jour');
+    }
     catch (e) { ui.toast((e as Error).message, 'err'); }
   };
   if (err) return <div className="desk-empty big"><AlertTriangle /><b>Demande indisponible</b><span>{err}</span></div>;
@@ -268,10 +271,10 @@ function QuickReplies({ me }: { me: Me }) {
       {manage && <div className="desk-card desk-form">
         <input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="Titre, ex. : Paiement en attente" />
         <Textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Le texte de la réponse." />
-        <div><Button variant="primary" size="sm" disabled={!title.trim() || !body.trim()} onClick={async () => { try { const r = await desk('/quick/', { method: 'POST', body: JSON.stringify({ title, body }) }); setRows(r.replies); setTitle(''); setBody(''); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Ajouter</Button></div>
+        <div><Button variant="primary" size="sm" disabled={!title.trim() || !body.trim()} onClick={async () => { try { const r = await desk('/quick/', { method: 'POST', body: JSON.stringify({ title, body }) }); setRows(r.replies); setTitle(''); setBody(''); ui.toast('Réponse rapide ajoutée'); } catch (e) { ui.toast((e as Error).message, 'err'); } }}>Ajouter</Button></div>
       </div>}
       <div className="desk-quick-list">
-        {rows.map((r) => <div key={r.id} className="desk-card"><div className="desk-quick-top"><b>{r.title}</b>{manage && <button className="admin-icon-btn" aria-label="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer cette réponse rapide ?', text: r.title })) { await desk(`/quick/${r.id}/`, { method: 'DELETE' }); load(); } }}><Trash2 size={15} /></button>}</div><p>{r.body}</p></div>)}
+        {rows.map((r) => <div key={r.id} className="desk-card"><div className="desk-quick-top"><b>{r.title}</b>{manage && <button className="admin-icon-btn" aria-label="Supprimer" onClick={async () => { if (await ui.confirm({ title: 'Supprimer cette réponse rapide ?', text: r.title, danger: true })) { try { await desk(`/quick/${r.id}/`, { method: 'DELETE' }); ui.toast('Réponse rapide supprimée'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); } } }}><Trash2 size={15} /></button>}</div><p>{r.body}</p></div>)}
         {!rows.length && <p className="desk-muted">Aucune réponse rapide pour l’instant.{manage ? '' : ' Le responsable du service client peut en ajouter.'}</p>}
       </div>
     </div>

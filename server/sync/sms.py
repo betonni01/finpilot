@@ -32,6 +32,7 @@ def redact(text: str) -> str:
 
 
 def _post(url: str, data: bytes, headers: dict) -> dict:
+    headers = {"User-Agent": "FinPilot/1.1 (+https://finpilot-pilotage.web.app)", **headers}  # sinon Cloudflare : erreur 1010
     req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as res:  # noqa: S310 (adresses fixes ci-dessous)

@@ -212,13 +212,15 @@ function ForgotPassword({ server, email: e0, onBack }: { server: string; email: 
           <div className="flex flex-col gap-2">
             <Button variant="primary" onClick={async () => {
               const bad = loginError(email); if (bad) return ui.toast(bad, 'err');
+              // Compte par numéro : les SMS ne sont pas encore branchés, rien ne partirait. Le service client donne le code.
+              if (!/@/.test(email)) { setSent('none'); setStep('code'); return; }
               try { const r = await requestPasswordReset(server, email); setSent(r.email_enabled ? 'sent' : 'none'); setStep('code'); } catch (e) { ui.toast((e as Error).message, 'err'); }
             }}>Recevoir un code</Button>
             <Button variant="ghost" onClick={() => { setSent('had'); setStep('code'); }}>J'ai déjà un code</Button>
           </div>
         ) : (
           <>
-            {sent === 'sent' && <p className="text-emerald-700 dark:text-emerald-400">Si ce compte existe, le code vient de partir. Regarde tes SMS ou tes e-mails.</p>}
+            {sent === 'sent' && <p className="text-emerald-700 dark:text-emerald-400">Si ce compte existe, le code vient de partir. Regarde tes e-mails.</p>}
             {sent === 'none' && <div className="space-y-2 rounded-2xl bg-amber-50 p-3 dark:bg-amber-500/10"><p className="text-amber-800 dark:text-amber-300">Les codes par SMS arrivent bientôt. En attendant, le service client te donne ton code : écris-lui ou appelle-le.</p>{support}</div>}
             <Field label="Code reçu"><Input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="font-mono tracking-wider" autoComplete="one-time-code" /></Field>
             <Field label="Nouveau mot de passe" hint="8 caractères minimum"><SecretInput autoComplete="new-password" value={pwd} onChange={(e) => setPwd(e.target.value)} /></Field>

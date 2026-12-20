@@ -202,8 +202,12 @@ def _messages(ticket, team):
     return out
 
 
-def _preview(t):
-    last = t.messages.exclude(kind="event").order_by("-at", "-id").first()
+def _preview(t, team=True):
+    rows = t.messages.exclude(kind="event")
+    if not team:
+        # Côté client : jamais de note interne (transmission, compte rendu de l'équipe technique…).
+        rows = rows.filter(internal=False)
+    last = rows.order_by("-at", "-id").first()
     if not last:
         return ""
     if last.body:
@@ -214,7 +218,7 @@ def _preview(t):
 def _user_ticket(t):
     unread = t.last_from == "agent" and (not t.user_seen_at or t.user_seen_at < t.updated_at)
     return {"id": t.id, "subject": t.subject, "category": t.category, "status": t.status, "status_label": STATUSES.get(t.status, t.status),
-            "created_at": t.created_at, "updated_at": t.updated_at, "unread": unread, "preview": _preview(t)}
+            "created_at": t.created_at, "updated_at": t.updated_at, "unread": unread, "preview": _preview(t, team=False)}
 
 
 # ------------------------------------------------------------------ côté utilisateur (application FINPILOT)

@@ -36,9 +36,17 @@ def test_agent_escalates_admin_reports_back_to_desk():
     t = agent.get(f"/api/desk/tickets/{tid}/").data
     assert not t["escalated"] and t["last_from"] == "user"
     assert any("Compte rendu de l'équipe technique" in m.get("body", "") for m in t["messages"])
-    # Le client ne voit pas les notes internes.
+    # Le client ne voit rien de l'équipe : ni notes, ni transmission, ni compte rendu, ni aperçu dans sa liste.
     mine = client.get(f"/api/support/tickets/{tid}/").data
-    assert not any("Compte rendu" in (m.get("body") or "") for m in mine["messages"])
+    leaked = ("Compte rendu", "Résumé transmis", "équipe technique", "débloquer", "Connexion débloquée", "agent@x.fr", "admin@x.fr")
+    assert not any(w in str(mine) for w in leaked), mine
+    listing = client.get("/api/support/tickets/").data
+    assert not any(w in str(listing) for w in leaked), listing
+    # La réponse de l'agent, elle, arrive bien au client.
+    agent.post(f"/api/desk/tickets/{tid}/", {"body": "C'est réglé, tu peux te reconnecter."}, format="multipart")
+    mine = client.get(f"/api/support/tickets/{tid}/").data
+    assert [m["body"] for m in mine["messages"]][-1] == "C'est réglé, tu peux te reconnecter."
+    assert not any(w in str(mine) for w in leaked)
 
 
 @pytest.mark.django_db

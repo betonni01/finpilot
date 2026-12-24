@@ -19,13 +19,8 @@ def _key_ok(request) -> bool:
     return bool(expected) and len(expected) >= 24 and hmac.compare_digest(given.encode(), expected.encode())
 
 
-@api_view(["GET", "POST"])
-@authentication_classes([])
-@permission_classes([AllowAny])
-@throttle_classes([])
-def tick(request):
-    if not _key_ok(request):
-        return Response({"detail": "Introuvable."}, status=404)
+def run_tick() -> dict:
+    """Le travail régulier : rappels, abonnements terminés, e-mails reçus, contrôles (une fois par heure)."""
     done = {"reminders": 0, "subscriptions": False, "checks": False}
     if settings.VAPID_PRIVATE_KEY:
         from .management.commands.send_reminders import run_once
@@ -46,4 +41,35 @@ def tick(request):
     if cache.add("finpilot-tick-checks", 1, timeout=3600):
         run_checks()
         done["checks"] = True
-    return Response({"ok": True, **done})
+    return done
+
+
+@api_view(["GET", "POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def tick(request):
+    if not _key_ok(request):
+        return Response({"detail": "Introuvable."}, status=404)
+    cache.set("finpilot-wake", 1, timeout=WAKE_EVERY)  # le 2e réveil n'a pas besoin de refaire le travail
+    return Response({"ok": True, **run_tick()})
+
+
+WAKE_EVERY = 9 * 60
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([])
+def wake(request):
+    """2e réveil, sans clé (GitHub Actions toutes les 5 à 10 min, voir .github/workflows/reveil.yml) : garde le serveur
+    éveillé et fait le travail régulier au plus une fois toutes les 9 minutes, même si cron-job.org s'arrête.
+    N'importe qui peut l'appeler : au pire, le travail tourne une fois par 9 min, comme prévu ; rien n'est renvoyé."""
+    ran = bool(cache.add("finpilot-wake", 1, timeout=WAKE_EVERY))
+    if ran:
+        try:
+            run_tick()
+        except Exception:
+            log.exception("Réveil : échec")
+    return Response({"ok": True, "ran": ran})

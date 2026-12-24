@@ -6,6 +6,7 @@ from sync import accounts, contact, desk, escalations, family, products, inbox, 
 urlpatterns = [
     path("api/health/", views.health),
     path("api/tick/", tick.tick),
+    path("api/wake/", tick.wake),
     path("api/legal/<str:kind>/", views.legal),
     path("api/auth/register/", views.register),
     path("api/auth/token/", views.LoginView.as_view()),

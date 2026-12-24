@@ -29,12 +29,12 @@ from .platform_models import (
     TicketMessage, UserNote,
 )
 from .platform_ops import (
-    MAX_AMOUNT,
-    access_for, account_public, anonymize_user, audit, begin_subscription, client_ip, config,
-    current_subscription, dashboard, dev_codes, ensure_catalog, grant_subscription, has_perm,
+    DIRECT, DIRECT_COUNTRY, DIRECT_OPS, MAX_AMOUNT, PROOF_BLOCKED,
+    access_for, account_public, anonymize_user, audit, begin_subscription, check_proof, client_ip, config,
+    current_subscription, dashboard, declare_direct, dev_codes, direct_accounts, ensure_catalog, grant_subscription, has_perm,
     gate_login, instructions, issue_code, mask_phone, member_of, mfa_token_for, mfa_token_ok, new_totp_secret,
     note_login_failure, note_login_success,
-    notify, open_account_request, price_for, profile_of, provider_public, public_tx, report_rows,
+    notify, open_account_request, plan_credit, price_for, profile_of, provider_public, public_tx, report_rows,
     new_reference, otpauth_uri, revoke_jti, run_checks, settle, start_payment, sub_public, take_code, test_payments_allowed, token_portal, totp_ok, totp_take,
 )
 from .secrets import hint, open_secret, seal
@@ -211,7 +211,9 @@ def billing_catalog(request):
             continue
         methods.append({"code": m.code, "label": m.label, "provider": m.provider.code, "mode": m.provider.mode})
     countries = [{"code": c.code, "name": c.name, "currency": c.currency, "dial": c.dial, "languages": c.languages} for c in Country.objects.filter(active=True)]
-    return Response({"country": country, "countries": countries, "plans": plans, "methods": methods})
+    return Response({"country": country, "countries": countries, "plans": plans, "methods": methods,
+                     # Clé à part : seulement pour payer sa formule, jamais une tontine (et ignorée des anciennes versions de l'app).
+                     "direct": direct_accounts() if country == DIRECT_COUNTRY else []})
 
 
 @api_view(["GET"])
@@ -220,7 +222,9 @@ def billing_me(request):
     history = [sub_public(s) for s in Subscription.objects.filter(user=request.user).select_related("plan").order_by("-id")[:30]]
     payments = [public_tx(t) for t in MoneyTx.objects.filter(user=request.user).select_related("provider", "plan").order_by("-id")[:50]]
     events = [{"kind": e.kind, "old": e.old, "new": e.new, "at": e.at, "reason": e.reason} for e in SubscriptionEvent.objects.filter(subscription__user=request.user).order_by("-at")[:40]]
-    return Response({"subscription": sub_public(sub) if sub else None, "history": history, "payments": payments, "events": events, "access": access_for(request.user), "profile": account_public(request.user)})
+    # Ce que valent les jours déjà payés si la personne change de formule (0 pour garder la même).
+    credit = plan_credit(sub, None, sub.currency) if sub else 0
+    return Response({"subscription": sub_public(sub) if sub else None, "credit": credit, "history": history, "payments": payments, "events": events, "access": access_for(request.user), "profile": account_public(request.user)})
 
 
 @api_view(["POST"])
@@ -340,18 +344,27 @@ def payment_declare(request):
     if not 0 < amount <= MAX_AMOUNT:
         return _err("Montant invalide.")
     kind = str(request.data.get("kind", "contribution"))
-    if kind not in ("tontine", "contribution", "subscription"):
+    if kind not in ("tontine", "contribution"):  # une formule se paie par /billing/subscribe/
         return _err("Type invalide.")
     country = str(request.data.get("country", "")) or (profile_of(request.user).country_id or "")
     tx = MoneyTx.objects.create(
         reference=new_reference(),
-        user=request.user, payer_email=request.user.email, kind=kind, fund="platform" if kind == "subscription" else "group",
+        user=request.user, payer_email=request.user.email, kind=kind, fund="group",
         status="declared", amount=amount, currency=re.sub(r"[^A-Z]", "", str(request.data.get("currency", "XOF")).upper())[:3] or "XOF", country=country[:2],
         phone=str(request.data.get("phone", ""))[:24], label=str(request.data.get("label", "Paiement hors application"))[:80],
         group_ref=str(request.data.get("group_ref", ""))[:64], declared=True, provider_ref=str(request.data.get("provider_ref", ""))[:80],
     )
     notify(request.user, "payment", {"reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "déclaré, en attente de vérification", "label": tx.label})
     return Response(public_tx(tx), status=201)
+
+
+@api_view(["POST"])
+def payment_sent(request, ref):
+    """Paiement direct d'une formule : « J'ai envoyé », avec la référence du SMS."""
+    tx, err = declare_direct(request.user, ref, request.data.get("sms_ref"))
+    if err:
+        return _err(err)
+    return Response(public_tx(tx))
 
 
 @api_view(["GET"])
@@ -602,7 +615,6 @@ def account_request(request):
     kind = str(request.data.get("kind", ""))
     if kind not in ("deletion", "closure"):
         return _err("Demande inconnue.")
-    from .platform_ops import PROOF_BLOCKED, check_proof
     proof = check_proof(request, request.data.get("password", ""))
     if proof == "blocked":
         return _err(PROOF_BLOCKED, 429)
@@ -931,10 +943,10 @@ def pilot_subscription(request, pk):
 
 @api_view(["GET"])
 def pilot_payments(request):
-    _, deny = guard(request, "payments.view")
+    member, deny = guard(request, "payments.view")
     if deny:
         return deny
-    qs = MoneyTx.objects.select_related("provider").order_by("-id")
+    qs = MoneyTx.objects.select_related("provider", "user").order_by("-id")
     q = request.query_params.get("q", "").strip()
     if q:
         qs = qs.filter(Q(reference__icontains=q) | Q(payer_email__icontains=q) | Q(provider_ref__icontains=q))
@@ -946,7 +958,9 @@ def pilot_payments(request):
     rows = []
     for tx in qs[:400]:
         item = public_tx(tx)
-        item["email"] = tx.payer_email
+        item["email"] = tx.payer_email or (tx.user.username if tx.user_id else "")
+        if tx.method_code.startswith(DIRECT) and tx.status == "declared" and has_perm(member, "payments.refund"):
+            item["sender"] = tx.phone  # numéro complet, pour retrouver le transfert dans ses SMS
         item["net"] = (tx.amount - tx.fee) if tx.fund == "platform" and tx.status == "succeeded" else 0
         rows.append(item)
     return Response({"payments": rows, "note": "Les lignes fund=group sont des fonds de tontine. Elles ne comptent pas dans le chiffre d'affaires."})
@@ -1029,6 +1043,46 @@ def pilot_provider(request, pk):
     p.save()
     audit(request, "provider.update", "provider", p.code, before=before, after={"active": p.active, "mode": p.mode})
     return Response(provider_public(p))
+
+
+@api_view(["GET", "PUT"])
+def pilot_pay_accounts(request):
+    """Numéros Mobile Money qui reçoivent l'argent des formules. Seul le super administrateur les change, avec son mot de passe :
+    celui qui change ce numéro détourne tous les paiements."""
+    member, deny = guard(request, "providers.view" if request.method == "GET" else "providers.manage")
+    if deny:
+        return deny
+    cfg = config()
+    if request.method == "PUT":
+        if member.role.code != "super":
+            return _err("Seul le super administrateur peut changer ces numéros.", 403, "perm")
+        from .identity import new_phone_error, normalize_login
+        given = request.data.get("accounts")
+        if not isinstance(given, dict):
+            return _err("Numéros invalides.")
+        rows = {}
+        for op, label in DIRECT_OPS.items():
+            one = given.get(op) if isinstance(given.get(op), dict) else {}
+            phone, name = str(one.get("phone") or "").strip(), " ".join(str(one.get("name") or "").split())[:60]
+            if not phone:
+                continue
+            err = new_phone_error(phone)
+            phone = normalize_login(phone)
+            if err or not re.fullmatch(r"\+22901\d{8}", phone):
+                return _err(f"{label} : {err or 'il faut un numéro béninois. Exemple : 01 97 12 34 56.'}")
+            if not name:
+                return _err(f"{label} : écris le nom qui s'affiche chez l'opérateur.")
+            rows[op] = {"phone": phone, "name": name}
+        proof = check_proof(request, request.data.get("password"))
+        if proof != "ok":
+            return _err(PROOF_BLOCKED if proof == "blocked" else "Mot de passe incorrect.", 429 if proof == "blocked" else 400)
+        before, cfg.pay_accounts = cfg.pay_accounts, rows
+        cfg.save(update_fields=["pay_accounts"])
+        audit(request, "pay_accounts.update", "settings", "1", before=before, after=rows)
+        for m in AdminMembership.objects.filter(active=True, role__code="super").select_related("user"):
+            notify(m.user, "security", {"message": "Les numéros Mobile Money qui reçoivent les abonnements ont été changés dans l'administration. Si ce n'est pas toi, vérifie tout de suite."}, force=True)
+    return Response({"accounts": cfg.pay_accounts or {}, "can_edit": member.role.code == "super",
+                     "operators": [{"code": k, "label": v} for k, v in DIRECT_OPS.items()]})
 
 
 @api_view(["GET", "POST"])

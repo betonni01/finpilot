@@ -10,7 +10,7 @@ const FAQ: [string, string][] = [
   ["Est-ce que l'app marche sans internet ?", "Oui. Tout ce que tu notes reste sur ton téléphone et part dans ta sauvegarde en ligne dès que tu as de nouveau internet."],
   ['Qui peut voir mes chiffres ?', "Personne d'autre que toi. Tes opérations sont chiffrées sur ton téléphone avant d'être sauvegardées : même l'équipe FinPilot ne peut pas les lire."],
   ['FinPilot garde-t-il l\'argent de ma tontine ?', "Non. Chacun envoie sa part directement sur le numéro Mobile Money choisi par l'organisateur, qui confirme ensuite la réception dans l'app."],
-  ['Comment payer ma formule ?', "Dans « Ma formule », choisis Essentiel, Pro ou Famille puis paie avec MTN MoMo, Moov Money, Celtiis Cash ou une carte. Elle s'active dès que le paiement est confirmé."],
+  ['Comment payer ma formule ?', "Dans « Ma formule », choisis Essentiel, Pro ou Famille puis ton moyen de paiement. Par Mobile Money, envoie l'argent au numéro affiché et tape la référence du SMS : ta formule s'active dès que nous avons vérifié. Si tu changes de formule, les jours déjà payés sont déduits du prix."],
   ['Comment supprimer mon compte ?', "Dans Paramètres, onglet « Mon compte », bouton « Supprimer le compte ». Tes données en ligne sont alors effacées."],
 ];
 

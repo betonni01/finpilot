@@ -16,7 +16,7 @@ export function StandingPill({ s, currency, className }: { s: Standing; currency
   return <span className={cx('inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold', tone, className)}>{text}</span>;
 }
 
-async function copy(text: string, ui: ReturnType<typeof useUI>, what: string) {
+export async function copy(text: string, ui: ReturnType<typeof useUI>, what: string) {
   try { await navigator.clipboard.writeText(text); ui.toast(`${what} copié.`); } catch { ui.toast(text, 'info'); }
 }
 

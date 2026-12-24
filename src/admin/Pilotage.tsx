@@ -581,6 +581,8 @@ function Familles() {
   );
 }
 
+const DIRECT_NAMES: Record<string, string> = { 'direct-mtn': 'MTN MoMo', 'direct-moov': 'Moov Money', 'direct-celtiis': 'Celtiis Cash' };
+
 function Paiements() {
   const ui = useUI();
   const [status, setStatus] = useState('');
@@ -593,11 +595,44 @@ function Paiements() {
     if (action !== 'verify' && !(await ui.confirm({ title: action === 'refund' ? `Marquer ${ref} comme remboursé ?` : `Mettre ${ref} en litige ?`, text: action === 'refund' ? 'L’argent se rend chez l’opérateur (MTN, Moov…) ; ici on note seulement le remboursement et l’abonnement s’arrête.' : 'Le paiement est signalé pour vérification. Rien n’est débité ni rendu.', danger: action === 'refund' }))) return;
     try { await pilot(`/payments/${ref}/`, { method: 'POST', body: JSON.stringify({ action, reason: 'traitement back-office', ...extra }) }); ui.toast(PAY_DONE[action] ?? 'Fait'); load(); } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
+  // Paiement déclaré : on compare avec le SMS reçu avant de valider ou de refuser.
+  const [one, setOne] = useState<any>(null);
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const decide = async (accept: boolean) => {
+    setBusy(true);
+    try {
+      const r = await pilot(`/payments/${one.reference}/`, { method: 'POST', body: JSON.stringify({ action: 'verify', accept, reason: why.trim() }) });
+      if (accept && r.status !== 'succeeded') ui.toast('Refusé : cette référence a déjà servi pour un autre paiement.', 'err');
+      else ui.toast(accept ? 'Paiement validé, le client est prévenu.' : 'Paiement refusé, le client est prévenu.');
+      setOne(null); load();
+    } catch (e) { ui.toast((e as Error).message, 'err'); }
+    finally { setBusy(false); }
+  };
   return (
     <div className="space-y-3">
+      <Modal open={!!one} onClose={() => setOne(null)} title="Vérifier ce paiement">
+        {one && <div className="space-y-3 text-sm">
+          <p>Cherche ce transfert dans les SMS ou l'historique de ton compte Mobile Money. Tout doit correspondre.</p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+            <dt className="text-slate-500">Montant</dt><dd className="font-bold">{Number(one.amount).toLocaleString('fr-FR')} {one.currency}</dd>
+            <dt className="text-slate-500">Référence du SMS</dt><dd className="break-all font-mono">{one.provider_ref || '-'}</dd>
+            <dt className="text-slate-500">Envoyé depuis</dt><dd>{one.sender || one.phone || '-'}</dd>
+            <dt className="text-slate-500">Reçu sur</dt><dd>{DIRECT_NAMES[one.method] ?? '-'}</dd>
+            <dt className="text-slate-500">Pour</dt><dd>{one.label}{one.credit ? ` (${one.credit} ${one.currency} de jours déjà payés déduits)` : ''}</dd>
+            <dt className="text-slate-500">Client</dt><dd className="break-all">{one.email}</dd>
+            <dt className="text-slate-500">Date</dt><dd>{when(one.created_at)}</dd>
+          </dl>
+          <Field label="Motif, envoyé au client si tu refuses"><Input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="ex. Aucun argent reçu avec cette référence" /></Field>
+          <div className="flex gap-2">
+            <Button variant="primary" disabled={busy} onClick={() => decide(true)}>Argent reçu, valider</Button>
+            <Button variant="danger" disabled={busy || why.trim().length < 5} onClick={() => decide(false)}>Refuser</Button>
+          </div>
+        </div>}
+      </Modal>
       <p className="text-sm text-slate-500">Les lignes « group » appartiennent aux tontines. Elles sont séparées du chiffre d'affaires FINPILOT.</p>
       <div className="admin-toolbar"><Select value={status} onChange={(e) => setStatus(e.target.value)} options={['', 'pending', 'succeeded', 'failed', 'declared', 'refunded'].map((v) => ({ value: v, label: v ? fr(v) : 'Tous les statuts' }))} /><Select value={fund} onChange={(e) => setFund(e.target.value)} options={[{ value: '', label: 'Tous les fonds' }, { value: 'platform', label: 'Revenus FINPILOT' }, { value: 'group', label: 'Fonds de groupe' }]} /></div>
-      <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']}>{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}><Badge tone={p.status === 'succeeded' ? 'green' : p.status === 'failed' ? 'red' : p.status === 'refunded' ? 'violet' : 'amber'}>{fr(p.status)}</Badge>{p.disputed ? <Badge tone="red" className="ml-1">litige</Badge> : null}</td><td className={td + ' whitespace-nowrap space-x-1'}>{p.status === 'declared' && <Button size="sm" onClick={() => act(p.reference, 'verify', { accept: true })}>Valider</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>{!rows.length && <p className="admin-muted px-3 py-6 text-center">Aucun paiement pour ce filtre.</p>}</div></Card>
+      <Card pad={false}><div className="px-3 py-3 sm:px-4"><Table head={['Réf.', 'Fonds', 'Montant', 'Frais', 'Net', 'Statut', '']}>{rows.map((p) => <tr key={p.reference}><td className={td + ' font-mono text-xs'}>{p.reference}<div className="text-slate-400">{p.email}</div></td><td className={td}>{fr(p.fund)}</td><td className={td}>{p.amount} {p.currency}</td><td className={td}>{p.fee}</td><td className={td}>{p.net || '-'}</td><td className={td}><Badge tone={p.status === 'succeeded' ? 'green' : p.status === 'failed' ? 'red' : p.status === 'refunded' ? 'violet' : 'amber'}>{fr(p.status)}</Badge>{p.disputed ? <Badge tone="red" className="ml-1">litige</Badge> : null}</td><td className={td + ' whitespace-nowrap space-x-1'}>{p.status === 'declared' && <Button size="sm" onClick={() => { setWhy(''); setOne(p); }}>Vérifier</Button>}{p.status === 'succeeded' && <Button size="sm" onClick={() => act(p.reference, 'refund')}>Rembourser</Button>}<Button size="sm" variant="ghost" onClick={() => act(p.reference, 'dispute', { disputed: true })}>Litige</Button></td></tr>)}</Table>{!rows.length && <p className="admin-muted px-3 py-6 text-center">Aucun paiement pour ce filtre.</p>}</div></Card>
     </div>
   );
 }
@@ -1052,9 +1087,42 @@ function Parametres() {
   </Card></div>;
 }
 
+/** Numéros Mobile Money de l'entreprise : le client y envoie le prix de sa formule. */
+function NumerosPaiement() {
+  const ui = useUI();
+  const { data, load } = usePilot('/pay-accounts/');
+  const [rows, setRows] = useState<Record<string, { phone: string; name: string }>>({});
+  const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (data) setRows(data.accounts); }, [data]);
+  if (!data) return null;
+  const set = (op: string, k: 'phone' | 'name', v: string) => setRows((r) => ({ ...r, [op]: { ...(r[op] ?? { phone: '', name: '' }), [k]: v } }));
+  const save = async () => {
+    setBusy(true);
+    try { await pilot('/pay-accounts/', { method: 'PUT', body: JSON.stringify({ accounts: rows, password: pw }) }); setPw(''); ui.toast('Numéros enregistrés.'); load(); }
+    catch (e) { ui.toast((e as Error).message, 'err'); }
+    finally { setBusy(false); }
+  };
+  const none = !Object.keys(data.accounts).length;
+  return (
+    <Card title="Numéros qui reçoivent les abonnements" subtitle="Le client envoie l'argent ici, puis tu valides dans Paiements." action={<Badge tone={none ? 'amber' : 'green'}>{none ? 'Aucun numéro' : 'Paiement ouvert'}</Badge>}>
+      <div className="space-y-3">
+        {data.operators.map((o: any) => <div key={o.code} className="grid gap-2 sm:grid-cols-2">
+          <Field label={`Numéro ${o.label}`}><Input inputMode="tel" disabled={!data.can_edit} value={rows[o.code]?.phone ?? ''} onChange={(e) => set(o.code, 'phone', e.target.value)} placeholder="01 97 12 34 56" /></Field>
+          <Field label="Nom affiché chez l'opérateur"><Input disabled={!data.can_edit} value={rows[o.code]?.name ?? ''} onChange={(e) => set(o.code, 'name', e.target.value)} /></Field>
+        </div>)}
+        <p className="admin-muted">Laisse un numéro vide pour ne pas proposer cet opérateur.</p>
+        {data.can_edit
+          ? <div className="flex flex-wrap items-end gap-2"><Field label="Ton mot de passe"><Input type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></Field><Button variant="primary" disabled={busy || !pw} onClick={save}>Enregistrer</Button></div>
+          : <p className="admin-muted">Seul le super administrateur peut changer ces numéros.</p>}
+      </div>
+    </Card>
+  );
+}
+
 /** Pays, devises, moyens de paiement et prestataires : un seul endroit pour ouvrir un pays. */
 function PaysPaiement() {
-  return <div className="space-y-6"><Pays />{can('providers.view') && <section><div className="admin-sec"><h2>Prestataires de paiement</h2><span className="admin-sec-hint">Mobile Money, carte et frais</span></div><Prestataires /></section>}</div>;
+  return <div className="space-y-6">{can('providers.view') && <NumerosPaiement />}<Pays />{can('providers.view') && <section><div className="admin-sec"><h2>Prestataires de paiement</h2><span className="admin-sec-hint">Mobile Money, carte et frais</span></div><Prestataires /></section>}</div>;
 }
 
 /** Incidents, contrôles automatiques et sauvegardes : le service va-t-il bien ? */

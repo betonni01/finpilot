@@ -184,6 +184,9 @@ class MoneyTx(models.Model):
     disputed = models.BooleanField(default=False)
     dispute_note = models.CharField(max_length=300, blank=True)
     declared = models.BooleanField(default=False)
+    # Changement de formule : valeur des jours déjà payés, déduite du prix, et fin de la période d'où elle vient.
+    credit = models.PositiveIntegerField(default=0)
+    credit_end = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     confirmed_at = models.DateTimeField(null=True, blank=True)
 
@@ -416,6 +419,8 @@ class PlatformConfig(models.Model):
     version_label = models.CharField(max_length=40, default="1.1")
     announcement = models.CharField(max_length=300, blank=True)
     expiry_notice_days = models.PositiveSmallIntegerField(default=3)
+    # Paiement direct des formules : comptes Mobile Money qui reçoivent l'argent, {"mtn": {"phone": "+229…", "name": "…"}}.
+    pay_accounts = models.JSONField(default=dict, blank=True)
 
 
 class LegalDoc(models.Model):

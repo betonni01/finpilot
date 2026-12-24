@@ -108,6 +108,7 @@ TEMPLATES = {
     "contribution": ("Cotisation FINPILOT", "Le paiement {reference} ({label}) est {status}."),
     "renewal": ("Renouvellement d'abonnement", "Ton abonnement {plan} est renouvelé jusqu'au {until}."),
     "expiry": ("Abonnement bientôt terminé", "Ton abonnement {plan} se termine le {until}. Tu peux le renouveler dans l'application."),
+    "trial_end": ("Ton essai se termine bientôt", "Ton essai gratuit de {plan} se termine le {until}. Pour garder tes fonctions, paie ta formule dans « Ta formule »."),
     "security": ("Alerte de sécurité FINPILOT", "{message}"),
     "account": ("FINPILOT", "{message}"),
     "broadcast": ("{title}", "{message}"),
@@ -347,7 +348,9 @@ def _notice_path(kind, ctx):
     if kind == "promo":
         from .offers import LINKS
         return ctx.get("link") if ctx.get("link") in LINKS else "/"
-    return "/abonnement" if kind in ("payment", "renewal", "expiry") else "/" if kind == "broadcast" else "/aide" if kind in ("support_reply", "support_new") else "/parametres"
+    if kind in ("expiry", "trial_end"):
+        return "/abonnement?payer=1"  # ouvre directement le paiement de sa formule
+    return "/abonnement" if kind in ("payment", "renewal") else "/" if kind == "broadcast" else "/aide" if kind in ("support_reply", "support_new") else "/parametres"
 
 
 def _notify(user, kind, ctx, channels=None, force=False):
@@ -520,7 +523,10 @@ def check_proof(request, given) -> str:
     row = LoginAttempt.objects.create(email=mark, ok=False, ip=client_ip(request))
     if LoginAttempt.objects.filter(email=mark, ok=False, at__gte=since).count() > PROOF_MAX:
         return "blocked"
-    if request.user.check_password(str(given or "")):
+    from .identity import auth_secret
+    # L'application envoie un dérivé du mot de passe ; l'administration envoie le mot de passe lui-même (comme à sa connexion).
+    given = str(given or "")
+    if request.user.check_password(given) or request.user.check_password(auth_secret(given, request.user.username)):
         row.delete()
         return "ok"
     return "bad"
@@ -616,9 +622,21 @@ def current_subscription(user):
     return Subscription.objects.filter(user=user).exclude(status="cancelled").order_by("-id").first()
 
 
+# Rappel avant la fin de l'essai gratuit (Beto, 24 déc 2026).
+TRIAL_NOTICE_DAYS = 2
+
+
+def day_fr(dt) -> str:
+    """Date lisible, à l'heure du Bénin (UTC+1)."""
+    return (dt + timedelta(hours=1)).strftime("%d/%m/%Y")
+
+
 def refresh_states(user=None):
     ensure_catalog()
     now = timezone.now()
+    if user is None:
+        # Paiement direct commencé puis abandonné (jamais « J'ai envoyé ») : fermé sans déranger la personne.
+        MoneyTx.objects.filter(status="pending", method_code__startswith=DIRECT, created_at__lt=now - timedelta(days=DIRECT_DAYS)).update(status="cancelled")
     qs = Subscription.objects.select_related("plan").filter(status__in=["active", "trialing", "grace"])
     if user is not None:
         qs = qs.filter(user=user)
@@ -632,7 +650,7 @@ def refresh_states(user=None):
                 sub.status = "grace"
                 sub.grace_until = sub.current_period_end + timedelta(days=sub.plan.grace_days)
                 sub.save(update_fields=["status", "grace_until"])
-                notify(sub.user, "expiry", {"plan": sub.plan.name, "until": sub.grace_until.date().isoformat(), "message": "Période de grâce en cours."})
+                notify(sub.user, "expiry", {"plan": sub.plan.name, "until": day_fr(sub.grace_until), "message": "Période de grâce en cours."})
         elif sub.status == "grace" and sub.grace_until and sub.grace_until <= now:
             sub.status = "expired"
             sub.save(update_fields=["status"])
@@ -640,7 +658,12 @@ def refresh_states(user=None):
             soon = sub.current_period_end - timedelta(days=cfg.expiry_notice_days)
             if now >= soon and not SubscriptionEvent.objects.filter(subscription=sub, kind="expiry_soon", at__gte=soon).exists():
                 SubscriptionEvent.objects.create(subscription=sub, kind="expiry_soon", new=sub.current_period_end.isoformat())
-                notify(sub.user, "expiry", {"plan": sub.plan.name, "until": sub.current_period_end.date().isoformat()})
+                notify(sub.user, "expiry", {"plan": sub.plan.name, "until": day_fr(sub.current_period_end)})
+        elif sub.status == "trialing" and sub.current_period_end and not sub.cancel_at_period_end:
+            soon = sub.current_period_end - timedelta(days=TRIAL_NOTICE_DAYS)
+            if now >= soon and not SubscriptionEvent.objects.filter(subscription=sub, kind="trial_soon", at__gte=soon).exists():
+                SubscriptionEvent.objects.create(subscription=sub, kind="trial_soon", new=sub.current_period_end.isoformat())
+                notify(sub.user, "trial_end", {"plan": sub.plan.name, "until": day_fr(sub.current_period_end)})
 
 
 def test_payments_allowed(user) -> bool:
@@ -723,7 +746,100 @@ def public_tx(tx: MoneyTx, full_phone=False) -> dict:
         "created_at": tx.created_at, "confirmed_at": tx.confirmed_at,
         "receipt": tx.receipt.number if hasattr(tx, "receipt") else None,
         "test_mode": bool(tx.provider_id and tx.provider.mode == "test"),
+        "credit": tx.credit,
+        "direct": direct_account(tx.method_code) if tx.method_code.startswith(DIRECT) and tx.status == "pending" else None,
     }
+
+
+# ------------------------------------------------------------------ paiement direct des formules (Beto, 24 déc 2026)
+# Le client envoie l'argent lui-même sur le compte Mobile Money de FINPILOT, puis tape la référence du SMS.
+# Un administrateur vérifie la réception et valide : la formule s'active. Seulement pour la formule et ses places.
+DIRECT = "direct-"
+DIRECT_DAYS = 7
+DIRECT_OPS = {"mtn": "MTN MoMo", "moov": "Moov Money", "celtiis": "Celtiis Cash"}
+DIRECT_COUNTRY = "BJ"
+
+
+def direct_accounts() -> list:
+    rows = config().pay_accounts or {}
+    return [{"operator": op, "label": label, "phone": rows[op]["phone"], "name": rows[op]["name"]}
+            for op, label in DIRECT_OPS.items() if (rows.get(op) or {}).get("phone")]
+
+
+def direct_account(method_code: str):
+    op = method_code[len(DIRECT):]
+    return next((a for a in direct_accounts() if a["operator"] == op), None)
+
+
+def clean_ref(raw) -> str:
+    """Référence du SMS, sans espaces ni ponctuation : la même, tapée autrement, reste la même."""
+    return "".join(ch for ch in str(raw or "").upper() if ch.isascii() and ch.isalnum())
+
+
+def start_direct(*, user, kind, amount, currency, country, method_code, phone, label, group_ref, plan, cycle, credit=0, credit_end=None):
+    if country != DIRECT_COUNTRY or currency != "XOF" or not direct_account(method_code):
+        return None, "Ce moyen de paiement n'est pas disponible dans ce pays."
+    from .identity import is_phone, new_phone_error, normalize_login
+    err = new_phone_error(phone)
+    phone = normalize_login(phone)
+    if err or not is_phone(phone):
+        return None, err or "Numéro Mobile Money invalide. Exemple : 01 97 12 34 56."
+    mine = MoneyTx.objects.filter(user=user, method_code__startswith=DIRECT)
+    if mine.filter(status="declared").exists():
+        return None, "Tu as déjà un paiement en cours de vérification. Attends la réponse avant d'en faire un autre."
+    # Un seul paiement direct à terminer à la fois : le nouveau remplace l'ancien.
+    mine.filter(status="pending").update(status="cancelled")
+    return MoneyTx.objects.create(
+        reference=new_reference(), user=user, payer_email=user.email, kind=kind, fund="platform", status="pending",
+        amount=amount, currency=currency, country=country, method_code=method_code, phone=phone[:24], label=label[:80],
+        group_ref=group_ref[:64], plan=plan, cycle=cycle, credit=credit, credit_end=credit_end,
+    ), ""
+
+
+def declare_direct(user, ref, sms_ref):
+    """« J'ai envoyé » : la référence du SMS part à la vérification. Renvoie (paiement, erreur)."""
+    from django.contrib.auth import get_user_model
+    code = clean_ref(sms_ref)
+    if not 6 <= len(code) <= 30 or not any(ch.isdigit() for ch in code):
+        return None, "Tape la référence écrite dans le SMS de ton opérateur (au moins 6 caractères)."
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().filter(pk=user.pk).first()
+        tx = MoneyTx.objects.select_for_update().filter(reference=ref, user=user, method_code__startswith=DIRECT).first()
+        if not tx:
+            return None, "Paiement introuvable."
+        if tx.status == "declared":
+            return tx, ""
+        if tx.status != "pending":
+            return None, "Ce paiement est fermé. Recommence depuis « Ta formule »."
+        if MoneyTx.objects.filter(method_code__startswith=DIRECT, provider_ref=code, status__in=["declared", "succeeded", "refunded"]).exists():
+            return None, "Cette référence a déjà servi pour un autre paiement. Vérifie le SMS, ou écris au service client."
+        tx.status, tx.declared, tx.provider_ref = "declared", True, code
+        tx.save(update_fields=["status", "declared", "provider_ref"])
+    warn_checkers(tx)
+    return tx, ""
+
+
+def warn_checkers(tx):
+    """Prévient ceux qui peuvent valider un paiement."""
+    for m in AdminMembership.objects.filter(active=True, user__is_active=True).select_related("role", "user"):
+        if has_perm(m, "payments.refund"):
+            notify(m.user, "account", {"message": f"Paiement à vérifier : {tx.amount} {tx.currency} pour {tx.label}, référence {tx.provider_ref}. Ouvre Paiements dans l'administration."}, channels=("app", "email"), force=True)
+
+
+# ------------------------------------------------------------------ changement de formule : jours déjà payés
+def min_due(currency) -> int:
+    """En dessous, on ne demande rien : les opérateurs refusent les tout petits montants."""
+    return 100 if currency in ("XOF", "XAF") else 50
+
+
+def plan_credit(sub, plan, currency) -> int:
+    """Valeur des jours déjà payés et pas encore utilisés, quand on passe à une autre formule (plan=None : n'importe laquelle)."""
+    now = timezone.now()
+    if (not sub or (plan and sub.plan_id == plan.id) or sub.source != "paid" or sub.status != "active"
+            or sub.currency != currency or not sub.current_period_end or sub.current_period_end <= now):
+        return 0
+    span = add_cycle(now, sub.cycle) - now
+    return int(sub.price_amount * ((sub.current_period_end - now) / span))
 
 
 def find_duplicate(user, kind, amount, group_ref, currency):
@@ -732,7 +848,7 @@ def find_duplicate(user, kind, amount, group_ref, currency):
     return qs.order_by("-id").first()
 
 
-def start_payment(*, user, kind, amount, currency, country, method_code, phone, label="", group_ref="", plan=None, cycle="", idempotency="", expected=None, allow_partial=True):
+def start_payment(*, user, kind, amount, currency, country, method_code, phone, label="", group_ref="", plan=None, cycle="", idempotency="", expected=None, allow_partial=True, credit=0, credit_end=None):
     ensure_catalog()
     if idempotency:
         prev = MoneyTx.objects.filter(user=user, idempotency_key=idempotency).first()
@@ -745,6 +861,9 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
             return None, "Le montant dépasse la cotisation."
         if amount < expected and not allow_partial:
             return None, "Cette tontine n'accepte pas un paiement partiel."
+    if method_code.startswith(DIRECT) and kind in PLATFORM_KINDS:
+        return start_direct(user=user, kind=kind, amount=amount, currency=currency, country=country, method_code=method_code, phone=phone,
+                            label=label, group_ref=group_ref or "", plan=plan, cycle=cycle, credit=credit, credit_end=credit_end)
     dup = find_duplicate(user, kind, amount, group_ref, currency)
     if dup:
         return None, f"Un paiement identique est déjà {dup.status} ({dup.reference})."
@@ -775,7 +894,7 @@ def start_payment(*, user, kind, amount, currency, country, method_code, phone, 
         reference=new_reference(), user=user, payer_email=user.email, kind=kind, fund=fund, status="pending",
         amount=amount, fee=fee_of(provider, amount), currency=currency, country=country, provider=provider,
         method_code=method.code, phone=phone[:24], label=label[:80], group_ref=(group_ref or "")[:64],
-        plan=plan, cycle=cycle, idempotency_key=(idempotency or "")[:64],
+        plan=plan, cycle=cycle, idempotency_key=(idempotency or "")[:64], credit=credit, credit_end=credit_end,
     )
     return tx, ""
 
@@ -835,7 +954,8 @@ def _settle(tx: MoneyTx, status: str, provider_ref="", actor=None, reason=""):
     else:
         tx.save()
         if tx.user_id and status in ("failed", "cancelled"):
-            notify(tx.user, "payment", {"reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": status, "label": tx.label})
+            notify(tx.user, "payment", {"reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "label": tx.label,
+                "status": ("annulé" if status == "cancelled" else "refusé") + (f" : {reason}" if tx.declared and reason else "")})
     if actor is not None:
         pass
     return tx
@@ -849,6 +969,9 @@ def _activate(tx: MoneyTx):
     if same:
         base = sub.current_period_end
     end = add_cycle(base, tx.cycle or "monthly")
+    if tx.credit and not (sub and sub.plan_id != tx.plan_id and sub.current_period_end == tx.credit_end):
+        # Les jours déduits ont servi entre-temps (autre paiement) : la durée suit ce qui a vraiment été payé.
+        end = base + (end - base) * (tx.amount / (tx.amount + tx.credit))
     old = sub.status if sub else ""
     if not sub:
         sub = Subscription(user=tx.user, payer_email=tx.payer_email, started_at=now)
@@ -858,7 +981,7 @@ def _activate(tx: MoneyTx):
     sub.source = "paid"
     sub.country = tx.country
     sub.currency = tx.currency
-    sub.price_amount = tx.amount
+    sub.price_amount = tx.amount + tx.credit  # valeur de la période, jours déduits compris
     sub.extra_seats = int(tx.group_ref[6:]) if tx.group_ref.startswith("seats:") and tx.plan.code in FAMILY_PLANS else 0
     sub.current_period_end = end
     sub.grace_until = None
@@ -869,7 +992,7 @@ def _activate(tx: MoneyTx):
     tx.subscription = sub
     tx.save(update_fields=["subscription"])
     SubscriptionEvent.objects.create(subscription=sub, kind="paid", old=old, new=f"{sub.plan.code}:{end.date().isoformat()}")
-    notify(tx.user, "renewal", {"plan": sub.plan.name, "until": end.date().isoformat(), "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé"})
+    notify(tx.user, "renewal", {"plan": sub.plan.name, "until": day_fr(end), "reference": tx.reference, "amount": tx.amount, "currency": tx.currency, "status": "confirmé"})
 
 
 def _revoke(tx: MoneyTx):
@@ -888,7 +1011,9 @@ def _revoke(tx: MoneyTx):
     old = sub.current_period_end
     if old:
         # La période achetée par ce paiement est retirée de la fin de l'abonnement.
-        sub.current_period_end = old - (add_cycle(now, tx.cycle or "monthly") - now)
+        # (sauf la part payée avec les jours de l'ancienne formule, qui n'est pas remboursée).
+        part = tx.amount / (tx.amount + tx.credit)
+        sub.current_period_end = old - (add_cycle(now, tx.cycle or "monthly") - now) * part
     if not sub.current_period_end or sub.current_period_end <= now:
         sub.status, sub.grace_until = "expired", None
     sub.save(update_fields=["current_period_end", "status", "grace_until"])
@@ -998,6 +1123,9 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         prof.country_id = country
         prof.save(update_fields=["country"])
     mark = trial_mark(user.email)
+    held_sub = current_subscription(user)
+    if trial and held_sub and held_sub.source == "paid" and held_sub.status == "active":
+        trial = False  # un essai n'efface pas une période déjà payée
     if trial and plan.trial_days and not prof.trialed and AuditLog.objects.filter(action="trial.taken", target_id=mark).exists():
         # Compte supprimé puis recréé avec la même adresse : l'essai gratuit a déjà été donné.
         prof.trialed = True
@@ -1017,6 +1145,21 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         return {"trial": True, "subscription": sub_public(sub)}, ""
     if promo and not take_promo(promo):
         return None, "Ce code a atteint son nombre d'utilisations."
+    # Jours déjà payés sur l'ancienne formule : déduits du prix. S'ils couvrent tout, la nouvelle formule
+    # s'ouvre sans payer, et le surplus la prolonge.
+    credit = plan_credit(held_sub, plan, row.currency)
+    if credit and amount - credit < min_due(row.currency):
+        now, full = timezone.now(), row.amount + extra * seat_price(row)
+        periods = max(1, credit / amount) if amount else 1 + credit / full
+        old, sub = held_sub.plan.code, held_sub
+        sub.plan, sub.cycle, sub.country, sub.extra_seats = plan, cycle, country, extra
+        sub.price_amount = amount or full
+        sub.current_period_end = now + (add_cycle(now, cycle) - now) * periods
+        sub.grace_until, sub.cancel_at_period_end = None, False
+        sub.save()
+        SubscriptionEvent.objects.create(subscription=sub, kind="change", old=old, new=f"{plan.code}:{sub.current_period_end.date().isoformat()}", reason=f"Jours déjà payés : {credit} {row.currency}")
+        notify(user, "renewal", {"plan": plan.name, "until": day_fr(sub.current_period_end), "reference": "", "amount": 0, "currency": row.currency, "status": "confirmé"})
+        return {"subscription": sub_public(sub), "credit": credit}, ""
     if amount == 0:
         sub = current_subscription(user) or Subscription(user=user, payer_email=user.email, started_at=timezone.now())
         sub.plan, sub.cycle, sub.status, sub.source = plan, cycle, "active", "promo" if promo else "free"
@@ -1029,9 +1172,10 @@ def begin_subscription(user, plan_code, cycle, country, promo_code, phone, metho
         return {"subscription": sub_public(sub)}, ""
     if not phone and method != "card":
         return None, "Indique le numéro Mobile Money."
-    tx, err = start_payment(user=user, kind="subscription", amount=amount, currency=row.currency, country=country, method_code=method, phone=phone,
+    tx, err = start_payment(user=user, kind="subscription", amount=amount - credit, currency=row.currency, country=country, method_code=method, phone=phone,
                             label=f"{plan.name} · {FAMILY_BASE + extra} personnes" if extra else plan.name, plan=plan, cycle=cycle,
-                            group_ref=f"seats:{extra}" if extra else "")
+                            group_ref=f"seats:{extra}" if extra else "",
+                            credit=credit, credit_end=held_sub.current_period_end if credit else None)
     if err:
         return None, err
     if promo:
@@ -1105,6 +1249,9 @@ def change_seats(user, people, phone, method):
 
 
 def instructions(tx: MoneyTx) -> dict:
+    if tx.method_code.startswith(DIRECT):
+        return {"reference": tx.reference, "status": tx.status, "amount": tx.amount, "currency": tx.currency, "method": tx.method_code,
+                "phone": mask_phone(tx.phone), "test_mode": False, "hint": "Envoie l'argent au numéro affiché, puis tape la référence du SMS."}
     return {
         "reference": tx.reference, "status": tx.status, "amount": tx.amount, "currency": tx.currency,
         "method": tx.method_code, "phone": mask_phone(tx.phone), "test_mode": bool(tx.provider_id and tx.provider.mode == "test"),

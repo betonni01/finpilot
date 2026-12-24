@@ -20,7 +20,7 @@ import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
 import { scrubAudit } from './db/repo';
-import { Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown } from 'lucide-react';
+import { Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
@@ -169,7 +169,8 @@ function Shell() {
   const loc = useLocation();
   const { s: data, L } = useData();
   const profile = activeProfile();
-  const userName = data.settings.userName || profile.name;
+  // « Mon profil » est le nom technique du premier profil : pas de « Bonjour Mon profil ».
+  const userName = (data.settings.userName || (profile.name !== 'Mon profil' && profile.name !== 'Nouveau' ? profile.name : '')).trim();
   const isHome = loc.pathname === '/';
   useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   useEffect(() => { refreshMe().catch(() => {}); }, []);
@@ -199,7 +200,7 @@ function Shell() {
         <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-canvas/85 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-xl lg:hidden dark:bg-night/85">
           <button onClick={() => setMenu(true)} className="flex min-w-0 items-center gap-3 text-left" aria-label="Ouvrir le menu">
             <span className="relative shrink-0">
-              <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: profile.color }}>{userName.trim()[0]?.toUpperCase() ?? '?'}</span>
+              <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: profile.color }}>{userName ? userName[0].toUpperCase() : <UserRound size={20} />}</span>
               <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-slate-700 shadow ring-2 ring-canvas dark:bg-slate-800 dark:text-slate-200 dark:ring-night"><Menu size={12} strokeWidth={2.5} /></span>
             </span>
             {isHome

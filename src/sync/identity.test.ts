@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authSecret, loginError, normalizeLogin, passwordError } from './identity';
+import { authSecret, loginError, newLoginError, normalizeLogin, passwordError } from './identity';
 
 describe('identifiant', () => {
   it('normalise les numéros béninois', () => {
@@ -12,6 +12,15 @@ describe('identifiant', () => {
   it('refuse un identifiant invalide', () => {
     expect(loginError('abc')).not.toBeNull();
     expect(loginError('01 97 12 34 56')).toBeNull();
+  });
+  it('nouveau compte : refuse un numéro avec un chiffre en trop ou en moins', () => {
+    expect(newLoginError('01 68 77 92 916')).not.toBeNull();
+    expect(newLoginError('01 97 12 34 5')).not.toBeNull();
+    expect(newLoginError('+229 01 97 12 34 567')).not.toBeNull();
+    expect(newLoginError('01 97 12 34 56')).toBeNull();
+    expect(newLoginError('97 12 34 56')).toBeNull();
+    expect(newLoginError('+225 07 07 07 07 07')).toBeNull();
+    expect(newLoginError('awa@mail.bj')).toBeNull();
   });
   it('mot de passe', () => {
     expect(passwordError('1234567890')).not.toBeNull();

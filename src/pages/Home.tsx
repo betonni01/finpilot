@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, ChevronRight, Plus, ArrowDownLeft, Scale, Users, CalendarClock, CheckCircle2 } from 'lucide-react';
+import { Bell, ChevronRight, Plus, ArrowDownLeft, Scale, Users, CalendarClock, CheckCircle2, UserRound } from 'lucide-react';
 import { useData } from '../state';
 import { cx } from '../ui/ui';
 import { AffordSheet } from '../ui/Afford';
@@ -33,7 +33,9 @@ export default function Home() {
   // Tout neuf : aucun solde ni opération. On n'affiche pas « dans le rouge » à cause de la seule réserve de sécurité.
   const empty = s.txs.length === 0 && s.accounts.every((x) => !x.initialBalance);
   const tone = empty ? 'new' : a.value < 0 ? 'bad' : a.value < s.settings.safetyThreshold ? 'warn' : 'ok';
-  const name = s.settings.userName || activeProfile().name;
+  // « Mon profil » est le nom technique du premier profil : on ne l'affiche pas (« Bonjour Mon profil »).
+  const prof = activeProfile().name;
+  const name = (s.settings.userName || (prof !== 'Mon profil' && prof !== 'Nouveau' ? prof : '')).trim();
   const hello = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir';
   const add = (kind?: 'income') => window.dispatchEvent(new CustomEvent('finpilot:add', { detail: kind ? { kind } : undefined }));
   const f = d.focus;
@@ -43,7 +45,7 @@ export default function Home() {
     <div className="mx-auto max-w-5xl">
       <div className="hidden items-center justify-between lg:flex">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: activeProfile().color }}>{name.trim()[0]?.toUpperCase() ?? '?'}</span>
+          <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: activeProfile().color }}>{name ? name[0].toUpperCase() : <UserRound size={20} />}</span>
           <div><div className="text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(ref, 'long')}</div><div className="text-lg font-bold">{hello}{name ? ` ${name}` : ''}</div></div>
         </div>
         <Link to="/calendrier" className="soft relative flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-600 dark:bg-panel dark:text-slate-300" aria-label="Échéances"><Bell size={19} /></Link>

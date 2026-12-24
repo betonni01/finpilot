@@ -43,6 +43,20 @@ def is_phone(login: str) -> bool:
     return bool(PHONE_RE.match(login))
 
 
+def new_phone_error(raw: str) -> str:
+    """Contrôle plus strict à la création d'un compte : un numéro mal tapé (un chiffre en trop ou en moins)
+    donnait « +0… », un compte que la personne ne retrouvait plus en tapant son vrai numéro."""
+    s = re.sub(r"[\s.\-()/]", "", str(raw or "").strip())
+    if "@" in s:
+        return ""
+    if s.isdigit() and not s.startswith("00") and not (len(s) == 10 and s.startswith("01")) and len(s) != 8:
+        return "Un numéro béninois a 10 chiffres et commence par 01 (ex. 01 97 12 34 56). Pour un autre pays, commence par + et l'indicatif."
+    login = normalize_login(raw)
+    if is_phone(login) and (login.startswith("+0") or (login.startswith("+229") and len(login) != 14)):
+        return "Ce numéro n'est pas complet ou a un chiffre en trop. Exemple : 01 97 12 34 56."
+    return ""
+
+
 def auth_secret(password: str, login: str) -> str:
     """Ce que l'application envoie à la place du mot de passe : le serveur ne reçoit jamais le mot de passe lui-même,
     qui protège aussi la clé de chiffrement des données."""

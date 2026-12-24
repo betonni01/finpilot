@@ -165,6 +165,8 @@ export async function adoptKey(key: Uint8Array, vaultPass?: string) {
     const w = await wrapKey(vaultPass, key);
     await rewriteAll({ vault: true, key });
     await db.meta.put({ ...v, ...w });
+    // La reprise gardait l'ancienne clé : au rechargement, « aes-gcm: invalid tag » et l'app restait bloquée.
+    await keepResume(true);
   } else {
     throw new Error('Active d\'abord le coffre : la clé ne peut pas être enregistrée en clair.');
   }
@@ -198,7 +200,7 @@ export async function storeBlob(bytes: Uint8Array, mime: string): Promise<{ blob
  * limite repoussée à chaque geste. Passé ce délai, ou au verrouillage, tout est effacé.
  */
 const RESUME_ID = 'vault-resume';
-interface Resume { id: string; kek: CryptoKey; iv: Uint8Array; data: ArrayBuffer; until: number }
+interface Resume { id: string; kek: CryptoKey; iv: Uint8Array; data: ArrayBuffer; until: number; wrapped?: string }
 let resumeMs = 5 * 60_000;
 let lastWrite = 0;
 async function readResume() { return (await db.meta.get(RESUME_ID)) as Resume | undefined; }
@@ -220,7 +222,9 @@ export async function keepResume(force = false) {
     const kek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, kek, key as BufferSource);
-    await db.meta.put({ id: RESUME_ID, kek, iv, data, until: now + resumeMs } as Resume);
+    // Empreinte du coffre : si la clé change ensuite (connexion à un compte), l'ancienne reprise ne sert plus.
+    const wrapped = ((await db.meta.get('vault')) as VaultMeta | undefined)?.wrapped;
+    await db.meta.put({ id: RESUME_ID, kek, iv, data, until: now + resumeMs, wrapped } as Resume);
   } catch { /* navigateur sans stockage de clés : on redemandera le code */ }
 }
 
@@ -230,6 +234,8 @@ async function resume(): Promise<boolean> {
     const r = await readResume();
     if (!r) return false;
     if (!(r.until > Date.now()) || !(r.kek instanceof CryptoKey)) { forgetResume(); return false; }
+    const v = (await db.meta.get('vault')) as VaultMeta | undefined;
+    if (!v || r.wrapped !== v.wrapped) { forgetResume(); return false; } // clé changée depuis : on redemande le code
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: r.iv as BufferSource }, r.kek, r.data);
     setKey(new Uint8Array(plain));
     await keepResume(true);

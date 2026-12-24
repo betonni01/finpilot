@@ -75,15 +75,15 @@ def test_sms_reset_codes_are_capped_per_number():
     """Un inconnu ne peut pas faire partir des dizaines de SMS (payants) vers le numéro de quelqu'un."""
     from django.utils import timezone
     from sync.platform_ops import profile_of
-    reg("+22901971234560")
-    u = User.objects.get(username="+22901971234560")
+    reg("+2290197123456")
+    u = User.objects.get(username="+2290197123456")
     prof = profile_of(u)
-    prof.phone, prof.phone_verified_at = "+22901971234560", timezone.now()
+    prof.phone, prof.phone_verified_at = "+2290197123456", timezone.now()
     prof.save()
     for i in range(30):
         from django.core.cache import cache
         cache.clear()  # contourne la limite par adresse IP, comme un attaquant qui change d'adresse
-        APIClient().post("/api/auth/password-reset/", {"email": "+22901971234560", "channel": "sms"}, format="json")
+        APIClient().post("/api/auth/password-reset/", {"email": "+2290197123456", "channel": "sms"}, format="json")
     sent = OutboundMessage.objects.filter(user=u, channel="sms").count()
     assert sent <= 8, sent
 

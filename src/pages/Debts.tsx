@@ -151,10 +151,10 @@ function DebtForm({ initial, onClose }: { initial: Partial<Debt> | null; onClose
         </div>
         <Field label={`Numéro de ${d.person?.trim() || 'cette personne'} (facultatif)`} hint="Avec le suivi partagé, elle reçoit l'invitation dans FinPilot si elle l'utilise. Sinon, tu lui envoies le lien."><Input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01 97 00 00 00" /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Montant initial"><MoneyInput value={d.initialAmount ?? null} onChange={(v) => set({ initialAmount: v ?? 0 })} currency={d.currency ?? main} /></Field>
+          <Field label="Montant initial"><MoneyInput value={d.initialAmount ?? null} onChange={(v) => set({ initialAmount: v ?? 0 })} currency={d.currency ?? main} fixedCurrency /></Field>
           <Field label="Devise"><Select value={d.currency} onChange={(e) => set({ currency: e.target.value })} options={currencyOptions} /></Field>
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Field label="Date"><Input type="date" value={d.createdAt ?? ''} onChange={(e) => set({ createdAt: e.target.value })} /></Field>
           <Field label="Date limite"><Input type="date" value={d.dueDate ?? ''} onChange={(e) => set({ dueDate: e.target.value || null })} /></Field>
           <Field label="Taux annuel (%)"><Input type="number" step="0.1" min={0} value={d.rate ?? ''} onChange={(e) => set({ rate: e.target.value === '' ? undefined : Number(e.target.value) })} /></Field>

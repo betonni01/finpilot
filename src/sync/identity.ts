@@ -22,6 +22,18 @@ export function loginError(value: string): string | null {
   const l = normalizeLogin(value);
   return isEmail(l) || isPhone(l) ? null : 'Saisis ton numéro de téléphone (ex. 01 97 12 34 56) ou ton adresse e-mail.';
 }
+/** Plus strict pour un nouveau compte : un chiffre en trop donnait « +0… », un compte introuvable ensuite. Même règle que server/sync/identity.py. */
+export function newLoginError(value: string): string | null {
+  const bad = loginError(value);
+  if (bad) return bad;
+  const s = value.trim().replace(/[\s.\-()/]/g, '');
+  if (s.includes('@')) return null;
+  if (/^\d+$/.test(s) && !s.startsWith('00') && !(s.length === 10 && s.startsWith('01')) && s.length !== 8)
+    return 'Un numéro béninois a 10 chiffres et commence par 01 (ex. 01 97 12 34 56). Pour un autre pays, commence par + et l\'indicatif.';
+  const l = normalizeLogin(value);
+  if (l.startsWith('+0') || (l.startsWith('+229') && l.length !== 14)) return "Ce numéro n'est pas complet ou a un chiffre en trop. Exemple : 01 97 12 34 56.";
+  return null;
+}
 export function passwordError(p: string): string | null {
   if (p.length < 8) return 'Le mot de passe doit contenir au moins 8 caractères.';
   if (/^\d+$/.test(p) || /^(.)\1+$/.test(p) || /^(azerty|qwerty|password|motdepasse|12345678)/i.test(p)) return 'Mot de passe trop simple : mélange lettres et chiffres.';

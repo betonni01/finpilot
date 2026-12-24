@@ -43,8 +43,13 @@ def subject_tag(t) -> str:
 
 
 def clean_phone(raw: str) -> str:
-    digits = re.sub(r"[^\d+]", "", raw or "")
-    return digits[:20] if len(re.sub(r"\D", "", digits)) >= 8 else ""
+    """Numéro au format +229…, ou « » s'il est incomplet (un chiffre en moins : l'agent ne pourrait pas rappeler)."""
+    from .identity import is_phone, new_phone_error, normalize_login
+    raw = re.sub(r"[^\d+\s.\-()/]", "", raw or "")
+    if not raw.strip() or new_phone_error(raw):
+        return ""
+    n = normalize_login(raw)
+    return n if is_phone(n) else ""
 
 
 def product_name(code: str) -> str:
@@ -68,7 +73,8 @@ def contact(request):
         return Response({"detail": "Trop de messages depuis cette connexion. Réessaie dans une heure ou écris-nous sur WhatsApp."}, status=429)
     name = " ".join(str(d.get("name") or "").split())[:80]
     email = str(d.get("email") or "").strip().lower()[:200]
-    phone = clean_phone(str(d.get("phone") or ""))
+    raw_phone = str(d.get("phone") or "").strip()
+    phone = clean_phone(raw_phone)
     message = str(d.get("message") or "").strip()[:4000]
     subject = " ".join(str(d.get("subject") or "").split())[:160]
     if len(name) < 2:
@@ -78,6 +84,8 @@ def contact(request):
             validate_email(email)
         except ValidationError:
             return Response({"detail": "Adresse e-mail invalide."}, status=400)
+    if raw_phone and not phone:
+        return Response({"detail": "Ce numéro n'est pas complet. Exemple : 01 97 12 34 56 (ou +225… pour un autre pays)."}, status=400)
     if not email and not phone:
         return Response({"detail": "Donne ton e-mail ou ton numéro pour qu'on puisse te répondre."}, status=400)
     if len(message) < 10:

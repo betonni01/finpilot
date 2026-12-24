@@ -203,7 +203,8 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
     if (initialText) { setText(initialText); handle(initialText); }
     else if (woke) {
       // « Pito » : il répond comme un assistant de téléphone, puis écoute la demande.
-      const first = (s.settings.userName || activeProfile().name || '').trim().split(/\s+/)[0];
+      const pn = activeProfile().name;
+      const first = (s.settings.userName || (pn !== 'Mon profil' && pn !== 'Nouveau' ? pn : '') || '').trim().split(/\s+/)[0];
       const hello = `Oui${first ? `, ${first}` : ''} ? Je t'écoute.`;
       setGreeting(hello);
       (async () => { await say(hello); if (micSupported()) start(); })();

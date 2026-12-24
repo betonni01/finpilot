@@ -7,7 +7,7 @@ import { db } from '../db/db';
 import { Badge, Button, Card, Field, Input, SecretInput, Tabs, cx, useUI } from '../ui/ui';
 import { LegalSheet } from '../ui/Legal';
 import { refreshMe, api, changePassword, confirmPasswordReset, connect, defaultServer, disconnect, KeyMismatch, passwordProof, requestPasswordReset, serverInfo, syncNow, updateSyncConfig, type ServerInfo, type SyncConfig } from '../sync/sync';
-import { loginError, passwordError } from '../sync/identity';
+import { loginError, newLoginError, passwordError } from '../sync/identity';
 import { disablePush, enablePush, pushSupported, scheduleReminders } from '../sync/push';
 import { changeVaultPass, lockVault, unlockVault, vaultKind } from '../db/vault';
 import { isVaultOn } from '../db/secure';
@@ -92,7 +92,7 @@ export function ConnectForm({ prev, join, onDone, onSwitch, title, screen }: { p
   const needInvite = create && info?.registration === 'invite' && !info.first_user;
   const closed = create && info?.registration === 'closed' && !info.first_user;
   async function go(extra: { oldSecret?: string; restart?: boolean } = {}) {
-    const bad = loginError(login) ?? (create ? passwordError(password) : null);
+    const bad = (create ? newLoginError(login) : loginError(login)) ?? (create ? passwordError(password) : null);
     if (bad) return ui.toast(bad, 'err');
     setBusy(true); setErr('');
     try {

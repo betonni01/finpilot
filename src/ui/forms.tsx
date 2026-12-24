@@ -17,6 +17,9 @@ export const FREQ_LABEL: Record<Freq, string> = { once: 'Une seule fois', daily:
 export const RULE_KIND_LABEL: Record<RuleKind, string> = { income: 'Revenu', expense: 'Facture ou dépense', saving: 'Épargne programmée', debt_repay: 'Remboursement de dette', loan_back: 'Remboursement attendu', transfer: 'Transfert' };
 export const METHODS = ['Carte bancaire', 'Virement', 'Prélèvement', 'Espèces', 'Mobile money', 'Chèque', 'Autre'].map((m) => ({ value: m, label: m }));
 
+/** Catégories les plus courantes au Bénin, montrées en premier tant qu'on n'a pas d'habitudes. */
+const COMMON_CATS = ['courses', 'deplacements', 'telephone', 'restaurants', 'electricite', 'eau', 'loyer', 'sante', 'carburant', 'cotisations', 'aide-familiale', 'divers', 'salaire', 'commerce', 'prestations', 'freelance', 'dons-recus', 'remb-recu'];
+
 export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; onClose: () => void; initial?: Partial<Tx>; onDelete?: () => void }) {
   const { s, L, main } = useData();
   const o = useOptions();
@@ -73,7 +76,9 @@ export function TxForm({ open, onClose, initial, onDelete }: { open: boolean; on
     const want = kind === 'income' ? 'income' : 'expense';
     const used = new Map<string, number>();
     for (const x of s.txs.slice(-400)) if (x.categoryId && x.kind === kind) used.set(x.categoryId, (used.get(x.categoryId) ?? 0) + 1);
-    return s.categories.filter((c) => !c.archived && (c.kind === want || c.kind === 'both')).sort((a, b) => (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0)).slice(0, 10);
+    // Compte neuf : les catégories du quotidien d'abord (sinon l'ordre alphabétique montrait « Abonnement transport », « Assurance »… et cachait Courses).
+    const rank = (id: string) => { const i = COMMON_CATS.indexOf(id); return i < 0 ? 99 : i; };
+    return s.categories.filter((c) => !c.archived && (c.kind === want || c.kind === 'both')).sort((a, b) => (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0) || rank(a.id) - rank(b.id)).slice(0, 10);
   }, [s.categories, s.txs, kind]);
   const debtsForKind = o.debts.filter((d) => { const debt = s.debts.find((x) => x.id === d.value); return kind === 'debt_borrow' || kind === 'debt_repay' ? debt?.direction === 'dette' : debt?.direction === 'creance'; });
 
@@ -239,7 +244,7 @@ export function RuleForm({ open, onClose, initial }: { open: boolean; onClose: (
           <Field label="Montant"><MoneyInput value={r.amount ?? null} onChange={(v) => set({ amount: v ?? 0 })} currency={cur} /></Field>
           <Field label={k === 'income' || k === 'loan_back' ? 'Compte crédité' : 'Compte débité'}><Select value={r.accountId ?? ''} onChange={(e) => set({ accountId: e.target.value })} options={o.accounts} /></Field>
         </div>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <Field label="Fréquence"><Select value={r.freq} onChange={(e) => set({ freq: e.target.value as Freq })} options={(Object.keys(FREQ_LABEL) as Freq[]).map((f) => ({ value: f, label: FREQ_LABEL[f] }))} /></Field>
           <Field label={r.freq === 'once' ? 'Date prévue' : 'Première échéance'}><Input type="date" value={r.startDate ?? ''} onChange={(e) => set({ startDate: e.target.value })} /></Field>
           <Field label="Fin (optionnelle)"><Input type="date" disabled={r.freq === 'once'} value={r.endDate ?? ''} onChange={(e) => set({ endDate: e.target.value || null })} /></Field>

@@ -62,7 +62,10 @@ def registration_mode():
 
 def register_user(email, password, invite_code=""):
     """Crée le compte ou lève ValueError avec un message lisible."""
-    from .identity import is_email, is_phone, normalize_login
+    from .identity import is_email, is_phone, new_phone_error, normalize_login
+    bad = new_phone_error(email)
+    if bad:
+        raise ValueError(bad)
     email = normalize_login(email)
     phone = ""
     if is_phone(email):

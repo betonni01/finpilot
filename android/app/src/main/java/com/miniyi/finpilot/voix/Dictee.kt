@@ -37,6 +37,7 @@ class Dictee(private val a: Activity, private val send: (JSONObject) -> Unit) {
     fun abort(i: Int) { if (i == id) release() }
     fun pause() { paused = !shown; release(); }
     fun close() { release() }
+    override fun toString() = "écoute $id, google=${google != null}, local=${local != null}, écran=$shown, pause=$paused"
     /** On passe de Google à l'écoute hors ligne (et retour) quand l'écran s'éteint ou se rallume : la page relance aussitôt. */
     fun visible(v: Boolean) {
         shown = v

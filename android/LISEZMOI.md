@@ -12,7 +12,7 @@ arrive donc dans l'appli sans réinstallation. Les données de l'appli sont sép
 
 ## Compiler
 `./modele-voix.sh` une fois (41 Mo), puis `./gradlew testDebugUnitTest assembleDebug`.
-Version à installer : créer `signature.properties` (`fichier`, `alias`, `motdepasse`), puis `./gradlew assembleRelease`.
+Version à installer : `FINPILOT_SIGNATURE=<chemin>/signature.properties ./gradlew assembleRelease` (`fichier`, `alias`, `motdepasse` ; dossier `android-signature` des fichiers du projet).
 
 **Le dépôt est public : la clé de signature n'y va jamais.** Si elle est perdue, l'appli installée ne peut plus être mise à jour.
 

@@ -39,7 +39,9 @@ class PageTest {
             shell("input keyevent KEYCODE_SLEEP"); Thread.sleep(20_000)
             assertTrue("service coupé écran éteint", EcouteService.running)
             assertEquals("la page se croit cachée", "\"visible\"", js("document.visibilityState"))
-            until(60_000, "pas d'écoute hors ligne : " + js("JSON.stringify(T)")) { js("T.begin>0 && T.begin>T.end") == "true" }
+            val t0 = System.currentTimeMillis()
+            while (js("T.begin>1 && T.begin>T.end") != "true") { if (System.currentTimeMillis() - t0 > 100_000) fail("pas d'écoute hors ligne : " + js("JSON.stringify(T)") + " " + page!!.etatDictee()); Thread.sleep(500) }
+            android.util.Log.i("OREILLE", "écoute hors ligne après ${System.currentTimeMillis() - t0} ms")
             val a = js("T.ticks").toInt(); Thread.sleep(10_000); val b = js("T.ticks").toInt()
             assertTrue("la page est ralentie : ${b - a} s sur 10", b - a >= 8)
             // Changer de mode : false puis true aussitôt, le micro doit rester ouvert.

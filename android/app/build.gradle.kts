@@ -40,8 +40,8 @@ android {
     }
     buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    // Le modèle vocal est déjà compact ; il est copié tel quel au premier lancement.
-    androidResources { noCompress += listOf("mdl", "fst", "int", "raw") }
+    // Tout est compressé : le téléchargement coûte du forfait.
+    packaging { jniLibs.useLegacyPackaging = true }
 }
 kotlin { jvmToolchain(21); compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 

@@ -29,6 +29,7 @@ class EcouteService : Service() {
         } catch (_: Exception) { stopSelf(); return START_NOT_STICKY }
         if (lock == null) lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "finpilot:ecoute").apply { acquire(12 * 3600_000L) }
         running = true
+        Modele.get(this) {} // prêt avant que l'écran s'éteigne
         return START_NOT_STICKY
     }
     private fun notification(): Notification {

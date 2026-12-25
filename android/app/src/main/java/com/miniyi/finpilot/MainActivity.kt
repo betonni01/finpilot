@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
+    internal fun etatDictee() = dictee.toString()
     private var shown = false
     override fun onStart() { super.onStart(); shown = true; dictee.visible(true) }
     override fun onStop() { shown = false; dictee.visible(false); super.onStop() }

@@ -1,13 +1,14 @@
 /** Enregistre pour de vrai une action de Pito, une fois confirmée. Les mêmes fonctions que les formulaires de l'app. */
 import type { FlowEnv, FlowState } from '../engine/flow';
 import { dueRules, memberNext, myShare } from '../engine/flows';
+import { lastPay, paidOcc, unpaid } from '../engine/flowsMore';
 import { debtChanges, withCorrections } from '../engine/debtShare';
 import { normPhone } from '../engine/standing';
 import { fmt } from '../engine/money';
 import { norm } from '../engine/voice';
 import { nowIso, uid } from '../db/db';
 import { lockVault } from '../db/vault';
-import { cancelOccurrence, changeMainCurrency, convertBetween, createDebt, deleteAccount, deleteDebt, deleteTx, executeOccurrence, goalMovement, newTx, recordDebtPayment, remove, save, saveCotisation, updateSettings } from '../db/repo';
+import { cancelOccurrence, changeMainCurrency, convertBetween, createDebt, deleteAccount, deleteDebt, deleteTx, executeOccurrence, goalMovement, newTx, recordDebtPayment, remove, resetOccurrence, save, saveCotisation, updateSettings } from '../db/repo';
 import { getConfig, disconnect, pendingCount, syncNow } from '../sync/sync';
 import type { Account, Budget, Category, CotisPayment, Cotisation, Debt, Goal, Participant, Project, Rule, Wish } from '../engine/types';
 
@@ -41,7 +42,30 @@ export async function logout(everywhere = false) {
   lockVault();
 }
 
-export async function runFlow(st: FlowState, e: FlowEnv): Promise<void> {
+/** La famille ouverte sur ce téléphone, ou une phrase claire si elle manque. */
+async function home() {
+  const f = await import('../sync/family');
+  const key = await f.loadFamilyKey();
+  const { family } = await f.getFamily();
+  if (!key || !family) throw new Error('Tu n\'as pas encore de famille ouverte sur ce téléphone. Ouvre la page Famille pour la créer ou la rejoindre.');
+  f.readNames(key.key, family);
+  return { ...f, key: key.key, family, cur: family.currency, settings: f.readSettings(key.key, family.payload) };
+}
+/** Le membre de la famille qui porte ce prénom ; dans le doute, on ne touche à personne. */
+function kin(h: Awaited<ReturnType<typeof home>>, name: string): string {
+  const all = h.family.members.filter((m) => !m.owner);
+  const hits = all.filter((m) => norm(h.who(m.email)) === norm(name));
+  const near = hits.length ? hits : all.filter((m) => norm(h.who(m.email)).split(' ').includes(norm(name)));
+  if (near.length === 1) return near[0].email;
+  throw new Error(near.length ? `Il y a plusieurs « ${name} » dans ta famille. Fais-le depuis la page Famille.` : `Je ne trouve pas « ${name} » dans ta famille.${all.length ? ` Il y a : ${all.map((m) => h.who(m.email)).join(', ')}.` : ''}`);
+}
+const enablePhoneNotifications = async () => {
+  if (typeof Notification === 'undefined') throw new Error('Ce téléphone ne permet pas les notifications ici.');
+  if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') throw new Error('Le téléphone refuse les notifications. Autorise-les pour FinPilot dans les réglages du navigateur.');
+};
+
+/** Rend la page à ouvrir ensuite, quand l'action se termine ailleurs (fichier, suivi accepté). */
+export async function runFlow(st: FlowState, e: FlowEnv): Promise<string | void> {
   const d = st.data;
   const now = nowIso();
   const cur: string = d.currency ?? e.main;
@@ -68,10 +92,10 @@ export async function runFlow(st: FlowState, e: FlowEnv): Promise<void> {
       if (d.edit) {
         const old = e.s.txs.find((x) => x.id === d.txId)!;
         const to = old.toAccountId ? e.s.accounts.find((x) => x.id === old.toAccountId) : undefined;
-        await save('txs', { ...old, amount, accountId: a.id, label: d.label, categoryId: d.categoryId, date, payee: d.payee, origAmount: undefined, origCurrency: undefined, ...(to ? { toAmount: await convertBetween(amount, a.currency, to.currency) } : {}), updatedAt: now }, `Opération corrigée à la voix : ${d.label}`);
+        await save('txs', { ...old, amount, accountId: a.id, label: d.label, categoryId: d.categoryId, date, payee: d.payee, projectId: d.projectId ?? old.projectId, origAmount: undefined, origCurrency: undefined, ...(to ? { toAmount: await convertBetween(amount, a.currency, to.currency) } : {}), updatedAt: now }, `Opération corrigée à la voix : ${d.label}`);
         return;
       }
-      await save('txs', newTx({ kind: d.kind, amount, accountId: a.id, date, label: d.label, categoryId: d.categoryId, payee: d.payee, method: d.method, ...(cur !== a.currency ? { origAmount: d.amount, origCurrency: cur } : {}) }), `Opération dictée : ${d.label}`);
+      await save('txs', newTx({ kind: d.kind, amount, accountId: a.id, date, label: d.label, categoryId: d.categoryId, payee: d.payee, method: d.method, ...(d.projectId ? { projectId: d.projectId } : {}), ...(cur !== a.currency ? { origAmount: d.amount, origCurrency: cur } : {}) }), `Opération dictée : ${d.label}`);
       return;
     }
     case 'transfer': {
@@ -194,6 +218,135 @@ export async function runFlow(st: FlowState, e: FlowEnv): Promise<void> {
     case 'currency': return changeMainCurrency(d.cur);
     case 'logout': if (d.local) { lockVault(); return; } return logout(!!d.all);
     case 'remove': return removeTarget(d.what, d.targetId, e);
+    case 'txs':
+      for (const x of d.items) await runFlow({ ...st, id: 'tx', data: x }, e);
+      return;
+    case 'export': return `/transactions?${new URLSearchParams({ du: d.period.from, au: d.period.to, ...(d.kind ? { type: d.kind } : {}), fichier: d.fmt })}`;
+    case 'debtAdd': {
+      const old = e.s.debts.find((x) => x.id === d.debtId)!;
+      const add = await convertBetween(d.amount, cur, old.currency);
+      return runFlow({ ...st, id: 'debt', data: { edit: true, editId: old.id, person: old.person, amount: old.initialAmount + add, currency: old.currency, dueDate: old.dueDate, label: old.label, reason: 'Montant ajouté' } }, e);
+    }
+    case 'debtShare': {
+      const { enableDebtShare, inviteDebtor } = await import('../sync/debts');
+      const old = e.s.debts.find((x) => x.id === d.debtId)!;
+      const phone = d.phone ? normPhone(d.phone) ?? undefined : old.phone;
+      if (!phone) throw new Error('Ce numéro n\'a pas l\'air complet. Redis-le avec ses dix chiffres.');
+      await enableDebtShare({ ...old, phone });
+      await inviteDebtor(old.id);
+      return;
+    }
+    case 'ruleUndo': {
+      const r = e.s.rules.find((x) => x.id === d.ruleId)!;
+      const o = paidOcc(r.id, e)!;
+      const paid = e.s.txs.filter((x) => x.ruleId === r.id && x.occurrenceDate === o.date);
+      if (paid.length) for (const x of paid) await deleteTx(x);
+      else await resetOccurrence(r, o.date);
+      return;
+    }
+    case 'accountName': { const a = e.s.accounts.find((x) => x.id === d.accountId)!; await save('accounts', { ...a, name: d.name, updatedAt: now }, `Compte renommé : ${d.name}`); return; }
+    case 'categoryName': { const c = e.s.categories.find((x) => x.id === d.categoryId)!; await save('categories', { ...c, name: d.name }, `Catégorie renommée : ${d.name}`); return; }
+    case 'projectEdit': {
+      const p = e.s.projects.find((x) => x.id === d.editId)!;
+      await save('projects', { ...p, name: d.name, budget: d.amount ? await convertBetween(d.amount, cur, p.currency) : p.budget, endDate: d.endDate ?? null, status: d.status }, `Projet modifié à la voix : ${d.name}`);
+      return;
+    }
+    case 'projectPhase': {
+      const p = e.s.projects.find((x) => x.id === d.projectId)!;
+      await save('projects', { ...p, phases: [...p.phases, { id: uid(), name: d.name, budget: d.amount ? await convertBetween(d.amount, cur, p.currency) : 0, done: false }] }, `Étape ajoutée : ${d.name}`);
+      return;
+    }
+    case 'wishEdit': { const w = e.s.wishes.find((x) => x.id === d.wishId)!; await save('wishes', { ...w, price: await convertBetween(d.amount, cur, w.currency) }, 'Prix modifié à la voix'); return; }
+    case 'wishBought': {
+      const w = e.s.wishes.find((x) => x.id === d.wishId)!;
+      const a = await accountFor(d.accountId, e);
+      await save('txs', newTx({ kind: 'expense', amount: await convertBetween(d.amount ?? w.price, d.amount ? cur : w.currency, a.currency), accountId: a.id, date, label: w.name, categoryId: 'divers' }), `Achat : ${w.name}`);
+      await save('wishes', { ...w, status: 'achete' }, `Envie achetée : ${w.name}`);
+      return;
+    }
+    case 'cotisEdit': {
+      const c = e.s.cotisations.find((x) => x.id === d.editId)!;
+      const next: Cotisation = { ...c, name: d.name, amount: await convertBetween(d.amount, cur, c.currency), freq: d.freq };
+      await saveCotisation(next, e.s.rules.some((r) => r.cotisationId === c.id && r.active));
+      return publish(next);
+    }
+    case 'cotisKick': {
+      const c = e.s.cotisations.find((x) => x.id === d.cotisId)!;
+      const next: Cotisation = { ...c, participants: c.participants.filter((p) => p.id !== d.memberId) };
+      await save('cotisations', next, `Membre retiré : ${c.participants.find((p) => p.id === d.memberId)?.name}`);
+      return publish(next);
+    }
+    case 'cotisPhone': {
+      const c = e.s.cotisations.find((x) => x.id === d.cotisId)!;
+      const phone = normPhone(d.phone);
+      if (!phone) throw new Error('Ce numéro n\'a pas l\'air complet. Redis-le avec ses dix chiffres.');
+      const next: Cotisation = { ...c, participants: c.participants.map((p) => (p.id === d.memberId ? { ...p, phone } : p)) };
+      await save('cotisations', next, 'Numéro d\'un membre enregistré');
+      return publish(next);
+    }
+    case 'cotisUnpay': { await remove('cotisPayments', lastPay(d, e)!.id, 'Versement annulé à la voix'); return publish(e.s.cotisations.find((x) => x.id === d.cotisId)!); }
+    case 'cotisAll': {
+      const c = e.s.cotisations.find((x) => x.id === d.cotisId)!;
+      for (const x of unpaid(c, e)) if (x.p.id !== c.myParticipantId) await save('cotisPayments', { id: uid(), cotisationId: c.id, participantId: x.p.id, period: x.next!.period, amount: x.next!.amount, date, note: NOTE } as CotisPayment, `Versement de ${x.p.name}`);
+      return publish(c);
+    }
+    case 'cotisInvite': {
+      const { enableShare, inviteMembers } = await import('../sync/tontine');
+      const c = e.s.cotisations.find((x) => x.id === d.cotisId)!;
+      await enableShare(c);
+      if (!(await inviteMembers(c.id))) throw new Error('Le suivi est ouvert, mais aucune nouvelle invitation n\'est partie : ces membres sont déjà invités, ou la connexion a coupé.');
+      return;
+    }
+    case 'famGive': {
+      const h = await home();
+      const to = h.cur || e.main;
+      const holder = h.settings?.collect?.holder;
+      await h.addEntry(h.key, { kind: 'apport', label: 'Apport', amount: await convertBetween(d.amount, cur, to), currency: to, date, period: date.slice(0, 7), ...(holder && holder !== h.family.me ? { status: 'declared' as const } : {}) });
+      return;
+    }
+    case 'famBudget': {
+      const h = await home();
+      const to = h.cur || e.main;
+      await h.saveSettings(h.key, { ...(h.settings ?? { currency: to }), currency: to, budget: await convertBetween(d.amount, cur, to) });
+      return;
+    }
+    case 'famLimit': {
+      const h = await home();
+      const login = kin(h, d.person);
+      await h.saveLimits({ ...(h.family.limits ?? {}), [login]: Math.round(await convertBetween(d.amount, cur, h.cur || e.main)) }, { ...(h.family.limit_periods ?? {}), [login]: d.per ?? 'day' });
+      return;
+    }
+    case 'famKick': { const h = await home(); await h.uninvite(kin(h, d.person)); return; }
+    case 'famPause': { const h = await home(); await h.suspendFamily(true); return; }
+    case 'inbox': {
+      const { loadInbox, dropInvite } = await import('../sync/mailbox');
+      const all = await loadInbox();
+      if (!all.length) throw new Error('Tu n\'as aucune invitation en attente.');
+      if (all.length > 1) return '/invitations';
+      const r = all[0];
+      if (!d.yes) { await dropInvite(r.inboxId); return; }
+      const { fetchShare } = await import('../sync/tontine');
+      const board = await fetchShare(r.id, r.key);
+      if (!board.owner && board.mySeat !== r.seat) { const { claimSeat } = await import('../sync/board'); await claimSeat(r.id, r.seat); }
+      await dropInvite(r.inboxId);
+      return `/suivi/${r.id}/${r.key}`;
+    }
+    case 'support': {
+      const { api } = await import('../sync/sync');
+      const f = new FormData();
+      f.set('body', d.text); f.set('category', 'autre');
+      await api('/support/tickets/', { method: 'POST', body: f });
+      return;
+    }
+    case 'rate': {
+      const old = e.s.rates.find((r) => r.currency === d.cur);
+      const rate = Number(d.value);
+      await save('rates', { id: d.cur, currency: d.cur, rate, updatedAt: now, history: [...(old?.history ?? []), { at: now, rate }].slice(-60) }, `Taux ${d.cur} changé à la voix`);
+      return;
+    }
+    case 'reminder': return updateSettings({ reminderDays: Number(d.days) }, 'Rappel des échéances changé à la voix');
+    case 'notif': if (d.on) await enablePhoneNotifications(); return updateSettings({ notifications: !!d.on }, 'Notifications changées à la voix');
+    case 'budgetAlert': return updateSettings({ budgetAlerts: [Number(d.pct), ...(Number(d.pct) < 100 ? [100] : [])] }, 'Alerte de budget changée à la voix');
     default: throw new Error('Je ne sais pas encore faire ça.');
   }
 }
@@ -216,6 +369,8 @@ async function removeTarget(what: string, id: string, e: FlowEnv): Promise<void>
     case 'skip': { const p = dueRules(e).find((x) => x.rule.id === id)!; return cancelOccurrence(p.rule, p.date, NOTE); }
     case 'project': { const p = by(e.s.projects); await save('projects', { ...p, archived: true }, `Projet archivé : ${p.name}`); return; }
     case 'wish': { const w = by(e.s.wishes); await save('wishes', { ...w, status: 'abandonne' }, `Envie retirée : ${w.name}`); return; }
+    case 'category': { const c = by(e.s.categories); await save('categories', { ...c, archived: true }, `Catégorie archivée : ${c.name}`); return; }
+    case 'resume': { const r = by(e.s.rules); await save('rules', { ...r, active: true, updatedAt: nowIso() }, `Repris : ${r.label}`); return; }
     case 'tx': return deleteTx(by(e.s.txs));
   }
 }

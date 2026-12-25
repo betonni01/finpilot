@@ -1,3 +1,5 @@
+import { unclear } from './unclear';
+import { askManage } from './manage';
 import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_FR, monthLabel, monthsBetween, parts, startOfMonth, type DStr } from './date';
 import { convert, fmt, parseAmount, toMinor } from './money';
 import { answerApp } from './appguide';
@@ -18,6 +20,8 @@ export interface Answer {
   suggestions?: string[];
   /** la réponse dépend des opérations récentes : prévenir si rien n'a été noté depuis longtemps */
   fresh?: boolean;
+  /** la demande n'a pas été comprise : rien n'a été fait */
+  unknown?: boolean;
 }
 
 /** Idées de questions : montrées au départ, et proposées quand une question n'est pas comprise. */
@@ -187,7 +191,11 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
   }
 
   // 0. Questions plus fines (plus grosse dépense, combien de fois, objectifs, dettes, budgets, « et si »…)
-  const rich = askRich(L, question);
+  const run = askManage(L, question);
+  if (run) return run;
+  const respect = /\b(?:respecte|depasse|tiens|dans)\b.*\bbudget\b/.test(q) && !/\?.*\bsi\b/.test(q) ? question.replace(/^.*?\bbudget\b/i, 'combien il me reste sur mon budget') : question;
+  if (/^(?:lis|dis|donne|montre)[a-z ]*\b(?:notifications?|alertes?|rappels?)\b/.test(q)) return ask(L, 'qu\'est-ce que je dois payer cette semaine ?');
+  const rich = askRich(L, respect);
   if (rich) return rich;
 
   // 1. Achat
@@ -353,15 +361,9 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
   const about = answerApp(L, question, 'topic');
   if (about) return about;
 
-  const heard = question.replace(/\s+/g, ' ').trim().slice(0, 120);
-  return {
-    text: [
-      `Je n'ai pas compris « ${heard} ».`,
-      'Tu voulais peut-être demander :',
-    ],
-    level: 'info',
-    suggestions: suggestionsFor(question),
-  };
+  const u = unclear(question);
+  // Rien reconnu : des questions proches des mots entendus valent mieux qu'une liste fixe.
+  return u.text[0].startsWith("Je n'ai pas compris") ? { ...u, suggestions: suggestionsFor(q) } : u;
 }
 
 /** Une seule phrase à lire : la suivante peut alors être posée sans reparler de la précédente. */

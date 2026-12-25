@@ -5,20 +5,21 @@ import { Mic, Square, Send, Check, X, Pencil, Volume2, VolumeX, RotateCcw } from
 import { useData } from '../state';
 import { Button, Modal, cx, useUI, Badge } from '../ui/ui';
 import { TxForm } from '../ui/forms';
+import { endOfTalk } from '../engine/endPhrase';
 import { ask, linesToSpeak, type Answer } from '../engine/assistant';
 import { pickHeard, stripEcho, YES } from '../engine/voice';
-import { answer as answerFlow, askText, confirm, defOf, pickAnswer, rows, say as sayOf, turn, type FlowEnv, type FlowState, type Turn } from '../engine/flow';
+import { answer as answerFlow, askText, confirm, defOf, pickAnswer, answersNow, rows, say as sayOf, turn, type FlowEnv, type FlowState, type Turn } from '../engine/flow';
 import { route, type Routed } from '../engine/flows';
 import { plain } from '../engine/spoken';
 import { fmt } from '../engine/money';
 import { updateSettings } from '../db/repo';
 import { lockVault } from '../db/vault';
 import { getConfig, syncNow } from '../sync/sync';
-import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, startWake, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
+import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, startWake, type Until, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
 import { checkVoice, loadVoiceModel, PHRASE, record, voiceLockOn, type Recording } from './voiceprint';
 import { runFlow } from './actions';
 import { enableWake } from './WakeInvite';
-import { activeProfile } from '../db/profiles';
+import { activeProfile, showPicker } from '../db/profiles';
 import type { Tx } from '../engine/types';
 
 const Ctx = createContext<{ open: (text?: string) => void; supported: boolean; awake: boolean; /** la feuille de Pito est ouverte */ opened: boolean }>({ open: () => {}, supported: false, awake: false, opened: false });
@@ -97,7 +98,18 @@ export function MicButton({ className, size = 20, label }: { className?: string;
 }
 
 /** Ce qu'on attend de la personne à la voix. */
-type Mode = 'free' | 'flow' | 'more';
+type Mode = 'free' | 'flow' | 'more' | 'asleep';
+/** Rappelle à voix haute la phrase de fin, les premières fois seulement. */
+function teachEnd(): string {
+  try { const n = Number(localStorage.getItem('finpilot-end-said') || 0); if (n >= 3) return ''; localStorage.setItem('finpilot-end-said', String(n + 1)); return ' Dis « j\'ai fini » quand tu as terminé.'; } catch { return ''; }
+}
+const YES_ONLY = /^(?:oui|ouvre|ouvre la page)$/;
+/** La réponse à la question en cours est-elle déjà claire ? */
+function heardAnswer(t: string, f: Turn, e: FlowEnv): boolean {
+  const p = plain(t);
+  if (f.stage === 'confirm') return /^(?:oui|ouais|ok|d'accord|je confirme|confirme|vas y|c'est bon|annule|non)$/.test(p);
+  return f.stage === 'ask' && !!f.slot && f.slot.kind !== 'text' && f.slot.kind !== 'person' && answersNow(f.st, t, e);
+}
 const BYE = /^(?:non|nan|rien|c'est (?:bon|tout|fini)|ca va|merci|non merci|au revoir|ok|d'accord|termine|a plus|a bientot)(?:\s+(?:merci|pito|c'est (?:bon|tout)|rien|ca va|rien d'autre))*$/;
 
 function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initialText?: string; woke?: boolean }) {
@@ -137,7 +149,10 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   const silences = useRef(0);
   const epoch = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const startRef = useRef<(m?: Mode) => void>(() => {});
+  const startRef = useRef<(m?: Mode, seed?: string) => void>(() => {});
+  /** l'écoute en cours attend « j'ai fini » */
+  const [untilEnd, setUntilEnd] = useState(false);
+  const kept = useRef('');
   const busy = useRef(false);
   // Verrou par la voix : sons de la conversation (écoute sur l'appareil seulement) et dernière vérification réussie.
   const lockOn = useRef(false);
@@ -155,14 +170,25 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   }, [prefs]);
 
   // ---------------------------------------------------------------- écoute
-  const start = useCallback((m: Mode = 'free') => {
+  /** Une demande va jusqu'à « j'ai fini ». Une réponse courte à une question de Pito (oui, un nom, un montant) finit d'elle-même. */
+  const untilOf = (m: Mode, seed?: string): Until => {
+    const f = m === 'flow' ? flowRef.current : null;
+    if (m === 'asleep') return { complete: (t) => YES.test(plain(t)) || BYE.test(plain(t)) || /^(?:non|pas encore|attends?)$/.test(plain(t)) };
+    if (m === 'more') return { end: true, complete: (t) => BYE.test(plain(t)) || YES_ONLY.test(plain(t)) };
+    if (!f) return { end: true, seed };
+    if (f.stage === 'ask' && f.slot && (f.slot.kind === 'names' || (f.slot.kind === 'text' && /message/i.test(f.slot.label)))) return { end: true };
+    return { complete: (t) => heardAnswer(t, f, envRef.current) };
+  };
+  const start = useCallback((m: Mode = 'free', seed?: string) => {
     if (!prefs || !micSupported()) return;
     cancelLater();
     const mine = ++epoch.current;
     stopSpeaking();
     listener.current?.abort();
     mode.current = m;
-    setErr(''); setPartial('');
+    setErr(''); setPartial(seed ?? '');
+    const until = untilOf(m, seed);
+    setUntilEnd(!!until.end);
     const arm = () => {
       if (epoch.current !== mine) return;
       listener.current = listen(prefs, {
@@ -175,11 +201,13 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
           if (st === 'listening') { setPhase('listening'); setHint(''); setLoadPct(null); }
         },
         onLevel: setLevel,
+        onAsleep: (t) => { if (epoch.current === mine) asleep(t); },
         onAudio: (x) => { if (lockOn.current) audios.current.push(x); },
         onFinal: (heard, alternatives) => {
           setPartial(''); setLoadPct(null);
           window.dispatchEvent(new Event('finpilot-activity'));
           const f = m === 'flow' ? flowRef.current : null;
+          if (m === 'asleep') { heardRef.current(heard, m); return; }
           // Le téléphone a hésité : on garde la proposition qui répond à la question, ou qui a du sens.
           const t = !alternatives ? heard : f ? pickAnswer(alternatives, f.st, envRef.current) : m === 'more' ? heard : pickHeard(alternatives, voiceCtx());
           const fresh = f ? answerEcho(t, spokenRef.current) : stripEcho(t, spokenRef.current);
@@ -196,6 +224,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
           if (!msg) return;
           setLoadPct(null);
           const silent = /rien entendu|rien compris/i.test(msg);
+          if (m === 'asleep' && silent) { setPhase('idle'); setText(kept.current); setErr('J\'ai gardé ce que tu as dit. Touche « Envoyer », ou le micro pour continuer.'); return; }
           // Appelé par son nom mais rien demandé ensuite : il se retire sans message d'erreur, comme un assistant de téléphone.
           if (wokeIdle.current && silent) { onClose(); return; }
           if (m === 'more' && silent) { if (flowRef.current) setPhase('idle'); else onClose(); return; }
@@ -203,13 +232,22 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
           if (followUp.current && silent) { followUp.current = false; setErr(''); setPhase('idle'); return; }
           setErr(msg); setPhase(flowRef.current ? 'idle' : 'error');
         },
-      });
+      }, until);
     };
     // Laisse retomber le haut-parleur avant de rouvrir le micro, sinon la question suivante est l'ancienne réponse.
     if (spokenRef.current) later.current = setTimeout(arm, 320);
     else arm();
   }, [prefs]); // eslint-disable-line
   startRef.current = start;
+
+  /** Plus un mot depuis une minute : rien n'est fait, le texte est gardé et Pito demande si c'est fini. */
+  async function asleep(t: string) {
+    const mine = ++epoch.current;
+    listener.current?.abort();
+    kept.current = t; setPartial(t); setPhase('idle');
+    await say('Tu as fini ?');
+    if (epoch.current === mine) startRef.current('asleep');
+  }
 
   /** Pas de réponse à une question : il la repose une fois, puis attend sans insister. */
   async function unheard() {
@@ -229,14 +267,16 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   }, []);
   useEffect(() => {
     if (!prefs) return;
-    if (initialText) { setText(initialText); handle(initialText, !!woke); }
+    // Appelé par son nom avec un début de phrase : il écoute la suite, jusqu'à « j'ai fini ».
+    if (initialText && woke && micSupported()) { const done = endOfTalk(initialText); if (done) { setText(done); handle(done, true); } else start('free', initialText); }
+    else if (initialText) { setText(initialText); handle(initialText, !!woke); }
     else if (woke) {
       // « Pito » : il répond comme un assistant de téléphone, puis écoute la demande.
       const pn = activeProfile().name;
       const first = (s.settings.userName || (pn !== 'Mon profil' && pn !== 'Nouveau' ? pn : '') || '').trim().split(/\s+/)[0];
       const hello = `Oui${first ? `, ${first}` : ''} ? Je t'écoute.`;
       setGreeting(hello);
-      (async () => { await say(hello); if (micSupported()) start(); })();
+      (async () => { await say(hello + teachEnd()); if (micSupported()) start(); })();
     }
     else if (micSupported()) start();
     else { setErr("La reconnaissance vocale n'est pas disponible ici : écris ta demande ci-dessous."); setPhase('error'); }
@@ -255,6 +295,12 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
       setAnswer(null); setFlow(null); setHandOff(r.hand); setPhase('idle');
       await say(toSpoken([r.hand.say]));
       return;
+    }
+    if (r.cant || r.lost) {
+      // Deux réponses bien différentes : « je ne peux pas » (compris) et « je n'ai pas compris ».
+      const a: Answer = r.lost ?? { text: [r.cant!], level: 'info' };
+      setFlow(null); setAnswer(a); setPhase('answer');
+      return listenAfter(toSpoken(linesToSpeak({ ...a, text: a.text.slice(0, 2) })));
     }
     if (r.flow) return open(r.flow);
     const intent = r.intent!;
@@ -277,8 +323,12 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
       await say('Même réponse qu\'à l\'instant. Pose une question différente.');
       return;
     }
+    await listenAfter(said, a.level === 'risque' || a.level === 'tendu' ? 'serious' : 'normal');
+  }
+  /** Dit la réponse, puis rouvre le micro pour la suite. */
+  async function listenAfter(said: string, tone: Tone = 'normal') {
     const mine = epoch.current;
-    await say(said, a.level === 'risque' || a.level === 'tendu' ? 'serious' : 'normal');
+    await say(said, tone);
     if (epoch.current !== mine) return;
     followUp.current = true;
     later.current = setTimeout(() => { later.current = null; if (epoch.current === mine) startRef.current(); }, 280);
@@ -286,6 +336,29 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
 
   async function command(c: NonNullable<Routed['cmd']>) {
     setPhase('idle');
+    if (c === 'close') { onClose(); return; }
+    if (c === 'back') { onClose(); nav(-1); return; }
+    if (c === 'profile') { await say('Choisis le profil.'); showPicker(); return; }
+    if (c === 'wakeOn' || c === 'wakeOff') {
+      try { if (c === 'wakeOn') await enableWake(); else await setVoicePrefs({ wake: false }); } catch (e) { const m = (e as Error).message; setErr(m); await say(m); return; }
+      const m = c === 'wakeOn' ? `C'est activé. Dis « ${ASSISTANT_NAME} » quand tu veux.` : 'D\'accord, je n\'écoute plus mon nom.';
+      ui.toast(m); await say(m); onClose(); return;
+    }
+    if (c === 'faster' || c === 'slower') {
+      const rate = Math.min(1.6, Math.max(0.6, Math.round(((prefs?.rate ?? 1) + (c === 'faster' ? 0.2 : -0.2)) * 10) / 10));
+      await setVoicePrefs({ rate });
+      if (prefs) { setPrefs({ ...prefs, rate }); await speak(c === 'faster' ? 'Je parle plus vite, comme ça.' : 'Je parle plus lentement, comme ça.', { ...prefs, rate }); }
+      onClose(); return;
+    }
+    if (c === 'rates' || c === 'read') {
+      try {
+        if (c === 'rates') { const { refreshRates } = await import('../db/rates'); await refreshRates(true); }
+        else { const { listNotices, markNotice } = await import('../sync/board'); for (const n of await listNotices()) await markNotice(n.id); }
+        const m = c === 'rates' ? 'Les taux de change sont à jour.' : 'Tes notifications sont marquées comme lues.';
+        ui.toast(m); await say(m); onClose();
+      } catch (e) { const m = `Ça n'a pas marché : ${(e as Error).message}`; setErr(m); await say(m); }
+      return;
+    }
     if (c === 'lock') { await say('Je verrouille l\'application.'); onClose(); lockVault(); return; }
     if (c === 'discreet' || c === 'aloud') { await setVoicePrefs({ discreet: c === 'discreet' }); await say(c === 'discreet' ? 'D\'accord. Je ne dis plus tes montants à voix haute.' : 'Je dis de nouveau les montants.'); onClose(); return; }
     if (c === 'mute' || c === 'unmute') {
@@ -345,6 +418,12 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   }
 
   heardRef.current = (t, m) => {
+    if (m === 'asleep') {
+      const p = plain(t);
+      const all = kept.current;
+      if (YES.test(p) || endOfTalk(t) !== null || BYE.test(p) && !/^(?:non|nan)\b/.test(p)) { heardRef.current(all, flowRef.current ? 'flow' : 'free'); return; }
+      start('free', /^(?:non|nan|pas encore|attends?)$/.test(p) ? all : `${all} ${t}`); return;
+    }
     setText(t);
     if (m === 'flow' && flowRef.current) { reply(t, true); return; }
     if (m === 'more' && flowRef.current && YES.test(plain(t))) { nav(gateRef.current ?? defOf(flowRef.current.st).page); onClose(); return; }
@@ -400,11 +479,12 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
       const out = f.st.id === 'logout';
       if (out) await say(f.st.data.local ? 'Je verrouille l\'application. À bientôt !' : 'Je te déconnecte. À bientôt !');
       setPhase('processing'); setHint('J\'enregistre…');
-      await runFlow(f.st, envRef.current);
+      const page = await runFlow(f.st, envRef.current);
       const done = sayOf(def.done, f.st.data, envRef.current);
       ui.toast(done);
       setFlow(null); setHint(''); setPhase('idle');
       if (out) { onClose(); return; }
+      if (page) { say(toSpoken([done])); nav(page); onClose(); return; }
       setFinished(done);
       busy.current = false;
       const mine = ++epoch.current;
@@ -461,6 +541,10 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
               {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-500">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}
+            {listening && untilEnd && !signing && <>
+              <p className="text-center text-sm font-medium text-slate-600 dark:text-slate-300">Prends ton temps. Dis « j'ai fini » ou « c'est tout » quand tu as terminé.</p>
+              {partial && <Button variant="primary" icon={<Check size={16} />} onClick={() => listener.current?.stop()}>J'ai fini</Button>}
+            </>}
           </div>
 
           {err && <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{err}</div>}

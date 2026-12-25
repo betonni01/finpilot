@@ -30,7 +30,7 @@ export default function Assistant() {
     if (r.flow || r.cmd || r.hand) { open(text); setQ(''); return; }
     // La dernière réponse dit de quoi on parlait : « et le mois dernier ? » s'y rattache.
     const prev = [...msgs].reverse().find((m) => m.role === 'bot')?.a?.ctx;
-    const a = ask(L, text, prev, historyFloor(plan, L.ref));
+    const a: Answer = r.lost ?? (r.cant ? { text: [r.cant], level: 'info' } : ask(L, text, prev, historyFloor(plan, L.ref)));
     setMsgs((m) => [...m, { role: 'user', text }, { role: 'bot', a }]);
     setQ('');
   };

@@ -382,7 +382,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   if (/^(?:simule|simuler|fais une simulation|et si j'achete|et si j'achetais|si j'achete|si j'achetais)/.test(t)) {
     if (!amt) return { type: 'incomplete', text: original, missing: 'le prix' };
     const obj = t.match(/\b(?:un|une|des|le|la|l')\s+([\p{L}' -]{2,40}?)\s+(?:a|de|pour|qui coute)\b/u)?.[1];
-    const n = t.match(/en (\d+) fois/);
+    const n = t.match(/(?:en|sur|pendant) (\d+) (?:fois|mois)/);
     return { type: 'simulate', label: obj ? nice(original, obj.trim()) : 'Achat', amount: money(amt.currency, amt.value), currency: amt.currency, installments: n ? Number(n[1]) : undefined };
   }
 
@@ -443,7 +443,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   // Opérations : revenu ou dépense
   // « Maman m'a envoyé… », « un client m'a payé… » : de l'argent reçu, même si le verbe est « payer » ou « envoyer ».
   const givenToMe = /\bm'a (?:envoye|donne|paye|vire|verse|transfere|fait un depot)\b|\bon m'a (?:donne|paye|vire|envoye)\b/.test(t);
-  const income = givenToMe || (/\b(?:recu|recus|recue|touche|gagne|encaisse|vendu|vente|benefice)\b|salaire|rentree d'argent|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t));
+  const income = givenToMe || (/\b(?:recu|recus|recue|touche|gagne|encaisse|vendu|ventes?|recettes?|benefice)\b|salaire|rentree d'argent|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t));
   const expense = /\b(?:depense|depenses|paye|payee|achete|achetee|regle|claque|pris|mis|envoye|cotise|donne|mange|bu|achat|facture|frais|perdu|vole|egare)\b|^(?:ajoute|ajouter|note|noter|enregistre|enregistrer)\b/.test(t);
   // Sans verbe (« zém 300 », « facture SONEB 4 000 ») : une dépense si le mot dit clairement ce que c'est.
   const bare = !income && !expense && amt ? guessCategory(t, ctx.categories, 'expense') : undefined;

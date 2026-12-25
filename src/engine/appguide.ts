@@ -120,7 +120,7 @@ export function answerApp(L: Ledger, qRaw: string, scope: 'entity' | 'topic' = '
     { re: /taux|devises?|parite|conversion/, to: '/parametres', label: 'Devises', explain: `La devise principale est ${L.main}. Un taux manquant compte pour zéro dans les totaux : il se met à jour dans Paramètres.`, data: () => rates(L) },
     { re: /seuil|reserve de securite/, to: '/parametres', label: 'Paramètres', explain: 'La réserve de sécurité est retirée du disponible, pour ne pas tout dépenser.', data: () => [`Réserve de sécurité : **${M(L.s.settings.safetyThreshold)}**. Verrouillage automatique : ${L.s.settings.autoLockMin ? L.s.settings.autoLockMin + ' min' : 'désactivé'}.`] },
     { re: /rappel|notification/, to: '/parametres', label: 'Paramètres', explain: 'Les rappels signalent les échéances à venir.', data: () => [`Rappels ${L.s.settings.notifications ? 'activés' : 'coupés'}, fenêtre de ${L.s.settings.reminderDays} jour(s).`] },
-    { re: /export|import|sauvegarde|restaur/, to: '/parametres', label: 'Paramètres', explain: 'Dans Paramètres, exporte une sauvegarde JSON (avec ou sans documents) et restaure-la sur un autre appareil. La phrase secrète reste nécessaire pour lire le coffre.' },
+    { re: /\bexport|\bimporte|sauvegarde|\brestaure[rz]?\b|restauration/, to: '/parametres', label: 'Paramètres', explain: 'Dans Paramètres, exporte une sauvegarde JSON (avec ou sans documents) et restaure-la sur un autre appareil. La phrase secrète reste nécessaire pour lire le coffre.' },
     { re: /document|justificatif|piece jointe|facture scan/, to: '/documents', label: 'Documents', explain: 'Les documents sont des justificatifs chiffrés, liés à une opération, une dette, un projet, une cotisation ou un objectif.' },
     { re: /journal|historique des modif|audit/, to: '/journal', label: 'Journal', explain: 'Le journal garde la trace des créations, modifications et suppressions sur cet appareil.' },
     { re: /simulation|simulateur|et si/, to: '/simulations', label: 'Simulations', explain: 'Une simulation teste un achat sans rien enregistrer. Dis « simule un téléphone à 900 euros en 3 fois ».' },
@@ -178,7 +178,7 @@ function budgets(L: Ledger, M: (n: number) => string): string[] {
   return list.slice(0, 4).map((b) => {
     const u = L.budgetUsage(b);
     const name = b.categoryId ? L.s.categories.find((c) => c.id === b.categoryId)?.name ?? 'Catégorie' : 'Budget global';
-    return `**${name}** : ${M(u.spent)} dépensés sur ${M(u.limit)} (${Math.round(u.pct * 100)} %), reste ${M(u.left)}.`;
+    return `Budget **${name}** : ${M(u.spent)} dépensés sur ${M(u.limit)} (${Math.round(u.pct * 100)} %), reste ${M(u.left)}.`;
   });
 }
 

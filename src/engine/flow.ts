@@ -40,6 +40,8 @@ export interface FlowDef {
   slots: Slot[];
   feature?: Feature;
   /** suppression, déconnexion : la voix est revérifiée à chaque fois */ danger?: boolean;
+  /** rien à corriger case par case : « non » abandonne */ noFix?: boolean;
+  /** calcule des cases à partir des autres (3 sacs à 5 000 chacun) */ derive?: (d: Data, e: FlowEnv) => Data | null;
   /** impossible pour l'instant : la raison */ block?: (d: Data, e: FlowEnv) => string | undefined;
   warn?: (d: Data, e: FlowEnv) => string | undefined;
   recap: (d: Data, e: FlowEnv) => string;
@@ -129,8 +131,12 @@ export function askText(x: Slot, st: FlowState, e: FlowEnv): string {
 
 /** Après chaque réponse : question suivante, blocage, ou récapitulatif. */
 export function turn(state: FlowState, e: FlowEnv, lead = '', fresh = false): Turn {
-  const st = settle(state, e);
+  let st = settle(state, e);
   const def = defOf(st);
+  // « Remboursement ou autre dépense ? » : la réponse mène à la bonne action.
+  if (st.data.alts && st.data.pick != null) return turn(st.data.alts[Number(st.data.pick)].st, e, '', true);
+  const more = def.derive?.(st.data, e);
+  if (more) st = { ...st, data: { ...st.data, ...more } };
   const L = (s: string) => (lead ? `${lead} ${s}` : s);
   if (st.data.unknown) return { st, say: L(st.data.unknown), stage: 'blocked' };
   const why = def.block?.(st.data, e);
@@ -242,7 +248,7 @@ export function confirm(st: FlowState, said: string, e: FlowEnv): Turn {
   if (fixed) return turn(fixed, e, 'D\'accord.');
   if (st.fix) return { st, say: 'Je n\'ai pas compris. Dis par exemple « le montant est 6 000 » ou « change la date ». Sinon, dis « annule ».', stage: 'fix' };
   if (NO.test(t)) {
-    if (defOf(st).danger && !defOf(st).load) return { st, say: 'D\'accord, je ne fais rien.', stage: 'cancel' };
+    if ((defOf(st).danger && !defOf(st).load) || defOf(st).noFix) return { st, say: 'D\'accord, je ne fais rien.', stage: 'cancel' };
     return { st: { ...st, fix: true }, say: 'D\'accord. Que veux-tu changer ? Par exemple « le montant est 6 000 ». Ou dis « annule ».', stage: 'fix' };
   }
   return { st, say: 'Je n\'ai pas compris. Dis « oui » pour confirmer, « non » pour corriger, ou « annule ».', stage: 'confirm' };
@@ -267,6 +273,12 @@ function shown(x: Slot, st: FlowState, e: FlowEnv): string | undefined {
   return String(v);
 }
 
+/** La phrase répond-elle déjà à la question en cours ? Sert à ne pas faire attendre après « cinq mille ». */
+export function answersNow(st: FlowState, said: string, e: FlowEnv): boolean {
+  const x = nextSlot(st, e);
+  const t = plain(said);
+  return CANCEL.test(t) || (!!x && (has(read(x, bits(said, e.ref, e.main, x.past), said, st, e, true)) || (!!x.optional && SKIP.test(t))));
+}
 /** Parmi ce que le téléphone croit avoir entendu, la proposition qui répond le mieux à la question en cours. */
 export function pickAnswer(cands: string[], st: FlowState, e: FlowEnv): string {
   const ok = (c: string) => {

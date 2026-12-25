@@ -17,15 +17,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => { const t = setInterval(() => setDay(today()), 60_000); return () => clearInterval(t); }, []);
   const s = useLiveQuery(async () => {
     if (!ready) return undefined;
-    const [accounts, txs, rules, occurrences, debts, goals, goalMoves, cotisations, cotisPayments, cotisExpenses, projects, categories, budgets, wishes, scenarios, settings, rates] = await Promise.all([
+    const [accounts, txs, rules, occurrences, debts, goals, goalMoves, cotisations, cotisPayments, cotisExpenses, projects, categories, budgets, wishes, scenarios, settings, rates, shopLines, shopCredits] = await Promise.all([
       db.accounts.toArray(), db.txs.toArray(), db.rules.toArray(), db.occurrences.toArray(), db.debts.toArray(), db.goals.toArray(), db.goalMoves.toArray(),
       db.cotisations.toArray(), db.cotisPayments.toArray(), db.cotisExpenses.toArray(), db.projects.toArray(), db.categories.toArray(), db.budgets.toArray(),
-      db.wishes.toArray(), db.scenarios.toArray(), db.settings.get('main'), db.rates.toArray(),
+      db.wishes.toArray(), db.scenarios.toArray(), db.settings.get('main'), db.rates.toArray(), db.shopLines.toArray(), db.shopCredits.toArray(),
     ]);
     const ORDER = ['banque', 'mobile', 'especes', 'portefeuille', 'epargne', 'pro', 'autre'];
     accounts.sort((a, b) => Number(!!a.projectId) - Number(!!b.projectId) || ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || a.name.localeCompare(b.name));
     projects.sort((a, b) => (a.status === 'idee' ? 1 : 0) - (b.status === 'idee' ? 1 : 0) || a.name.localeCompare(b.name));
-    return { accounts, txs, rules, occurrences, debts, goals, goalMoves, cotisations, cotisPayments, cotisExpenses, projects, categories, budgets, wishes, scenarios, settings: settings ?? DEFAULT_SETTINGS, rates } as Snapshot;
+    return { accounts, txs, rules, occurrences, debts, goals, goalMoves, cotisations, cotisPayments, cotisExpenses, projects, categories, budgets, wishes, scenarios, settings: settings ?? DEFAULT_SETTINGS, rates, shopLines, shopCredits } as Snapshot;
   }, [ready]);
   const L = useMemo(() => (s ? new Ledger(s, day) : null), [s, day]);
   useEffect(() => {

@@ -1,6 +1,7 @@
 /** Reconnaissance vocale (navigateur ou Whisper sur l'appareil) et lecture des réponses à voix haute. */
 import { db } from '../db/db';
 import { cleanTranscript } from '../engine/voice';
+import { endOfTalk, withoutEnd } from '../engine/endPhrase';
 import { PITO_HEARD } from '../engine/pitoName';
 
 export type Engine = 'auto' | 'browser' | 'local';
@@ -40,7 +41,7 @@ export const localSttSupported = () => !__SINGLE__ && typeof Worker !== 'undefin
 export const micSupported = () => browserSttSupported() || localSttSupported();
 
 export interface Listener { stop(): void; abort(): void }
-export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; /** son de la phrase, seulement quand l'écoute se fait sur l'appareil */ onAudio?: (x: Float32Array) => void; onProgress?: (pct: number, file?: string) => void; onHint?: (t: string) => void }
+export interface ListenHandlers { /** plus un mot depuis une minute : le texte est gardé, à la personne de dire si c'est fini */ onAsleep?: (t: string) => void; onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; /** son de la phrase, seulement quand l'écoute se fait sur l'appareil */ onAudio?: (x: Float32Array) => void; onProgress?: (pct: number, file?: string) => void; onHint?: (t: string) => void }
 
 const ERRORS: Record<string, string> = {
   'not-allowed': "Accès au micro refusé : autorise-le dans les réglages du navigateur.", 'service-not-allowed': "Reconnaissance vocale indisponible dans ce navigateur.",
@@ -81,62 +82,137 @@ let browserBroken = (() => { try { return Date.now() - Number(localStorage.getIt
 function markBroken() { browserBroken = true; try { localStorage.setItem(BROKEN_KEY, String(Date.now())); } catch { /* stockage indisponible */ } }
 export const browserSttBroken = () => browserBroken;
 
-function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
+/**
+ * Quand une écoute se termine-t-elle ?
+ * - end : seulement quand la personne dit « j'ai fini » ou « c'est tout » (ou touche le bouton). Un silence ne suffit jamais.
+ * - sans end : une réponse courte à une question de Pito (« oui », un montant) ; elle finit après un petit silence.
+ */
+export interface Until { end?: boolean; /** déjà entendu juste avant (« Pito, note 500… ») */ seed?: string; /** la réponse est complète : inutile d'attendre plus */ complete?: (t: string) => boolean }
+const GRACE = 650;      // après « c'est tout » : laisse la place à « … ce que j'ai dépensé »
+const SHORT = 1100;     // réponse complète
+const ANSWER = 2400;    // réponse pas encore comprise : la personne cherche ses mots
+const ASLEEP = 60_000;  // plus un mot depuis une minute : « Tu as fini ? »
+const NOBODY = 20_000;  // rien dit du tout
+
+/** Décide de la fin d'après le texte entendu. Commun à l'écoute du navigateur et à celle de l'appareil. */
+function ending(u: Until, h: ListenHandlers, text: () => string, finish: () => void, nobody: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (ms: number, f: () => void) => { clearTimeout(timer); timer = setTimeout(f, ms); };
+  const check = () => {
+    const t = text();
+    if (!t) { set(u.end ? NOBODY : 9000, nobody); return; }
+    if (endOfTalk(t) !== null) return set(GRACE, finish);
+    if (u.complete?.(t)) return set(SHORT, finish);
+    if (!u.end) return set(ANSWER, finish);
+    set(ASLEEP, () => { if (h.onAsleep) h.onAsleep(text()); else finish(); });
+  };
+  return { check, clear: () => clearTimeout(timer) };
+}
+
+function listenBrowser(h: ListenHandlers, onBroken?: () => boolean, u: Until = {}): Listener {
   const C = SRClass();
-  const r = new C();
-  const settled = track(r);
-  // Continu sur ordinateur : Chrome coupe souvent la phrase au premier silence si continuous est faux.
-  // Sur Android, le mode continu de Chrome renvoie souvent du silence (aucun texte) : une phrase à la fois.
-  r.lang = 'fr-FR'; r.interimResults = true; r.continuous = !isAndroid();
-  // Plusieurs propositions : si la première n'a pas de sens (« zen 500 »), une autre peut en avoir (« zém 500 »).
-  r.maxAlternatives = 3;
-  let final = '', interim = '', done = false;
+  let r: SR = null;
+  // kept : ce qui a été dit avant la dernière pause. Sur Android, Google ferme l'écoute à chaque pause : on la rouvre et on ajoute la suite.
+  let kept = u.seed?.trim() ?? '', final = '', interim = '', done = false, cancelled = false, userStop = false, fails = 0, silence = false;
   let segments: string[][] = [];
-  let quiet: ReturnType<typeof setTimeout> | undefined;
-  let userStop = false;
-  const finish = () => { if (done) return; done = true; clearTimeout(quiet); const t = cleanTranscript((final + ' ' + interim).trim());
-    // Sur Android, l'écoute de Google se ferme parfois sans rien rendre ni dire d'erreur : on passe sur l'écoute du téléphone.
-    if (!t && !userStop && isAndroid() && onBroken?.()) return;
-    h.onState?.('idle'); if (!t) { h.onError(ERRORS['no-speech']); return; } const alts = segments.length === 1 && !interim.trim() ? segments[0].map(cleanTranscript).filter(Boolean) : []; h.onFinal(t, alts.length > 1 ? [t, ...alts.filter((a) => a !== t)] : undefined); };
-  const arm = () => { clearTimeout(quiet); quiet = setTimeout(() => { try { r.stop(); } catch { finish(); } }, 1300); };
-  r.onresult = (e: SR) => {
-    interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript as string;
-      if (e.results[i].isFinal) {
-        final = (final + ' ' + t).trim();
-        const res = e.results[i];
-        segments.push(Array.from({ length: Math.min(3, res.length ?? 1) }, (_, k) => String(res[k]?.transcript ?? '')));
-      } else interim += t;
-    }
-    h.onPartial?.((final + ' ' + interim).trim());
-    arm();
-  };
-  r.onerror = (e: SR) => {
-    if (e.error === 'aborted' || e.error === 'no-speech') return;
-    done = true; clearTimeout(quiet);
-    if ((e.error === 'network' || e.error === 'service-not-allowed') && !final && !interim && onBroken?.()) return;
-    const m = e.error === 'network' ? networkMessage() : ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`;
-    if (m) h.onError(m);
+  let again: ReturnType<typeof setTimeout> | undefined;
+  const text = () => [kept, final, interim].map((x) => x.trim()).filter(Boolean).join(' ');
+  const close = () => { done = true; clock.clear(); clearTimeout(again); try { r?.abort(); } catch { /* déjà fermée */ } };
+  const finish = () => {
+    if (done) return;
+    const raw = text();
+    const alone = !kept && segments.length === 1 && !interim.trim();
+    close();
     h.onState?.('idle');
+    const t = cleanTranscript(withoutEnd(raw));
+    if (!t) { h.onError(ERRORS['no-speech']); return; }
+    const alts = alone ? segments[0].map((x) => cleanTranscript(withoutEnd(x))).filter(Boolean) : [];
+    h.onFinal(t, alts.length > 1 ? [t, ...alts.filter((a) => a !== t)] : undefined);
   };
-  r.onend = () => finish();
-  const giveUp = setTimeout(() => { if (!final && !interim) { try { r.stop(); } catch { finish(); } } }, 8000);
-  r.onresult = ((orig) => (e: SR) => { clearTimeout(giveUp); orig(e); })(r.onresult);
-  let cancelled = false;
+  const clock = ending(u, h, text, finish, finish);
+  const run = () => {
+    if (done || cancelled) return;
+    const rec = new C(); r = rec;
+    const settled = track(rec);
+    // Continu sur ordinateur : Chrome coupe souvent la phrase au premier silence si continuous est faux.
+    // Sur Android, le mode continu de Chrome renvoie souvent du silence (aucun texte) : une phrase à la fois.
+    rec.lang = 'fr-FR'; rec.interimResults = true; rec.continuous = !isAndroid();
+    // Plusieurs propositions : si la première n'a pas de sens (« zen 500 »), une autre peut en avoir (« zém 500 »).
+    rec.maxAlternatives = 3;
+    silence = false;
+    rec.onresult = (e: SR) => {
+      if (done || rec !== r) return;
+      fails = 0; interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        const t = String(res[0].transcript);
+        if (res.isFinal) {
+          final = (final + ' ' + t).trim();
+          segments.push(Array.from({ length: Math.min(3, res.length ?? 1) }, (_, k) => String(res[k]?.transcript ?? '')));
+        } else interim += t;
+      }
+      h.onPartial?.(text());
+      clock.check();
+    };
+    rec.onerror = (e: SR) => {
+      if (done || rec !== r) return;
+      if (e.error === 'no-speech') { silence = true; return; }
+      if (e.error === 'aborted') return;
+      const heard = !!text();
+      if (e.error === 'network' && heard && fails++ < 4) return; // une coupure de réseau au milieu : on rouvre, rien n'est perdu
+      close();
+      if ((e.error === 'network' || e.error === 'service-not-allowed') && !heard && onBroken?.()) return;
+      const m = e.error === 'network' ? networkMessage() : ERRORS[e.error] ?? `Erreur de reconnaissance (${e.error})`;
+      if (heard) { h.onAsleep?.(text()); if (h.onAsleep) return; }
+      h.onState?.('idle');
+      if (m) h.onError(m);
+    };
+    rec.onend = () => {
+      if (done || cancelled || rec !== r) return;
+      if (userStop) { finish(); return; }
+      const t = text();
+      // Sur Android, l'écoute de Google se ferme parfois sans rien rendre ni dire d'erreur : on passe sur l'écoute du téléphone.
+      if (!t && !silence && isAndroid() && onBroken?.()) { close(); return; }
+      if (t && (endOfTalk(t) !== null || (!u.end && u.complete?.(t)))) { finish(); return; }
+      kept = t; final = ''; interim = '';
+      again = setTimeout(run, fails ? 600 * fails : 80);
+    };
+    // Démarre seulement quand l'écoute précédente est bien fermée.
+    startWhenFree(settled, () => {
+      if (cancelled || done || rec !== r) return;
+      try { rec.start(); } catch {
+        // Encore occupée : un second essai un peu plus tard.
+        setTimeout(() => { if (cancelled || done || rec !== r) return; try { rec.start(); } catch { close(); h.onState?.('idle'); h.onError('Le micro est encore occupé. Touche-le à nouveau dans un instant.'); } }, 500);
+      }
+    });
+  };
   h.onState?.('listening');
-  // Démarre seulement quand l'écoute précédente est bien fermée.
-  startWhenFree(settled, () => {
-    if (cancelled) return;
-    try { r.start(); } catch {
-      // Encore occupée : un second essai un peu plus tard.
-      setTimeout(() => { if (cancelled) return; try { r.start(); } catch (err) { clearTimeout(giveUp); done = true; h.onState?.('idle'); h.onError("Le micro est encore occupé. Touche-le à nouveau dans un instant."); void err; } }, 500);
-    }
-  });
+  if (kept) h.onPartial?.(kept);
+  clock.check();
+  run();
   return {
-    stop: () => { userStop = true; clearTimeout(giveUp); try { r.stop(); } catch { finish(); } },
-    abort: () => { cancelled = true; done = true; clearTimeout(quiet); clearTimeout(giveUp); try { r.abort(); } catch { /* déjà arrêté */ } },
+    stop: () => { if (done) return; userStop = true; clock.clear(); clearTimeout(again); try { r?.stop(); } catch { finish(); } setTimeout(finish, 900); },
+    abort: () => { cancelled = true; close(); },
   };
+}
+
+/** Longue demande écoutée sur l'appareil : passages transcrits un par un, micro toujours ouvert, jusqu'à « j'ai fini ». */
+function listenLocalLong(h: ListenHandlers, prefs: VoicePrefs, u: Until): Listener {
+  let said = u.seed?.trim() ?? '', done = false;
+  let mic: LocalListener;
+  const close = () => { done = true; clock.clear(); mic.abort(); };
+  const finish = () => { if (done) return; close(); h.onState?.('idle'); const t = cleanTranscript(withoutEnd(said)); if (t) h.onFinal(t); else h.onError(ERRORS['no-speech']); };
+  const clock = ending(u, h, () => said, finish, finish);
+  h.onState?.('loading');
+  const off = onModelProgress((p) => { if (typeof p.progress === 'number') h.onProgress?.(p.progress, p.file); });
+  mic = hearLocal(prefs, (x) => {
+    const c = cleanTranscript(x);
+    if (done || !c) return;
+    said = `${said} ${c}`.trim(); h.onPartial?.(said); clock.check();
+  }, (why) => { if (done) return; done = true; clock.clear(); off(); h.onState?.('idle'); h.onError(ERRORS[why] ?? (typeof navigator !== 'undefined' && navigator.onLine === false ? OFFLINE_NO_MODEL : 'La reconnaissance vocale a eu un problème. Réessaie, ou tape ta phrase.')); },
+  (live) => { if (done || !live) return; off(); h.onState?.('listening'); if (said) h.onPartial?.(said); clock.check(); },
+  { waiting: 6, maxMs: 20_000, onLevel: h.onLevel, onAudio: h.onAudio, onVoice: () => clock.check() });
+  return { stop: () => { if (done) return; clock.clear(); h.onState?.('processing'); mic.flush().then(finish, finish); }, abort: () => { if (!done) close(); } };
 }
 
 // ------------------------------------------------------------------ réveil par le nom
@@ -177,7 +253,6 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
           const a = wakeAfter(String(res[k]?.transcript ?? ''));
           if (a === null) continue;
           woke = a.length > (woke?.length ?? -1) ? a : woke;
-          if (res.isFinal) { fire(); return; }
           break;
         }
       }
@@ -212,7 +287,10 @@ export function listenForWakeLocal(prefs: VoicePrefs, onWake: (after: string) =>
   return l;
 }
 /** Micro ouvert en continu, transcrit sur l'appareil par courts passages. waiting = passages gardés pendant qu'un autre est transcrit. */
-function hearLocal(prefs: VoicePrefs, onText: (t: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void, waiting = 0): Listener {
+interface LocalListener extends Listener { /** termine le passage en cours et attend sa transcription */ flush(): Promise<void> }
+interface LocalOpts { waiting?: number; maxMs?: number; onLevel?: (v: number) => void; onAudio?: (a: Float32Array) => void; /** quelqu'un parle en ce moment */ onVoice?: () => void }
+function hearLocal(prefs: VoicePrefs, onText: (t: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void, { waiting = 0, maxMs = 7000, onLevel, onAudio, onVoice }: LocalOpts = {}): LocalListener {
+  let cut: (() => void) | null = null;
   let stopped = false, busy = 0;
   let chain: Promise<void> = Promise.resolve();
   let stream: MediaStream | null = null; let ctx: AudioContext | null = null; let node: ScriptProcessorNode | null = null;
@@ -236,6 +314,7 @@ function hearLocal(prefs: VoicePrefs, onText: (t: string) => void, onFatal: (msg
         let rms = 0; for (const v of x) rms += v * v; rms = Math.sqrt(rms / x.length);
         if (warm < 8) { noise = Math.max(noise, rms); warm++; return; }
         const hot = rms > Math.max(0.012, noise * 2.8);
+        onLevel?.(Math.min(1, rms * 8)); if (hot) onVoice?.();
         if (!seg) {
           pre.push(x); if (pre.length > 3) pre.shift();
           if (!noise || !hot) { noise = noise * 0.95 + rms * 0.05; return; }
@@ -245,19 +324,23 @@ function hearLocal(prefs: VoicePrefs, onText: (t: string) => void, onFatal: (msg
         seg.push(x); segLen += x.length;
         quiet = hot ? 0 : quiet + blockMs;
         const ms = (segLen / rate) * 1000;
-        if (quiet > 700 || ms > 7000) {
-          const parts = seg; seg = null;
-          if (ms < 450 || busy > waiting) return;
-          busy++;
-          const all = new Float32Array(segLen); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
-          const step = rate / 16000; const out = new Float32Array(Math.floor(all.length / step));
-          for (let i = 0; i < out.length; i++) out[i] = all[Math.floor(i * step)];
-          chain = chain.then(() => (stopped ? '' : transcribe(out))).then((t) => {
-            busy--;
-            if (!stopped && t) onText(t);
-          }).catch(() => { busy--; });
-        }
+        if (quiet > 700 || ms > maxMs) close(ms);
       };
+      const close = (ms: number) => {
+        if (!seg) return;
+        const parts = seg; seg = null;
+        if (ms < 450 || busy > waiting) return;
+        busy++;
+        const all = new Float32Array(segLen); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+        const step = rate / 16000; const out = new Float32Array(Math.floor(all.length / step));
+        for (let i = 0; i < out.length; i++) out[i] = all[Math.floor(i * step)];
+        onAudio?.(out.slice());
+        chain = chain.then(() => (stopped ? '' : transcribe(out))).then((t) => {
+          busy--;
+          if (!stopped && t) onText(t);
+        }).catch(() => { busy--; });
+      };
+      cut = () => { if (seg) close((segLen / rate) * 1000); };
       src.connect(node); node.connect(ctx.destination);
       onLive?.(true);
     } catch (err) {
@@ -266,7 +349,7 @@ function hearLocal(prefs: VoicePrefs, onText: (t: string) => void, onFatal: (msg
       onFatal(name === 'NotAllowedError' ? 'not-allowed' : 'local');
     }
   })();
-  return { stop: end, abort: end };
+  return { stop: end, abort: end, flush: () => { cut?.(); return chain.then(() => {}); } };
 }
 
 /** Le nom, d'abord avec Google ou Apple ; là où ce service ne marche pas, avec l'écoute du téléphone. */
@@ -288,7 +371,7 @@ export function startWake(prefs: VoicePrefs, onWake: (after: string) => void, on
 export function listenAlways(prefs: VoicePrefs, h: { onText: (t: string) => void; onPartial?: (t: string) => void; onFatal: (msg: string) => void; onLive?: (live: boolean) => void }): Listener {
   const C = SRClass();
   const local = prefs.engine !== 'browser' && localSttSupported();
-  const onDevice = () => hearLocal(prefs, (t) => { const c = cleanTranscript(t); if (c) h.onText(c); }, h.onFatal, h.onLive, 3);
+  const onDevice = () => hearLocal(prefs, (t) => { const c = cleanTranscript(t); if (c) h.onText(c); }, h.onFatal, h.onLive, { waiting: 3 });
   if (local && (browserBroken || !C || prefs.engine === 'local')) return onDevice();
   if (!C) { h.onFatal('service-not-allowed'); return { stop: () => {}, abort: () => {} }; }
   let stopped = false, fails = 0, heardOnce = false;
@@ -513,20 +596,21 @@ export function resolveEngine(prefs: VoicePrefs): 'browser' | 'local' | null {
   return browserSttSupported() ? 'browser' : null;
 }
 
-export function listen(prefs: VoicePrefs, h: ListenHandlers): Listener | null {
+export function listen(prefs: VoicePrefs, h: ListenHandlers, u: Until = {}): Listener | null {
+  const onDevice = (x: ListenHandlers) => (u.end ? listenLocalLong(x, prefs, u) : listenLocal(x, prefs));
   const e = resolveEngine(prefs);
   if (!e) { h.onError(prefs.engine === 'browser' ? "La reconnaissance du navigateur n'est pas disponible ici." : "La reconnaissance privée n'est pas disponible sur cet appareil. Tu peux choisir « Navigateur » dans les paramètres, en sachant que l'audio sort alors de l'appareil."); return null; }
-  if (e === 'local') return listenLocal(h, prefs);
-  if (prefs.engine !== 'auto' || !localSttSupported()) return listenBrowser(h);
+  if (e === 'local') return onDevice(h);
+  if (prefs.engine !== 'auto' || !localSttSupported()) return listenBrowser(h, undefined, u);
   // Google (ou Apple) d'abord, le plus rapide ; l'écoute du téléphone seulement là où ce service ne marche pas.
-  if (browserBroken) return listenLocal(h, prefs);
+  if (browserBroken) return onDevice(h);
   let cur: Listener;
   cur = listenBrowser(h, () => {
     markBroken();
     let told = false;
-    cur = listenLocal({ ...h, onState: (st) => { h.onState?.(st); if (st === 'listening' && !told) { told = true; h.onHint?.("L'écoute de Google ne répond pas sur ce téléphone : je t'écoute avec le téléphone lui-même. Redis ta phrase."); } } }, prefs);
+    cur = onDevice({ ...h, onState: (st) => { h.onState?.(st); if (st === 'listening' && !told) { told = true; h.onHint?.("L'écoute de Google ne répond pas sur ce téléphone : je t'écoute avec le téléphone lui-même. Redis ta phrase."); } } });
     return true;
-  });
+  }, u);
   return { stop: () => cur.stop(), abort: () => cur.abort() };
 }
 

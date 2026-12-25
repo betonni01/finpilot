@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, Download, Trash2, Paperclip, Plus, ArrowRight, FileSpreadsheet, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Money, PageHeader, Select, useUI, download, cx } from '../ui/ui';
@@ -9,7 +9,7 @@ import { fmt, toMajor } from '../engine/money';
 import { exportRows } from '../ui/exporters';
 import { useGuard } from '../ui/PlanGate';
 import { historyFloor, usePlan } from '../plan';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { Tx } from '../engine/types';
 
 const CHIPS = [{ value: '', label: 'Tout' }, { value: 'expense', label: 'Dépenses' }, { value: 'income', label: 'Revenus' }, { value: 'transfer', label: 'Transferts' }];
@@ -93,6 +93,23 @@ export default function Transactions() {
       await deleteTx(t); ui.toast('Opération supprimée');
     }
   }
+
+  // Pito : « montre mes dépenses de la semaine dernière », « exporte mes dépenses en PDF ».
+  const [params, setParams] = useSearchParams();
+  const [file, setFile] = useState('');
+  useEffect(() => {
+    if (![...params.keys()].length) return;
+    const du = params.get('du'), au = params.get('au');
+    if (du && au) { setFrom(du); setTo(au); setPeriod(du === '0000-01-01' ? 'all' : 'custom'); }
+    setKind(params.get('type') ?? ''); setQ(params.get('q') ?? '');
+    if (params.get('fichier')) { setLimit(1e6); setFile(params.get('fichier')!); }
+    setParams({}, { replace: true });
+  }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!file) return;
+    const t = setTimeout(() => { setFile(''); guard('export', () => (file === 'pdf' ? window.print() : download(exportRows(rows(), file as 'csv'), `finpilot-operations-${range[0]}.${file}`))); }, 700);
+    return () => clearTimeout(t);
+  }, [file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const extra = [period !== 'month', !!acc, !!cat, !!proj, !!min].filter(Boolean).length;
   const reset = () => { setPeriod('month'); setOffset(0); setAcc(''); setCat(''); setProj(''); setMin(''); };

@@ -1,5 +1,7 @@
 import type { DStr } from './date';
 import type { RateRow } from './money';
+import type { ShopLine } from './commerce';
+import type { CreditRow } from './credit';
 
 export type ID = string;
 
@@ -153,4 +155,6 @@ export interface Snapshot {
   goals: Goal[]; goalMoves: GoalMove[]; cotisations: Cotisation[]; cotisPayments: CotisPayment[];
   cotisExpenses: CotisExpense[]; projects: Project[]; categories: Category[]; budgets: Budget[];
   wishes: Wish[]; scenarios: Scenario[]; settings: Settings; rates: RateRow[];
+  /** ventes du mode Commerce et carnet du mode Crédit client : lus par Pito pour répondre, absents des anciens essais */
+  shopLines?: ShopLine[]; shopCredits?: CreditRow[];
 }

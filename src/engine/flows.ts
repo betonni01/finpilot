@@ -4,6 +4,10 @@ import { addDays, fmtDate } from './date';
 import { fmt, toMinor, CURRENCIES } from './money';
 import { pendingOccurrences } from './recurrence';
 import { standingOf, prettyPhone } from './standing';
+import { cannot, unclear } from './unclear';
+import { noDebt, priced } from './deals';
+import { ACTION, detectMore, moreDefs, objectOf, paidOcc, periodSaid, splitOps } from './flowsMore';
+import type { Answer } from './assistant';
 import { bits, cleanNames, cleanPerson, cleanText, findDate, findFreq, plain } from './spoken';
 import { extractAmount, guessAccountStrict, guessCategory, nice, norm, parseVoice, type VoiceIntent } from './voice';
 import { findDuplicate } from './insights';
@@ -29,6 +33,14 @@ const accName = (e: FlowEnv, id?: string) => e.s.accounts.find((a) => a.id === i
 const account = (p: Partial<Slot> = {}): Slot => ({ key: 'accountId', label: 'Compte', kind: 'choice', silent: true, options: (_, e) => accOpts(e), parse: (t, _, e) => guessAccountStrict(t, e.s.accounts), words: /\bcompte\b/, ...p });
 const category = (kind: (d: Data) => 'expense' | 'income'): Slot => ({ key: 'categoryId', label: 'Catégorie', kind: 'choice', silent: true, words: /\bcategorie\b/, options: (d, e) => e.s.categories.filter((c) => !c.archived && (c.kind === kind(d) || c.kind === 'both')).map((c) => ({ id: c.id, label: c.name })), parse: (t, d, e) => guessCategory(t, e.s.categories, kind(d)) });
 const doneOn = (p: Partial<Slot> = {}): Slot => ({ key: 'date', label: 'Date', kind: 'date', silent: true, past: true, ...p });
+/** « La semaine dernière », « l'autre jour » : Pito demande quel jour au lieu de noter à aujourd'hui. */
+const whichDay = (): Slot => ({ key: 'date', label: 'Date', kind: 'date', past: true, when: (d) => !!d.vague, ask: 'C\'était quel jour ? Par exemple mardi, ou le 12.' });
+const VAGUE = /\b(?:(?:la |le |l')?(?:semaine|mois|annee|an) (?:derniere?|passee?)|l'autre (?:jour|fois|semaine)|ces jours ci|il y a (?:quelques|plusieurs) (?:jours|semaines)|recemment|l'annee derniere)\b/;
+function askDay(st: FlowState, said: string, e: FlowEnv): FlowState {
+  if (!['tx', 'txs', 'transfer', 'debtPay', 'choose'].includes(st.id) || st.data.unknown || !VAGUE.test(plain(said)) || findDate(plain(said).replace(VAGUE, ' '), e.ref, true)) return st;
+  if (st.id === 'choose') return { ...st, data: { ...st.data, alts: st.data.alts.map((a: { st: FlowState }) => ({ ...a, st: askDay(a.st, said, e) })) } };
+  return { ...st, data: { ...st.data, vague: true, date: undefined } };
+}
 const zero = (t: string) => (/\b(?:zero|rien|vide|0|aucun|pas d'argent)\b/.test(t) && !/[1-9]/.test(t) ? { v: 0 } : undefined);
 const freqOpts = (): Opt[] => [{ id: 'once', label: 'une seule fois' }, { id: 'weekly', label: 'chaque semaine' }, { id: 'monthly', label: 'chaque mois' }, { id: 'yearly', label: 'chaque année' }];
 const freq = (ask: string): Slot => ({ key: 'freq', label: 'Rythme', kind: 'choice', ask, options: freqOpts, words: /\b(?:frequence|rythme|repetition)\b/, show: (d) => FREQ_SAY[d.freq as Freq], parse: (t) => findFreq(t)?.freq ?? (/^(?:c'est |le |la |au |a la )*(jour|semaine|mois|an|annee)s?$/.exec(t)?.[1] ? ({ jour: 'daily', semaine: 'weekly', mois: 'monthly', an: 'yearly', annee: 'yearly' } as const)[/^(?:c'est |le |la |au |a la )*(jour|semaine|mois|an|annee)s?$/.exec(t)![1] as 'jour'] : undefined) });
@@ -88,6 +100,8 @@ export const REMOVABLE: Record<string, { name: string; list: (d: Data, e: FlowEn
   skip: { name: 'la prochaine échéance de ce paiement', verb: 'annuler', ask: 'Quelle échéance veux-tu annuler ?', page: '/engagements', list: (_, e) => dueRules(e).map((p) => ({ id: p.rule.id, label: p.rule.label })), note: 'Les suivantes restent prévues.' },
   project: { name: 'ce projet', ask: 'Quel projet veux-tu supprimer ?', page: '/projets', list: (_, e) => e.s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, label: p.name })), note: 'Il est archivé : l\'historique est gardé.' },
   wish: { name: 'cette envie', ask: 'Quelle envie veux-tu retirer ?', page: '/simulations', list: (_, e) => e.s.wishes.filter((w) => w.status === 'envie' || w.status === 'planifie').map((w) => ({ id: w.id, label: w.name })) },
+  category: { name: 'cette catégorie', ask: 'Quelle catégorie veux-tu supprimer ?', page: '/parametres?tab=categories', list: (_, e) => e.s.categories.filter((c) => !c.archived).map((c) => ({ id: c.id, label: c.name })), note: 'Elle est masquée : les opérations déjà notées gardent leur catégorie.' },
+  resume: { name: 'ce paiement prévu', verb: 'reprendre', ask: 'Quel paiement veux-tu reprendre ?', page: '/engagements', list: (_, e) => e.s.rules.filter((r) => !r.active).map((r) => ({ id: r.id, label: r.label })) },
   tx: { name: 'cette opération', ask: 'Laquelle ?', page: '/transactions', list: (d, e) => txFound(d.q ?? '', e).map((t) => ({ id: t.id, label: `${t.label}, ${fmt(t.amount, e.L.accCur(t.accountId))} du ${fmtDate(t.date, 'long').replace(/ \d{4}$/, '')}` })) },
 };
 const recent = (e: FlowEnv, kind?: string) => e.s.txs.filter((x) => !kind || kind === 'any' || x.kind === kind).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.date < b.date ? 1 : -1));
@@ -103,6 +117,9 @@ export function txFound(q: string, e: FlowEnv): Tx[] {
 }
 
 const debtChanged = (d: Data, e: FlowEnv) => { const o = debtOf(d, e, 'editId'); return !!o && (o.person !== d.person || o.initialAmount !== d.amount || (o.dueDate ?? null) !== (d.dueDate ?? null)); };
+const on = (d: Data, e: FlowEnv) => (d.date && d.date !== e.ref ? `, le ${day(d.date)}` : '');
+/** En dessous de 25 francs, le téléphone a sûrement mal entendu (« cinq mille » → « 5 »). */
+const tiny = (d: Data, e: FlowEnv) => /^X[OA]F$/.test(d.currency ?? e.main) && d.amount > 0 && d.amount < 25;
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 const defs: FlowDef[] = [
@@ -131,10 +148,10 @@ const defs: FlowDef[] = [
     slots: [
       { key: 'debtId', label: 'Personne', kind: 'choice', ask: (d) => (d.dir === 'creance' ? 'Qui t\'a remboursé ?' : 'Qui as-tu remboursé ?'), options: (d, e) => debtOpts(openDebts(e, d.dir), e), words: /\b(?:personne|nom)\b/ },
       { key: 'amount', label: 'Montant', kind: 'amount', ask: (d, e) => { const o = debtOf(d, e); return `Combien ? ${o ? `Il reste ${fmt(e.L.debtRemaining(o), o.currency)}. Tu peux dire « tout ».` : ''}`.trim(); }, parse: (t, d, e) => { const o = debtOf(d, e); if (!o) return undefined; const r = e.L.debtRemaining(o); return /\b(?:tout|totalite|entier|le reste|solde)\b/.test(t) ? { v: r, cur: o.currency } : /\bmoitie\b/.test(t) ? { v: Math.round(r / 2), cur: o.currency } : undefined; } },
-      account(), doneOn(),
+      account(), doneOn({ when: (d) => !d.vague }), whichDay(),
     ],
     warn: (d, e) => { const o = debtOf(d, e); return o && (d.currency ?? e.main) === o.currency && d.amount > e.L.debtRemaining(o) ? `Attention, c'est plus que ce qui reste : ${fmt(e.L.debtRemaining(o), o.currency)}.` : undefined; },
-    recap: (d, e) => { const o = debtOf(d, e)!; return o.direction === 'creance' ? `${cap(low(o.person))} t'a remboursé ${money(d, e)}, arrivés sur ${accName(e, d.accountId) ?? 'ton compte'}.` : `Tu as remboursé ${money(d, e)} à ${low(o.person)}, depuis ${accName(e, d.accountId) ?? 'ton compte'}.`; },
+    recap: (d, e) => { const o = debtOf(d, e)!; return o.direction === 'creance' ? `${cap(low(o.person))} t'a remboursé ${money(d, e)}, arrivés sur ${accName(e, d.accountId) ?? 'ton compte'}${on(d, e)}.` : `Tu as remboursé ${money(d, e)} à ${low(o.person)}, depuis ${accName(e, d.accountId) ?? 'ton compte'}${on(d, e)}.`; },
     done: 'C\'est noté, le remboursement est enregistré.',
   },
   // ------------------------------------------------------------ opérations
@@ -142,15 +159,19 @@ const defs: FlowDef[] = [
     id: 'tx', page: '/transactions', title: (d) => (d.edit ? 'Corriger l\'opération' : d.kind === 'income' ? 'Nouveau revenu' : 'Nouvelle dépense'),
     open: (d) => (d.kind === 'income' ? 'D\'accord. Dis-moi combien tu as reçu, et de quoi il s\'agit.' : 'D\'accord. Dis-moi combien tu as dépensé, et pour quoi.'),
     slots: [
+      { key: 'each', label: 'Prix', kind: 'choice', when: (d) => !!d.qty && !d.counted, ask: (d, e) => `${fmt(d.price, d.currency ?? e.main)}, c'est pour les ${d.qty} en tout, ou ${fmt(d.price, d.currency ?? e.main)} chacun ?`, options: () => [{ id: 'total', label: 'En tout', words: ['tout', 'total', 'ensemble', 'le tout', 'les'] }, { id: 'each', label: 'Chacun', words: ['chacune', 'piece', 'unite', 'l\'un', 'l\'une', 'par', 'chaque'] }] },
+
       { key: 'amount', label: 'Montant', kind: 'amount', ask: (d) => (d.kind === 'income' ? 'Combien as-tu reçu ?' : 'Combien as-tu dépensé ?') },
       { key: 'label', label: 'Libellé', kind: 'text', ask: (d) => (d.kind === 'income' ? 'De quoi s\'agit-il ? Par exemple salaire, ou vente.' : 'C\'était pour quoi ?') },
       category((d) => (d.kind === 'income' ? 'income' : 'expense')),
-      account({ show: (d, e) => accName(e, d.accountId) ?? (live(e).length ? undefined : 'Espèces (créé pour toi)') }), doneOn(),
+      account({ show: (d, e) => accName(e, d.accountId) ?? (live(e).length ? undefined : 'Espèces (créé pour toi)') }), doneOn({ when: (d) => !d.vague }), whichDay(),
+      { key: 'projectId', label: 'Projet', kind: 'choice', silent: true, options: (_, e) => e.s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, label: p.name })), parse: (t, _, e) => (/\bprojet\b/.test(t) ? pickOption(t, e.s.projects.filter((p) => !p.archived).map((p) => ({ id: p.id, label: p.name })), false) : undefined) },
       { key: 'payee', label: 'Avec', kind: 'person', silent: true, words: /\b(?:beneficiaire|source|vendeur)\b/ },
     ],
+    derive: (d) => (d.qty && d.each && !d.counted ? { amount: d.each === 'each' ? d.price * d.qty : d.price, counted: true } : null),
     block: (d) => (d.edit && !d.txId ? 'Je ne trouve aucune opération à corriger.' : undefined),
-    warn: (d, e) => { if (d.edit || !d.accountId) return live(e).length ? undefined : 'Tu n\'as pas encore de compte d\'argent, je crée donc « Espèces ».'; const x = findDuplicate(e.s.txs, { id: '', accountId: d.accountId, amount: d.amount, date: d.date ?? e.ref, label: d.label }); return x ? `Attention, une opération identique existe déjà le ${day(x.date)}.` : undefined; },
-    recap: (d, e) => `${d.kind === 'income' ? 'Revenu' : d.kind === 'expense' ? 'Dépense' : 'Opération'} de ${money(d, e)}, ${low(d.label)}${accName(e, d.accountId) ? `, ${d.kind === 'income' ? 'sur' : 'depuis'} ${accName(e, d.accountId)}` : ''}${d.date && d.date !== e.ref ? `, le ${day(d.date)}` : ', aujourd\'hui'}.`,
+    warn: (d, e) => { if (d.edit || !d.accountId) return live(e).length ? undefined : 'Tu n\'as pas encore de compte d\'argent, je crée donc « Espèces ».'; const x = findDuplicate(e.s.txs, { id: '', accountId: d.accountId, amount: d.amount, date: d.date ?? e.ref, label: d.label }); return x ? `Attention, une opération identique existe déjà le ${day(x.date)}.` : tiny(d, e) ? `C'est bien ${money(d, e)}, et pas ${fmt(d.amount * 1000, d.currency ?? e.main)} ?` : undefined; },
+    recap: (d, e) => `${d.edit ? 'Je corrige. ' : ''}${d.kind === 'income' ? 'Revenu' : d.kind === 'expense' ? 'Dépense' : 'Opération'} de ${money(d, e)}, ${low(d.label)}${accName(e, d.accountId) ? `, ${d.kind === 'income' ? 'sur' : 'depuis'} ${accName(e, d.accountId)}` : ''}${d.projectId ? `, pour le projet ${e.s.projects.find((p) => p.id === d.projectId)?.name}` : ''}${d.date && d.date !== e.ref ? `, le ${day(d.date)}` : ', aujourd\'hui'}.`,
     done: (d) => (d.edit ? 'L\'opération est corrigée.' : 'C\'est enregistré.'),
   },
   {
@@ -160,7 +181,7 @@ const defs: FlowDef[] = [
       { key: 'amount', label: 'Montant', kind: 'amount', ask: 'Quel montant ?' },
       { key: 'fromId', label: 'Depuis', kind: 'choice', ask: 'De quel compte sort l\'argent ?', words: /\b(?:depuis|de depart)\b/, options: (d, e) => accOpts(e, d.toId), parse: (t, _, e) => guessAccountStrict(t.match(/\b(?:de|du|depuis|sort de) (?:mon |ma |le |la )?((?:(?!vers|sur|dans).)+)/)?.[1] ?? '', e.s.accounts) },
       { key: 'toId', label: 'Vers', kind: 'choice', ask: 'Vers quel compte ?', words: /\b(?:vers|destination)\b/, options: (d, e) => accOpts(e, d.fromId), parse: (t, _, e) => guessAccountStrict(t.match(/\b(?:vers|sur|dans) (?:mon |ma |le |la )?(.+)$/)?.[1] ?? '', e.s.accounts) },
-      doneOn(),
+      doneOn({ when: (d) => !d.vague }), whichDay(),
     ],
     recap: (d, e) => `Transfert de ${money(d, e)}, de ${accName(e, d.fromId)} vers ${accName(e, d.toId)}${d.date && d.date !== e.ref ? `, le ${day(d.date)}` : ''}. Je le note dans FinPilot, je n'envoie pas l'argent.`,
     done: 'Le transfert est noté.',
@@ -188,7 +209,7 @@ const defs: FlowDef[] = [
     slots: [
       { key: 'ruleId', label: 'Paiement', kind: 'choice', ask: 'Quel paiement ?', words: /\b(?:paiement|facture)\b/, options: (_, e) => dueRules(e).map((p) => ({ id: p.rule.id, label: p.rule.label })) },
       { key: 'amount', label: 'Montant', kind: 'amount', silent: true, show: (d, e) => { const p = occOf(d, e); return p ? fmt(d.amount ?? p.remaining, d.currency ?? e.L.accCur(p.rule.accountId)) : undefined; } },
-      account({ show: (d, e) => accName(e, d.accountId ?? occOf(d, e)?.rule.accountId) }), doneOn(),
+      account({ show: (d, e) => accName(e, d.accountId ?? occOf(d, e)?.rule.accountId) }), doneOn({ when: (d) => !d.vague }), whichDay(),
     ],
     recap: (d, e) => { const p = occOf(d, e)!; const inc = p.rule.kind === 'income' || p.rule.kind === 'loan_back'; return `${p.rule.label} du ${day(p.date)} : ${inc ? 'reçu' : 'payé'} ${fmt(d.amount ?? p.remaining, d.currency ?? e.L.accCur(p.rule.accountId))}, ${inc ? 'sur' : 'depuis'} ${accName(e, d.accountId ?? p.rule.accountId)}.`; },
     done: 'C\'est noté.',
@@ -264,7 +285,7 @@ const defs: FlowDef[] = [
     slots: [
       { key: 'goalId', label: 'Objectif', kind: 'choice', ask: 'Pour quel objectif ?', words: /\bobjectif\b/, options: (_, e) => goalsLive(e).map((g) => ({ id: g.id, label: g.name, words: g.isEmergency ? ['urgence'] : [] })) },
       { key: 'amount', label: 'Montant', kind: 'amount', ask: 'Quel montant ?' },
-      account({ silent: false, optional: true, when: (d, e) => !!e.s.goals.find((g) => g.id === d.goalId)?.accountId, ask: (d) => (d.dir === -1 ? 'Sur quel compte va l\'argent ? Dis « aucun » s\'il ne bouge pas.' : 'De quel compte sort l\'argent ? Dis « aucun » s\'il est déjà sur ton épargne.'), options: (d, e) => accOpts(e, e.s.goals.find((g) => g.id === d.goalId)?.accountId ?? undefined) }), doneOn(),
+      account({ silent: false, optional: true, when: (d, e) => !!e.s.goals.find((g) => g.id === d.goalId)?.accountId, ask: (d) => (d.dir === -1 ? 'Sur quel compte va l\'argent ? Dis « aucun » s\'il ne bouge pas.' : 'De quel compte sort l\'argent ? Dis « aucun » s\'il est déjà sur ton épargne.'), options: (d, e) => accOpts(e, e.s.goals.find((g) => g.id === d.goalId)?.accountId ?? undefined) }), doneOn({ when: (d) => !d.vague }), whichDay(),
     ],
     warn: (d, e) => { const g = e.s.goals.find((x) => x.id === d.goalId)!; return d.dir === -1 && (d.currency ?? e.main) === g.currency && d.amount > e.L.goalSaved(g) ? `Attention, il n'y a que ${fmt(e.L.goalSaved(g), g.currency)} de côté.` : undefined; },
     recap: (d, e) => { const g = e.s.goals.find((x) => x.id === d.goalId)!; const a = accName(e, d.accountId); return d.dir === -1 ? `Je retire ${money(d, e)} de « ${g.name} »${a ? `, vers ${a}` : ''}.` : `Je mets ${money(d, e)} de côté pour « ${g.name} »${a ? `, depuis ${a}` : ''}.`; },
@@ -301,13 +322,14 @@ const defs: FlowDef[] = [
   {
     id: 'remove', danger: true, page: '/', title: (d) => `${cap(REMOVABLE[d.what].verb ?? 'supprimer')} ${REMOVABLE[d.what].name}`,
     slots: [{ key: 'targetId', label: 'Élément', kind: 'choice', ask: (d) => REMOVABLE[d.what].ask, options: (d, e) => REMOVABLE[d.what].list(d, e) }],
-    block: (d, e) => (REMOVABLE[d.what].list(d, e).length ? undefined : 'Je ne trouve rien qui corresponde.'),
+    block: (d, e) => (REMOVABLE[d.what].list(d, e).length ? undefined : d.what === 'resume' ? 'Tu n\'as aucun paiement suspendu.' : 'Je ne trouve rien qui corresponde.'),
     recap: () => '', question: (d, e) => { const r = REMOVABLE[d.what]; return `Veux-tu vraiment ${r.verb ?? 'supprimer'} ${r.name} : ${r.list(d, e).find((o) => o.id === d.targetId)?.label} ? ${r.note ?? ''}`.trim(); },
-    done: (d) => (d.what === 'pause' ? 'C\'est suspendu.' : d.what === 'skip' ? 'L\'échéance est annulée.' : 'C\'est supprimé.'),
+    done: (d) => (d.what === 'pause' ? 'C\'est suspendu.' : d.what === 'resume' ? 'C\'est repris.' : d.what === 'skip' ? 'L\'échéance est annulée.' : 'C\'est supprimé.'),
   },
   // ------------------------------------------------------------ session
   { id: 'logout', danger: true, page: '/parametres?tab=synchro', title: (d) => (d.local ? 'Verrouiller' : d.all ? 'Déconnecter tous les appareils' : 'Déconnexion'), slots: [], recap: () => '', question: (d) => (d.local ? 'Tu n\'as pas de compte en ligne connecté sur ce téléphone. Veux-tu que je verrouille l\'application ? Il faudra ton code pour la rouvrir.' : d.all ? 'Veux-tu vraiment te déconnecter sur tous tes appareils ? Il faudra te reconnecter partout.' : 'Veux-tu vraiment te déconnecter de ton compte ? Il faudra ton code, puis ton mot de passe, pour revenir en ligne.'), done: (d) => (d.local ? 'Application verrouillée.' : 'Tu es déconnecté. À bientôt !') },
 ];
+defs.push(...moreDefs({ account, doneOn, cotisSlot, accOpts, accName, freqSay: FREQ_SAY, freqOpts }));
 export const FLOWS: Record<string, FlowDef> = Object.fromEntries(defs.map((d) => [d.id, d]));
 
 function budgetOf(d: Data, e: FlowEnv) { return e.s.budgets.find((b) => b.active && (b.categoryId ?? 'all') === d.categoryId && !b.projectId); }
@@ -327,11 +349,15 @@ const EDIT = '(?:change[rz]?|modifie[rz]?|corrige[rz]?|rectifie[rz]?|repousse[rz
 const ART = "(?: ?(?:(?:moi|nous|lui|une?|des?|du|les?|la|mon|ma|mes|cette|cet|ce|nouvelle|nouveau|nouvel|autre|petite?|grosse?|gros)(?= |$)|l'|d'))*";
 const POLITE = /^(?:(?:(?:pito|s'il te plait|s'il vous plait|stp|svp|ok|alors|bon|bonjour|bonsoir|salut|dis|est ce que|tu peux|peux tu|pourrais tu|tu pourrais|tu dois|je veux(?: que tu)?|je voudrais(?: que tu)?|je souhaite|j'aimerais(?: que tu)?|j'ai envie de|aide moi a|il faut|on va|maintenant|et|me)(?=\s|$)|m')\s*)+/;
 const act = (t: string, verb: string, noun: string) => new RegExp(`^${verb}\\b${ART} ?(?:${noun})s?\\b(.*)$`).exec(t);
-const ASK = /^(?:combien|quand|quel(?:le)?s?|comment|pourquoi|qu'est|que |c'est quoi|dis moi|donne moi|montre|affiche|ouvre (?:mes|la page|les)|est il|ai je|puis je|peux je|vais je|dois je|ou en|resume)\b/;
+const ASK = /^(?:a qui|qui|combien|quand|quel(?:le)?s?|comment|pourquoi|qu'est|que |c'est quoi|dis moi|donne moi|montre|affiche|ouvre (?:mes|la page|les)|est il|ai je|puis je|peux je|vais je|dois je|ou en|resume)\b/;
+
+const ASKING = /^(?:pito )?(?:est ce (?:que |qu')(?!tu (?:peux|pourrais|veux))|est ce (?:que |qu')(?=tu sais)|qui |a qui |c'est a qui|combien |quand |pourquoi |comment |quel(?:le)?s? )/;
 
 /** Trouve l'action demandée et range tout ce que la phrase dit déjà. null = pas une action de cette liste. */
 export function detect(said: string, e: FlowEnv): FlowState | null {
   const full = plain(said);
+  // « Est-ce qu'Awa a payé ? » demande, « Awa a payé » enregistre : une question ne note jamais rien.
+  if (ASKING.test(full)) return null;
   const t = full.replace(POLITE, '').trim();
   /** « supprime la dette de Sena » alors qu'il n'y a que Koffi : on le dit, on ne choisit pas à sa place. */
   const strict = (st: FlowState, key: string, tail: string): FlowState => {
@@ -347,6 +373,9 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   // Session
   if (/\b(?:deconnect\w*|deconnexion|des connecte\w*)\b/.test(t) && !ASK.test(t) && !/\b(?:suis|ete|etait|a)\b.*deconnect/.test(t) || /^(?:ferme[rz]?|quitte[rz]?|sors|sortir) (?:de )?(?:ma session|mon compte|la session|du compte)\b/.test(t)) return go('logout', { all: /\bpartout\b|\btous (?:les|mes) (?:appareils|telephones)\b|\btoutes les sessions\b/.test(t) }, null);
   if (ASK.test(t) || /\b(?:combien|quoi)\b/.test(t) || (/\?\s*$/.test(said) && !new RegExp(`^${MAKE}\\b`).test(t))) return null;
+
+  const more = detectMore({ t, full, said, e, go, acc });
+  if (more) return more;
 
   // Modifier
   if (/\bderniere? (?:operation|depense|entree|saisie|transaction|revenu|chose)\b/.test(t)) return null;
@@ -475,10 +504,10 @@ function edit(id: string, said: string, t: string, e: FlowEnv): FlowState {
 }
 
 /** « … à rendre le 15 janvier » : la date de remboursement d'un prêt déjà noté. */
-const backOn = (said: string, e: FlowEnv) => { const m = plain(said).match(/\b(?:rendre|rend|rendra|rembourser|remboursera|remettre|avant|d'ici|echeance|jusqu'au)\b.*$/); return m ? findDate(m[0], e.ref)?.date : undefined; };
+const backOn = (said: string, e: FlowEnv) => { const m = plain(said).match(/\b(?:rendre|rend|rendra|rembourser|remboursera|remettre|avant|d'ici|echeance|jusqu'au|jusqu'a|pour (?=le \d|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain|la fin|fin|la semaine|le mois))(?=\W|$).*$/); return m ? findDate(m[0], e.ref)?.date : undefined; };
 
 /** Ce que Pito doit faire de la phrase : une action à mener jusqu'au bout, ou le reste (question, page, thème…). */
-export type Routed = { flow?: FlowState; intent?: VoiceIntent; /** fait tout de suite, sans risque */ cmd?: 'lock' | 'sync' | 'mute' | 'unmute' | 'discreet' | 'aloud'; /** à finir à la main, et pourquoi */ hand?: { page: string; say: string } };
+export type Routed = { flow?: FlowState; intent?: VoiceIntent; /** fait tout de suite, sans risque */ cmd?: 'lock' | 'sync' | 'mute' | 'unmute' | 'discreet' | 'aloud' | 'back' | 'close' | 'faster' | 'slower' | 'wakeOn' | 'wakeOff' | 'profile' | 'rates' | 'read'; /** à finir à la main, et pourquoi */ hand?: { page: string; say: string }; /** compris, mais FinPilot ne le fait pas */ cant?: string; /** pas compris, rien n'est fait */ lost?: Answer };
 
 /** Ce qui touche au code, à l'argent réel ou à l'effacement total reste à faire de ses mains : Pito ouvre la bonne page. */
 const HAND: [RegExp, string, string][] = [
@@ -486,9 +515,23 @@ const HAND: [RegExp, string, string][] = [
   [/^(?:change[rz]?|modifie[rz]?)\b.*\b(?:code|mot de passe|empreinte)\b/, '/parametres?tab=securite', 'Ton code et ton mot de passe ne se disent pas à voix haute. Je t\'ouvre la page pour le changer.'],
   [/^(?:active[rz]?|prends|prendre|achete[rz]?|paye[rz]?|passe[rz]?|change[rz]?|renouvelle|renouveler)\b.*\b(?:formule|abonnement finpilot|mon abonnement|essentiel|premium|pro)\b/, '/abonnement', 'Le paiement d\'une formule se fait à la main. Je t\'ouvre la page.'],
   [/^(?:envoie|envoyer|envoyez)\b.*\b(?:argent|francs?|momo|\d{3,})\b/, '/argent', 'Je ne peux pas envoyer d\'argent à ta place : fais-le avec ton application Mobile Money, puis dis-moi le montant et je le note.'],
-  [/^(?:exporte[rz]?|telecharge[rz]?|sauvegarde[rz]?|fais une sauvegarde|importe[rz]?)\b/, '/parametres?tab=sauvegarde', 'Je t\'ouvre la page des sauvegardes : choisis le fichier à la main.'],
+  [/^(?:sauvegarde[rz]?|(?:fais|cree) une sauvegarde|importe[rz]?|restaure[rz]?|(?:exporte|telecharge)[rz]? (?:mes donnees|(?:ma |une |la )?sauvegarde|tout))\b/, '/parametres?tab=sauvegarde', 'La sauvegarde contient tout ton argent : c\'est à toi de choisir le fichier et son mot de passe. Je t\'ouvre la page.'],
+  [/^(?:scanne[rz]?|photographie[rz]?|prends? (?:en |une )?photo|(?:ajoute|joins|envoie)[rz]? (?:un |une |le |la |mon |ma )?(?:photo|document|recu|justificatif|image))\b/, '/documents', 'Pour une photo ou un document, c\'est à toi de cadrer ou de choisir le fichier. Je t\'ouvre la page.'],
+  [/^(?:fais|cree|donne|garde)\b.*\bcopie (?:de |d')(?:toutes? )?(?:mes|la|l')/, '/parametres?tab=sauvegarde', 'Une copie de tes données est une sauvegarde : tu choisis le fichier et son mot de passe. Je t\'ouvre la page.'],
+  [/^(?:fais|cree|sors|donne|exporte|imprime|prepare)[rz]?\b.*\b(?:rapport|compte rendu|resume|pv|fiche)\b.*\breunion\b/, '/reunion', 'Le rapport se fait depuis la réunion elle-même : ouvre-la, puis partage-la ou exporte-la. Je t\'ouvre la page.'],
+  [/\bcode promo\b/, '/abonnement', 'Le code promo se tape à la main, pour éviter une erreur. Je t\'ouvre la page.'],
+  [/^(?:change[rz]?|choisis|mets)\b.*\b(?:ta |de )voix\b/, '/parametres?tab=voix', 'Choisis la voix que tu préfères en l\'écoutant. Je t\'ouvre la page.'],
+  [/^(?:reactive[rz]?|relance[rz]?|reprends|remets)\b.*\bfamille\b/, '/famille', 'Relancer la famille demande ton mot de passe. Je t\'ouvre la page.'],
+  [/^(?:quitte[rz]?|sors(?:-moi)? de) (?:la |ma )?famille\b/, '/famille', 'Quitter la famille te retire son budget et son historique. Je t\'ouvre la page, le bouton est en bas.'],
+  [/^(?:cree[rzs]?|creer|fais)\b.*\b(?:une|ma|la) famille$/, '/famille', 'La famille se crée une seule fois, avec son nom et ses réglages. Je t\'ouvre la page.'],
+  [/\b(?:voix du proprietaire|seulement ma voix|reconnais(?:se)? ma voix)\b/, '/parametres?tab=voix', 'Pour protéger Pito avec ta voix, il faut lire quelques phrases. Je t\'ouvre la page.'],
 ];
 export function route(said: string, e: FlowEnv): Routed {
+  // « L'autre jour, Koffi m'a rendu 2 000 » : la période en tête ne fait pas partie du nom.
+  const r = routeAny(ASKING.test(plain(said)) ? said : said.replace(/^\s*(?:l['’]autre (?:jour|fois|semaine)|(?:la semaine|le mois|l['’]année) (?:derni[èe]re?|passée?)|récemment)[ ,]+(?=\S)/i, ''), e);
+  return r.flow ? { ...r, flow: askDay(r.flow, said, e) } : r;
+}
+function routeAny(said: string, e: FlowEnv): Routed {
   const t = plain(said).replace(POLITE, '').trim();
   if (/^(?:verrouille[rz]?|bloque[rz]?|ferme[rz]?)(?: toi| moi)?(?: (?:l'appli(?:cation)?|finpilot|l'ecran|tout))?$/.test(t) && !/^ferme[rz]?$/.test(t)) return { cmd: 'lock' };
   if (/^(?:synchronise[rz]?|sauvegarde[rz]? en ligne|mets a jour mes donnees|envoie mes donnees)\b/.test(t)) return { cmd: 'sync' };
@@ -500,26 +543,79 @@ export function route(said: string, e: FlowEnv): Routed {
   if (outingWanted(t)) return { intent: { type: 'nav', to: '/sortie', label: 'le mode Sortie' } };
   const mode = modeWanted(t);
   if (mode) return { intent: { type: 'nav', to: mode.to, label: mode.name } };
+  for (const [re, cmd] of CMD) if (re.test(t)) return { cmd };
+  const where = goTo(t, e);
+  if (where) return { intent: where };
+  if (/^(?:repartis|repartir|partage|separe|divise|organise)[rz]? (?:mon |mes |le )(?:revenus?|salaire|argent)\b/.test(t)) return { intent: { type: 'nav', to: '/budgets', label: 'la répartition de ton revenu' } };
   const by = HAND.find(([re]) => re.test(t));
   if (by) return { hand: { page: by[1], say: by[2] } };
+  const cant = cannot(t);
+  if (cant) return { cant };
+  // Le compte ne correspond à aucune opération sûre : plusieurs montants, une seule phrase.
   const f = detect(said, e);
   if (f) return { flow: f };
+  const many = splitOps(said, e);
+  if (many) return { flow: many };
   const intent = parseVoice(said, { accounts: e.s.accounts, categories: e.s.categories, debts: e.s.debts, cotisations: e.s.cotisations, main: e.main, ref: e.ref });
+  if (ASKING.test(plain(said)) && !['nav', 'simulate', 'question', 'theme'].includes(intent.type)) return { intent: { type: 'question', text: said } };
+  const acting = new RegExp(`^(?:${EDIT}|${DEL})\\b`).test(t);
+  // « Modifie… », « supprime… » ne devient jamais une dépense ni une réponse à côté : Pito dit qu'il n'a pas compris.
+  if (acting && intent.type !== 'lastTx' && intent.type !== 'nav' && intent.type !== 'theme') return { lost: unclear(said, true) };
   const g = fromIntent(intent, said, e);
   if (g) return { flow: g };
   // « Mets 5 000 de côté pour le voyage » sans objectif de ce nom : on demande lequel.
   if (intent.type === 'question' && /^(?:mets|mettre|ajoute[rz]?|verse[rz]?)\b.*\bde cote\b/.test(t) && goalsLive(e).length) return { flow: begin('goalMove', { dir: 1 }, e, said) };
+  if (intent.type === 'question' && ACTION.test(t) && !ASK.test(t) && !/\?/.test(said)) return { lost: unclear(said, true) };
   return { intent };
+}
+
+/** Faits tout de suite : aucun argent en jeu. */
+const CMD: [RegExp, NonNullable<Routed['cmd']>][] = [
+  [/^(?:retour|reviens|revenir|retourne)(?: en arriere| a la page (?:d'avant|precedente))?$|^page precedente$/, 'back'],
+  [/^(?:ferme toi|va t'en|laisse moi|c'est tout|au revoir pito|ferme)$/, 'close'],
+  [/^parle (?:un peu )?(?:plus vite|plus rapidement)$/, 'faster'], [/^parle (?:un peu )?(?:moins vite|plus lentement|plus doucement|lentement|doucement)$|^ralentis$/, 'slower'],
+  [/^(?:active[rz]?|allume)\b.*\b(?:ton nom|appel par (?:le|ton) nom)\b|^ecoute (?:toujours )?ton nom$/, 'wakeOn'], [/^(?:desactive[rz]?|arrete|coupe)\b.*\bton nom$|^n'ecoute plus (?:ton nom|quand je t'appelle)$/, 'wakeOff'],
+  [/^(?:change[rz]?|ouvre|passe (?:a|sur|au))\b.*\b(?:profil|utilisateur)\b/, 'profile'],
+  [/^(?:actualise|mets a jour|rafraichis|recharge)[rz]?\b.*\btaux\b/, 'rates'],
+  [/^(?:marque[rz]?|mets|efface[rz]?|vide)\b.*\bnotifications?\b|^marque[rz]? tout comme lue?s?$/, 'read'],
+  [/^(?:arrete (?:de m'|d')ecouter|ne m'ecoute plus)$/, 'close'], [/^(?:ne dis plus|enleve|cache|coupe)\b.*\bmontants\b.*\b(?:voix|haute)\b/, 'discreet'],
+];
+const MORE_PAGES: [RegExp, string, string][] = [
+  [/invitations?/, '/invitations', 'tes invitations'], [/\baide\b|service client|support|assistance/, '/aide', 'la page Aide'], [/documents?|recus?\b|justificatifs?/, '/documents', 'tes documents'],
+  [/categories?/, '/parametres?tab=categories', 'tes catégories'], [/taux|devises?/, '/parametres?tab=devises', 'les devises'], [/notifications?|alertes?/, '/parametres?tab=alertes', 'les alertes'],
+  [/sauvegardes?/, '/parametres?tab=sauvegarde', 'les sauvegardes'], [/securite/, '/parametres?tab=securite', 'la sécurité'],
+];
+/** « Montre mes dépenses de la semaine dernière » : les opérations, déjà filtrées. */
+function goTo(t: string, e: FlowEnv): VoiceIntent | null {
+  const m = /^(?:ouvre|ouvrir|montre(?: moi)?|affiche(?: moi)?|va (?:sur|dans|a)|je veux voir|voir|cherche|retrouve|trouve)\b (.+)$/.exec(t);
+  if (!m) return null;
+  const find = /^(?:cherche|retrouve|trouve)/.test(t);
+  if (/\b(?:operations?|transactions?|depenses?|revenus?|achats?)\b/.test(m[1]) || find) {
+    const p = periodSaid(m[1], e.ref);
+    const kind = /\b(?:depenses?|achats?)\b/.test(m[1]) ? 'expense' : /\brevenus?\b/.test(m[1]) ? 'income' : '';
+    const q = bits(m[1], e.ref, e.main).rest.replace(/\b(?:operations?|transactions?|depenses?|revenus?|achats?|toutes?|tous|mes|les|la|le|une?|des|de|du|d'|sur|pour|cette|ce|cet|semaine|mois|annee|derniere?s?|passee?|hier|aujourd'hui|jours?|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|\d+)\b/g, ' ').replace(/['\s]+/g, ' ').trim();
+    if (find && !q && !kind) return null;
+    if (p || q || kind) { const u = new URLSearchParams({ ...(p ? { du: p.from, au: p.to } : q ? { du: '0000-01-01', au: '9999-12-31' } : {}), ...(kind ? { type: kind } : {}), ...(q ? { q } : {}) }); return { type: 'nav', to: `/transactions?${u}`, label: `${kind === 'expense' ? 'tes dépenses' : kind === 'income' ? 'tes revenus' : 'tes opérations'}${q ? ` « ${q} »` : ''}${p ? ` ${p.label}` : ''}` }; }
+  }
+  const hit = MORE_PAGES.find(([re]) => re.test(m[1]));
+  return hit ? { type: 'nav', to: hit[1], label: hit[2] } : null;
 }
 
 /** Une phrase déjà comprise par parseVoice (opération, dette, transfert, budget…) devient la même conversation. */
 export function fromIntent(i: VoiceIntent, said: string, e: FlowEnv): FlowState | null {
   switch (i.type) {
-    case 'tx': return begin('tx', { kind: i.kind, amount: i.amount, currency: i.currency, label: i.label, categoryId: i.categoryId, accountId: i.accountId, date: i.date, payee: i.payee, method: i.method }, e);
+    case 'tx': {
+      const p = priced(plain(said), e);
+      const cat = e.s.categories.find((c) => c.id === i.categoryId)?.name;
+      // Le mot de la personne (« Pain ») vaut mieux que le nom de la catégorie (« Courses »).
+      const label = p ? cleanText(p.what, said) ?? i.label : i.label === cat || i.label === 'Dépense' || i.label === 'Revenu' ? objectOf(said, e) ?? (/\bvole\b/.test(plain(said)) ? 'Argent volé' : /\bperdu\b/.test(plain(said)) ? 'Argent perdu' : i.label) : i.label;
+      return begin('tx', { ...(p ? { qty: p.qty, price: p.price, ...(p.each === undefined ? {} : { each: p.each ? 'each' : 'total' }) } : {}), kind: i.kind, amount: p ? undefined : i.amount, currency: i.currency, label, categoryId: i.categoryId, accountId: i.accountId, date: i.date, payee: i.payee, method: i.method }, e);
+    }
     case 'transfer': return begin('transfer', { amount: i.amount, currency: i.currency, fromId: i.fromId, toId: i.toId, date: i.date, label: i.label }, e, i.fromId && i.toId ? undefined : said);
-    case 'debt': return i.action === 'repay' || i.action === 'received'
+    case 'debt': if ((i.action === 'repay' || i.action === 'received') && !i.debtId && i.person && i.person !== '?') return noDebt(i.person, i.action === 'repay' ? 'dette' : 'creance', e, i.amount, i.currency);
+      return i.action === 'repay' || i.action === 'received'
       ? begin('debtPay', { dir: i.action === 'repay' ? 'dette' : 'creance', debtId: i.debtId, person: i.person === '?' ? undefined : i.person, amount: i.amount, currency: i.currency, accountId: i.accountId, date: i.date }, e)
-      : begin('debt', { direction: i.action === 'lend' ? 'creance' : 'dette', person: i.person === '?' ? undefined : i.person, amount: i.amount, currency: i.currency, accountId: i.accountId, date: i.date, dueDate: backOn(said, e) }, e);
+      : begin('debt', { direction: i.action === 'lend' ? 'creance' : 'dette', person: i.person === '?' ? undefined : i.person.replace(/\s+(?:jusqu|avant|depuis|dans|qui|et)(?=\W|$).*$/i, ''), amount: i.amount, currency: i.currency, accountId: i.accountId, date: i.date, dueDate: backOn(said, e) }, e);
     case 'cotis': return begin('cotisPay', { cotisId: i.cotisationId, amount: i.amount, currency: i.currency, date: i.date }, e);
     case 'budget': return begin('budget', { categoryId: i.categoryId ?? (i.catLabel === 'Toutes les dépenses' ? 'all' : undefined), amount: i.amount, currency: i.currency, period: i.period }, e, i.categoryId ? undefined : said);
     case 'goal': return begin('goal', { name: i.name === 'Mon objectif' ? undefined : i.name, amount: i.amount, currency: i.currency, deadline: i.deadline }, e);

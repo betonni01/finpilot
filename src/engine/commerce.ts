@@ -258,10 +258,11 @@ export const nextNumber = (lines: Pick<ShopLine, 'kind' | 'n'>[], kind: ShopKind
 export const defaultWho = (kind: ShopKind, n: number) => `${kind === 'sale' ? 'Acheteur' : 'Fournisseur'} ${n}`;
 
 export interface DaySum { sales: number; purchases: number; count: number; cashIn: number; cashOut: number; momo: number; credit: number; expected: number; gap: number | null; toCheck: number; wrongChange: number;
+  /** crédits rendus en espèces : ils sont aussi dans la caisse */ creditCash: number;
   top: { name: string; qty: number; amount: number }[] }
 /** Bilan : ce qui doit être dans la caisse (espèces seulement) et l'écart avec ce qui a été compté. */
-export function sumDay(lines: ShopLine[], day?: Pick<ShopDay, 'float' | 'counted'>): DaySum {
-  const s: DaySum = { sales: 0, purchases: 0, count: 0, cashIn: 0, cashOut: 0, momo: 0, credit: 0, expected: 0, gap: null, toCheck: 0, wrongChange: 0, top: [] };
+export function sumDay(lines: ShopLine[], day?: Pick<ShopDay, 'float' | 'counted'>, creditCash = 0): DaySum {
+  const s: DaySum = { sales: 0, purchases: 0, count: 0, cashIn: 0, cashOut: 0, momo: 0, credit: 0, expected: 0, gap: null, toCheck: 0, wrongChange: 0, creditCash, top: [] };
   const top = new Map<string, { name: string; qty: number; amount: number }>();
   for (const l of lines) {
     const t = lineTotal(l), issues = lineIssues(l);
@@ -273,7 +274,7 @@ export function sumDay(lines: ShopLine[], day?: Pick<ShopDay, 'float' | 'counted
     if (issues.includes('change')) s.wrongChange += l.given! - t - l.back!;
     for (const i of l.items) { const k = key(i.name); const x = top.get(k) ?? { name: i.name, qty: 0, amount: 0 }; x.qty += i.qty; x.amount += i.amount ?? 0; top.set(k, x); }
   }
-  s.expected = (day?.float ?? 0) + s.cashIn - s.cashOut;
+  s.expected = (day?.float ?? 0) + s.cashIn - s.cashOut + creditCash;
   if (day?.counted != null) s.gap = day.counted - s.expected;
   s.top = [...top.values()].sort((a, b) => b.amount - a.amount || b.qty - a.qty);
   return s;

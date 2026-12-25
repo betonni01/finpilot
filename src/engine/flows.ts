@@ -1,4 +1,5 @@
 /** Toutes les actions que Pito sait faire de bout en bout : ce qu'il lui faut, ses questions et son récapitulatif. */
+import { modeWanted } from './modes';
 import { addDays, fmtDate } from './date';
 import { fmt, toMinor, CURRENCIES } from './money';
 import { pendingOccurrences } from './recurrence';
@@ -493,8 +494,9 @@ export function route(said: string, e: FlowEnv): Routed {
   if (/^(?:synchronise[rz]?|sauvegarde[rz]? en ligne|mets a jour mes donnees|envoie mes donnees)\b/.test(t)) return { cmd: 'sync' };
   if (/^(?:tais toi|arrete de parler|ne parle plus|chut|silence|coupe (?:le son|ta voix))\b/.test(t)) return { cmd: 'mute' };
   if (/^(?:parle(?: moi)?(?: a haute voix| a voix haute)?|remets? (?:le son|ta voix)|lis a voix haute)$/.test(t)) return { cmd: 'unmute' };
-  // « Pito, passe en mode commerce » : la page s'ouvre, le commerçant démarre l'écoute lui-même.
-  if (/^(?:(?:passe|mets?|active[rz]?|lance[rz]?|ouvre|demarre)(?: toi)? (?:en |le |au |sur (?:le |l')?)?)?(?:mode|option) (?:commerce|vente|marche)\b/.test(t)) return { intent: { type: 'nav', to: '/commerce', label: 'le mode Commerce' } };
+  // « Pito, passe en mode commerce » : la page s'ouvre, l'utilisateur démarre l'écoute lui-même.
+  const mode = modeWanted(t);
+  if (mode) return { intent: { type: 'nav', to: mode.to, label: mode.name } };
   const by = HAND.find(([re]) => re.test(t));
   if (by) return { hand: { page: by[1], say: by[2] } };
   const f = detect(said, e);

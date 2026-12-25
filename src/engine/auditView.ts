@@ -16,7 +16,7 @@ export const SECRET = /hash|salt|key|secret|token|sealed|password|pin$/i;
 
 /** Seuls ces champs sont montrés, dans cet ordre. Le reste (identifiants, dates techniques) est caché. */
 const LABELS: Record<string, string> = {
-  who: 'Acheteur ou fournisseur', day: 'Jour', said: 'Total annoncé', given: 'Billet donné', back: 'Monnaie rendue', pay: 'Payé par', float: 'Fond de caisse', counted: 'Argent compté', price: 'Prix habituel',
+  who: 'Client ou fournisseur', what: 'Articles', pending: 'À confirmer', day: 'Jour', said: 'Total annoncé', given: 'Billet donné', back: 'Monnaie rendue', pay: 'Payé par', float: 'Fond de caisse', counted: 'Argent compté', price: 'Prix habituel',
   name: 'Nom', label: 'Libellé', person: 'Personne', kind: 'Type', direction: 'Sens', type: 'Type de compte',
   amount: 'Montant', origAmount: 'Montant payé', toAmount: 'Montant reçu', initialBalance: 'Solde de départ', initialAmount: 'Montant de départ',
   target: 'Montant visé', paidAmount: 'Montant payé', budget: 'Budget', currency: 'Devise',
@@ -39,7 +39,7 @@ const REFS: Record<string, string> = {
 const DATES = new Set(['day', 'date', 'period', 'startDate', 'endDate', 'dueDate', 'deadline', 'openedAt', 'occurrenceDate', 'actualDate']);
 const MONEY = new Set(['said', 'given', 'back', 'float', 'counted', 'price', 'amount', 'origAmount', 'toAmount', 'initialBalance', 'initialAmount', 'target', 'paidAmount', 'budget', 'safetyThreshold']);
 const WORDS: Record<string, string> = {
-  sale: 'Vente', purchase: 'Achat', cash: 'Espèces', momo: 'Mobile Money', credit: 'À crédit',
+  sale: 'Vente', take: 'Pris à crédit', pay: 'Remboursement', ride: 'Course', cost: 'Dépense', open: 'En cours', saved: 'Enregistrée', purchase: 'Achat', cash: 'Espèces', momo: 'Mobile Money', credit: 'À crédit',
   income: 'Revenu', expense: 'Dépense', transfer: 'Transfert', saving: 'Épargne', debt_borrow: 'Emprunt', debt_repay: 'Remboursement',
   loan_out: 'Prêt accordé', loan_back: 'Prêt remboursé', once: 'Une fois', daily: 'Chaque jour', weekly: 'Chaque semaine',
   monthly: 'Chaque mois', quarterly: 'Chaque trimestre', yearly: 'Chaque année', paid: 'Payé', partial: 'Payé en partie', cancelled: 'Annulé',

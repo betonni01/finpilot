@@ -52,6 +52,9 @@ const Aide = lazy(() => import('./pages/Aide'));
 const Suivi = lazy(() => import('./pages/Suivi'));
 const Abonnement = lazy(() => import('./pages/Abonnement'));
 const Commerce = lazy(() => import('./pages/Commerce'));
+const CreditClient = lazy(() => import('./pages/CreditClient'));
+const Reunion = lazy(() => import('./pages/Reunion'));
+const Trajet = lazy(() => import('./pages/Trajet'));
 const Famille = lazy(() => import('./pages/Famille'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
@@ -248,6 +251,9 @@ function Shell() {
               <Route path="/parametres" element={<SettingsPage />} />
               <Route path="/abonnement" element={<Abonnement />} />
               <Route path="/commerce" element={<Commerce />} />
+              <Route path="/credit-client" element={<CreditClient />} />
+              <Route path="/reunion" element={<Reunion />} />
+              <Route path="/trajet" element={<Trajet />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="/invitations" element={<Invitations />} />

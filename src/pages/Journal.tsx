@@ -6,7 +6,7 @@ import { useData } from '../state';
 import { auditRows, type AuditCtx } from '../engine/auditView';
 import type { AuditEntry } from '../engine/types';
 
-const ENT: Record<string, string> = { accounts: 'Compte', txs: 'Opération', rules: 'Paiement régulier', occurrences: 'Échéance payée', debts: 'Dette', goals: 'Objectif', goalMoves: 'Épargne', cotisations: 'Cotisation', cotisPayments: 'Versement', cotisExpenses: 'Caisse', projects: 'Projet', categories: 'Catégorie', budgets: 'Budget', wishes: 'Envie', docs: 'Document', scenarios: 'Simulation', settings: 'Réglages', rates: 'Taux de change', shopLines: 'Vente ou achat', shopDays: 'Caisse du jour', shopProducts: 'Produit', system: 'Application' };
+const ENT: Record<string, string> = { accounts: 'Compte', txs: 'Opération', rules: 'Paiement régulier', occurrences: 'Échéance payée', debts: 'Dette', goals: 'Objectif', goalMoves: 'Épargne', cotisations: 'Cotisation', cotisPayments: 'Versement', cotisExpenses: 'Caisse', projects: 'Projet', categories: 'Catégorie', budgets: 'Budget', wishes: 'Envie', docs: 'Document', scenarios: 'Simulation', settings: 'Réglages', rates: 'Taux de change', shopLines: 'Vente ou achat', shopDays: 'Caisse du jour', shopProducts: 'Produit', shopCredits: 'Crédit client', trips: 'Course ou frais', meetings: 'Réunion de tontine', system: 'Application' };
 
 export default function Journal() {
   const [ent, setEnt] = useState('');

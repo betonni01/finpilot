@@ -3,33 +3,28 @@
  * et note ce qui se dit pendant la vente. Le soir, la caisse comptée est comparée à la fiche.
  * Seule la fiche de vente est modifiée par la voix ici : aucun compte, aucune dette, aucun réglage.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Mic, MicOff, Package, Plus, ShoppingBag, Store, Trash2, Truck, Wallet } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Package, Plus, ShoppingBag, Store, Trash2, Truck, Wallet } from 'lucide-react';
 import { db, nowIso, uid } from '../db/db';
 import { remove, save } from '../db/repo';
 import { useData } from '../state';
 import { addDays, fmtDate, today } from '../engine/date';
 import { fmt } from '../engine/money';
 import { changeDue, defaultWho, findProduct, lineIssues, lineTotal, nextNumber, parseTalk, readCall, splitCalls, sumDay, type ShopItem, type ShopKind, type ShopLine, type ShopPay, type ShopProduct } from '../engine/commerce';
-import { ASSISTANT_NAME, getVoicePrefs, listenAlways, micSupported, speak, stopSpeaking, toSpoken, WAKE, type Listener, type VoicePrefs } from '../voice/speech';
-import { Badge, Button, Card, cx, Empty, Field, haptic, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, Tabs, useUI } from '../ui/ui';
+import { creditCashIn } from '../engine/credit';
+import { modeWanted } from '../engine/modes';
+import { ASSISTANT_NAME, WAKE } from '../voice/speech';
+import { beep, useAttentive } from '../voice/useAttentive';
+import { ModeCard, Row } from '../ui/ModeCard';
+import { Badge, Button, Card, cx, Empty, Field, haptic, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 
 const PAY: { value: ShopPay; label: string }[] = [{ value: 'cash', label: 'Espèces' }, { value: 'momo', label: 'Mobile Money' }, { value: 'credit', label: 'À crédit' }];
 const ISSUE = { price: 'Prix à compléter', total: 'Total différent', change: 'Monnaie à vérifier', short: 'Billet trop petit' } as const;
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const itemText = (i: ShopItem) => `${i.qty !== 1 ? `${String(i.qty).replace('.', ',')} ` : ''}${i.name}`;
 /** Sans parole nouvelle, la ligne en cours se termine seule. */
-const QUIET_MS = 20000, EMPTY_MS = 45000, IDLE_STOP_MS = 2 * 3600e3;
-
-/** Petit son : « je t'écoute » sans parler par-dessus l'acheteur. */
-function beep() {
-  try {
-    const c = new AudioContext(); const o = c.createOscillator(); const g = c.createGain();
-    o.frequency.value = 880; g.gain.setValueAtTime(0.12, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.18);
-    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.2); o.onended = () => { c.close().catch(() => {}); };
-  } catch { /* pas de son sur cet appareil */ }
-}
+const QUIET_MS = 20000, EMPTY_MS = 45000;
 
 export default function Commerce() {
   const { main } = useData();
@@ -37,67 +32,23 @@ export default function Commerce() {
   const [day, setDay] = useState(today());
   const lines = useLiveQuery(() => db.shopLines.toArray(), []);
   const products = useLiveQuery(() => db.shopProducts.toArray(), []);
+  const credits = useLiveQuery(() => db.shopCredits.toArray(), []);
   const dayRow = useLiveQuery(() => db.shopDays.get(day), [day]);
   const [edit, setEdit] = useState<ShopLine | null>(null);
   const [count, setCount] = useState(false);
   const [prods, setProds] = useState(false);
 
   // ---------------------------------------------------------------- écoute
-  const [on, setOn] = useState(false);
-  const [live, setLive] = useState(false);
-  const [partial, setPartial] = useState('');
   const [cur, setCur] = useState<ShopLine | null>(null);
   const curRef = useRef<ShopLine | null>(null);
   const words = useRef<string[]>([]);
-  const listener = useRef<Listener | null>(null);
-  const prefs = useRef<VoicePrefs | null>(null);
-  const onRef = useRef(false);
-  const run = useRef(0);
   const quiet = useRef<number>();
-  const lastHeard = useRef(Date.now());
-  const chain = useRef<Promise<void>>(Promise.resolve());
   const prodRef = useRef<ShopProduct[]>([]);
   prodRef.current = products ?? [];
   const show = (l: ShopLine | null) => { curRef.current = l; setCur(l); };
 
-  const mute = useCallback(() => { run.current++; listener.current?.abort(); listener.current = null; setLive(false); setPartial(''); }, []);
-  const stop = useCallback(() => {
-    onRef.current = false; setOn(false); mute(); stopSpeaking(); clearTimeout(quiet.current);
-    window.dispatchEvent(new CustomEvent('finpilot-wake-pause', { detail: false }));
-  }, [mute]);
-  // La fonction change à chaque rendu : l'écoute appelle toujours la dernière version.
-  const hearRef = useRef<(t: string) => void>(() => {});
-  const listenNow = useCallback(() => {
-    if (!onRef.current || !prefs.current || document.visibilityState !== 'visible') return;
-    listener.current?.abort();
-    const mine = ++run.current;
-    listener.current = listenAlways(prefs.current, {
-      onText: (t) => { if (mine === run.current) hearRef.current(t); },
-      onPartial: (t) => { if (mine === run.current) setPartial(t); },
-      onLive: (v) => { if (mine === run.current) setLive(v); },
-      onFatal: (why) => {
-        if (mine !== run.current) return;
-        stop();
-        ui.toast(why === 'not-allowed' ? 'Autorise le micro pour FinPilot dans les réglages du navigateur.' : why === 'audio-capture' ? 'Aucun micro trouvé.' : 'L\'écoute ne marche pas sur ce téléphone pour l\'instant. Tu peux ajouter les ventes à la main.', 'err');
-      },
-    });
-  }, [stop, ui]);
-
-  async function say(text: string) {
-    if (!prefs.current?.speak || !onRef.current) return;
-    mute(); // Pito ne doit pas s'entendre lui-même
-    const mine = run.current;
-    await speak(toSpoken([text]), prefs.current).catch(() => {});
-    if (onRef.current && mine === run.current) setTimeout(() => { if (mine === run.current) listenNow(); }, 250);
-  }
-
-  async function start() {
-    prefs.current = await getVoicePrefs();
-    onRef.current = true; setOn(true); setDay(today()); lastHeard.current = Date.now();
-    window.dispatchEvent(new CustomEvent('finpilot-wake-pause', { detail: true }));
-    haptic('ok'); beep();
-    setTimeout(listenNow, 350);
-  }
+  const a = useAttentive(hear, () => setDay(today()));
+  const { say, stop, enqueue } = a;
 
   function arm() {
     clearTimeout(quiet.current);
@@ -140,44 +91,26 @@ export default function Commerce() {
     show(null); words.current = [];
     await db.shopLines.delete(c.id); ui.toast(`${c.who} : annulé`, 'info');
   }
-  // Les phrases sont traitées l'une après l'autre, dans l'ordre où elles ont été dites.
-  function enqueue(f: () => Promise<void>) { chain.current = chain.current.then(f).catch(() => ui.toast('Cette phrase n\'a pas pu être notée.', 'err')); }
-  hearRef.current = (heard) => {
-    lastHeard.current = Date.now(); setPartial('');
-    enqueue(async () => {
-      const { before, calls } = splitCalls(heard, WAKE);
-      await add(before);
-      for (const c of calls) {
-        const call = readCall(c);
-        if (call.type === 'open') { await open(call.kind); await add(call.rest); }
-        else if (call.type === 'done') await finish(true);
-        else if (call.type === 'cancel') await cancel();
-        else if (call.type === 'pause') { await finish(false); stop(); ui.toast(`${ASSISTANT_NAME} n'écoute plus`, 'info'); }
-        else { await finish(false); stop(); setCount(true); }
-      }
-    });
-  };
-
-  // Écran allumé, pas de verrouillage pendant la vente ; arrêt seul après 2 h sans un mot.
-  useEffect(() => {
-    if (!on) return;
-    let lock: { release: () => Promise<void> } | null = null; let gone = false;
-    const hold = async () => { try { const l = await (navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request('screen') ?? null; if (gone) l?.release().catch(() => {}); else lock = l; } catch { /* refusé (batterie faible) */ } };
-    const vis = () => { if (document.visibilityState === 'visible') { void hold(); listenNow(); } else mute(); };
-    void hold();
-    document.addEventListener('visibilitychange', vis);
-    const t = window.setInterval(() => {
-      if (Date.now() - lastHeard.current > IDLE_STOP_MS) { stop(); return; }
-      if (document.visibilityState === 'visible') window.dispatchEvent(new Event('finpilot-activity'));
-    }, 30000);
-    return () => { gone = true; lock?.release().catch(() => {}); document.removeEventListener('visibilitychange', vis); clearInterval(t); };
-  }, [on, listenNow, mute, stop]);
+  async function hear(heard: string) {
+    const { before, calls } = splitCalls(heard, WAKE);
+    await add(before);
+    for (const c of calls) {
+      const mode = modeWanted(c);
+      if (mode) { await finish(false); if (mode.id !== 'commerce') a.goMode(mode.id); continue; }
+      const call = readCall(c);
+      if (call.type === 'open') { await open(call.kind); await add(call.rest); }
+      else if (call.type === 'done') await finish(true);
+      else if (call.type === 'cancel') await cancel();
+      else if (call.type === 'pause') { await finish(false); stop(); ui.toast(`${ASSISTANT_NAME} n'écoute plus`, 'info'); }
+      else { await finish(false); stop(); setCount(true); }
+    }
+  }
   const finishRef = useRef(finish); finishRef.current = finish;
-  useEffect(() => () => { if (onRef.current) stop(); void finishRef.current(false); }, [stop]);
+  useEffect(() => () => { void finishRef.current(false); }, []);
 
   // ---------------------------------------------------------------- fiche
   const list = useMemo(() => (lines ?? []).filter((l) => l.day === day).sort((a, b) => b.at.localeCompare(a.at)), [lines, day]);
-  const sum = useMemo(() => sumDay(list, dayRow), [list, dayRow]);
+  const sum = useMemo(() => sumDay(list, dayRow, creditCashIn(credits ?? [], day)), [list, dayRow, credits, day]);
   const isToday = day === today();
   async function byHand(kind: ShopKind) {
     await finish(false);
@@ -190,26 +123,13 @@ export default function Commerce() {
       <PageHeader title="Commerce" subtitle={`${ASSISTANT_NAME} note tes ventes et tes achats pendant que tu parles avec tes clients.`}
         actions={<Button size="sm" icon={<Package size={15} />} onClick={() => setProds(true)}>Mes produits</Button>} />
 
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><div className="mb-1 text-xs font-medium text-slate-500">Mode de {ASSISTANT_NAME}</div>
-            <Tabs value={on ? 'commerce' : 'normal'} onChange={(v) => { if (v === 'commerce') { if (!on) void start(); } else { enqueue(() => finish(false)); stop(); } }} items={[{ value: 'normal', label: 'Normal' }, { value: 'commerce', label: 'Commerce' }]} /></div>
-          {on && <Badge tone={live ? 'green' : 'amber'}><Mic size={13} />{live ? 'J\'écoute' : 'Un instant…'}</Badge>}
-        </div>
-        {!on ? (
-          <div className="mt-4">
-            {micSupported()
-              ? <Button variant="primary" className="h-14 w-full text-base" icon={<Mic size={20} />} onClick={() => void start()}>Démarrer</Button>
-              : <p className="flex gap-2 text-sm text-slate-600 dark:text-slate-300"><MicOff size={18} className="shrink-0" />Ce navigateur ne permet pas l'écoute. Tu peux ajouter les ventes à la main.</p>}
-            <ul className="mt-3 space-y-1 text-sm text-slate-600 dark:text-slate-300">
-              <li>Un acheteur arrive : dis <b>« {ASSISTANT_NAME} »</b>, puis parle avec lui.</li>
-              <li>Tu achètes de la marchandise : dis <b>« {ASSISTANT_NAME}, achat »</b>.</li>
-              <li>C'est fini : dis <b>« {ASSISTANT_NAME}, c'est bon »</b>. Le soir : <b>« {ASSISTANT_NAME}, fin de journée »</b>.</li>
-            </ul>
-            <p className="mt-3 text-xs text-slate-500">Garde l'écran allumé et FinPilot ouvert. Préviens tes clients que {ASSISTANT_NAME} note la commande. FinPilot ne garde pas le son, seulement les articles et les montants. Avec Internet, l'écoute passe par le service vocal du navigateur (Google ou Apple).</p>
-          </div>
-        ) : (
-          <div className="mt-4 rounded-2xl bg-brand-50 p-4 dark:bg-brand-500/10" aria-live="polite">
+      <ModeCard id="commerce" a={a} onStop={() => { enqueue(() => finish(false)); stop(); }}
+        note={<>Garde l'écran allumé et FinPilot ouvert. Préviens tes clients que {ASSISTANT_NAME} note la commande.</>}
+        tips={<>
+          <li>Un acheteur arrive : dis <b>« {ASSISTANT_NAME} »</b>, puis parle avec lui.</li>
+          <li>Tu achètes de la marchandise : dis <b>« {ASSISTANT_NAME}, achat »</b>.</li>
+          <li>C'est fini : dis <b>« {ASSISTANT_NAME}, c'est bon »</b>. Le soir : <b>« {ASSISTANT_NAME}, fin de journée »</b>.</li>
+        </>}>
             {cur ? (
               <>
                 <div className="flex items-center justify-between gap-2"><span className="text-base font-extrabold">{cur.kind === 'sale' ? 'Vente' : 'Achat'} n° {cur.n} · {cur.who}</span><span className="text-xs text-slate-500">{timeOf(cur.at)}</span></div>
@@ -218,15 +138,12 @@ export default function Commerce() {
                 {changeDue(cur) ? <div className="mt-1 flex justify-between text-sm font-semibold"><span>Monnaie à rendre</span><Money v={changeDue(cur)!} cur={cur.currency} /></div> : null}
               </>
             ) : <p className="text-base font-bold">Dis « {ASSISTANT_NAME} » quand un acheteur arrive.</p>}
-            {partial && <p className="mt-2 text-sm italic text-slate-500">{partial}</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
               {cur
                 ? <><Button variant="primary" icon={<Check size={16} />} onClick={() => enqueue(() => finish(true))}>C'est bon</Button><Button onClick={() => enqueue(cancel)}>Annuler</Button></>
                 : <><Button variant="primary" icon={<ShoppingBag size={16} />} onClick={() => enqueue(() => open('sale'))}>Acheteur</Button><Button icon={<Truck size={16} />} onClick={() => enqueue(() => open('purchase'))}>Achat</Button></>}
             </div>
-          </div>
-        )}
-      </Card>
+      </ModeCard>
 
       <div className="mb-3 flex items-center justify-between gap-2">
         <button onClick={() => setDay(addDays(day, -1))} className="soft rounded-full bg-white p-2.5 dark:bg-panel" aria-label="Jour précédent"><ChevronLeft size={18} /></button>
@@ -243,6 +160,7 @@ export default function Commerce() {
           <Row k="Argent de départ" v={fmt(dayRow?.float ?? 0, main)} />
           <Row k="Ventes en espèces" v={`+ ${fmt(sum.cashIn, main)}`} />
           <Row k="Achats en espèces" v={`− ${fmt(sum.cashOut, main)}`} />
+          {sum.creditCash > 0 && <Row k="Crédits rendus en espèces" v={`+ ${fmt(sum.creditCash, main)}`} />}
           <Row k="Tu devrais avoir" v={fmt(sum.expected, main)} bold />
           {dayRow?.counted != null && <Row k="Tu as compté" v={fmt(dayRow.counted, main)} bold />}
           {sum.momo > 0 && <Row k="Reçu par Mobile Money (à part)" v={fmt(sum.momo, main)} />}
@@ -276,10 +194,6 @@ export default function Commerce() {
       {prods && <Products list={products ?? []} currency={main} onClose={() => setProds(false)} />}
     </div>
   );
-}
-
-function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
-  return <div className={cx('flex justify-between gap-3', bold && 'text-base font-extrabold')}><dt className={bold ? '' : 'text-slate-600 dark:text-slate-300'}>{k}</dt><dd className="num whitespace-nowrap">{v}</dd></div>;
 }
 
 function Gap({ gap, cur, toCheck, wrong }: { gap: number; cur: string; toCheck: number; wrong: number }) {

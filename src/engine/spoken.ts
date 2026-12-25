@@ -141,3 +141,5 @@ export function cleanNames(said: string): string[] | undefined {
   const out = list.map((x) => cleanPerson(plain(x), x)).filter((x): x is string => !!x && !/^moi$/i.test(x));
   return out.length ? [...new Set(out)] : undefined;
 }
+/** « de » devant un nom : « d'Awa », « de Koffi ». */
+export const deName = (s: string) => (/^[aeiouyhéèêâîôû]/i.test(s) ? `d'${s}` : `de ${s}`);

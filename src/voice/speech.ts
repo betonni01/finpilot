@@ -25,7 +25,7 @@ export const localSttSupported = () => !__SINGLE__ && typeof Worker !== 'undefin
 export const micSupported = () => browserSttSupported() || localSttSupported();
 
 export interface Listener { stop(): void; abort(): void }
-export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; onProgress?: (pct: number, file?: string) => void; onHint?: (t: string) => void }
+export interface ListenHandlers { onPartial?: (t: string) => void; onFinal: (t: string, alternatives?: string[]) => void; onError: (msg: string) => void; onState?: (s: 'listening' | 'processing' | 'loading' | 'idle') => void; onLevel?: (v: number) => void; /** son de la phrase, seulement quand l'écoute se fait sur l'appareil */ onAudio?: (x: Float32Array) => void; onProgress?: (pct: number, file?: string) => void; onHint?: (t: string) => void }
 
 const ERRORS: Record<string, string> = {
   'not-allowed': "Accès au micro refusé : autorise-le dans les réglages du navigateur.", 'service-not-allowed': "Reconnaissance vocale indisponible dans ce navigateur.",
@@ -372,6 +372,7 @@ function listenLocal(h: ListenHandlers, prefs: VoicePrefs): Listener {
         try {
           const audio = await decodeTo16k(new Blob(chunks, { type: rec!.mimeType || 'audio/webm' }));
           if (audio.length < 16000 * 0.35) { h.onState?.('idle'); return h.onError("Je n'ai rien entendu. Parle un peu plus près du micro."); }
+          h.onAudio?.(audio.slice());
           h.onState?.('loading');
           const off = onModelProgress((p) => { if (typeof p.progress === 'number') h.onProgress?.(p.progress, p.file); });
           let text = '';
@@ -497,7 +498,7 @@ export function toSpoken(lines: string[], max = 900): string {
     .replace(/\*\*/g, '').replace(/\s[−-]\s/g, ' moins ')
     .replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, (_, d, m) => `${Number(d)} ${['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][Number(m) - 1]}`).replace(/[•→]/g, ',')
     .replace(/\s+([.!?…,;:])/g, (m, p) => (/[!?:;]/.test(p) ? ` ${p}` : p)).replace(/([!?])\s*\./g, '$1').replace(/\.{3}/g, '…').replace(/\s+/g, ' ').trim();
-  t = t.replace(/(\d)\s(\d{3})/g, '$1$2').replace(/(\d+),(\d{2}) €/g, (_, a, b) => (b === '00' ? `${a} euros` : `${a} euros ${b}`)).replace(/ €/g, ' euros').replace(/F CFA|FCFA/g, 'francs CFA').replace(/ %/g, ' pour cent');
+  t = t.replace(/(\d)\s(?=\d{3}(?!\d))/g, '$1').replace(/(\d+),(\d{2}) €/g, (_, a, b) => (b === '00' ? `${a} euros` : `${a} euros ${b}`)).replace(/ €/g, ' euros').replace(/F CFA|FCFA/g, 'francs CFA').replace(/ %/g, ' pour cent');
   if (t.length > max) { const cut = t.slice(0, max); t = cut.slice(0, Math.max(cut.lastIndexOf('. '), cut.lastIndexOf(', '), 80)) + '. La suite est à l\'écran.'; }
   return t;
 }

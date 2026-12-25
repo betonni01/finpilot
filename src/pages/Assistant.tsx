@@ -5,7 +5,8 @@ import { Send, Bot } from 'lucide-react';
 import { useData } from '../state';
 import { Button, Card, PageHeader, cx } from '../ui/ui';
 import { ask, QUESTION_IDEAS, type Answer } from '../engine/assistant';
-import { MicButton } from '../voice/VoiceAssistant';
+import { MicButton, useVoice } from '../voice/VoiceAssistant';
+import { route } from '../engine/flows';
 
 const EXAMPLES = QUESTION_IDEAS.slice(0, 9);
 
@@ -15,7 +16,8 @@ function Rich({ text }: { text: string }) {
 }
 
 export default function Assistant() {
-  const { L } = useData();
+  const { s, L, main } = useData();
+  const { open } = useVoice();
   const plan = usePlan();
   const [q, setQ] = useState('');
   const [msgs, setMsgs] = useState<{ role: 'user' | 'bot'; text?: string; a?: Answer }[]>([]);
@@ -23,6 +25,9 @@ export default function Assistant() {
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth' }); }, [msgs]);
   const send = (text: string) => {
     if (!text.trim()) return;
+    // « Crée-moi une dette » écrit ici : la même conversation qu'à la voix, jusqu'à l'enregistrement.
+    const r = route(text, { s, L, ref: L.ref, main, limit: plan.limit, has: plan.has });
+    if (r.flow || r.cmd || r.hand) { open(text); setQ(''); return; }
     // La dernière réponse dit de quoi on parlait : « et le mois dernier ? » s'y rattache.
     const prev = [...msgs].reverse().find((m) => m.role === 'bot')?.a?.ctx;
     const a = ask(L, text, prev, historyFloor(plan, L.ref));
@@ -31,7 +36,7 @@ export default function Assistant() {
   };
   return (
     <div className="space-y-5">
-      <PageHeader title="Assistant" subtitle="Pose une question. La réponse vient de tes chiffres." />
+      <PageHeader title="Assistant" subtitle="Pose une question, ou demande une action : « crée-moi une dette »." />
       <Card pad={false} className="flex min-h-[60vh] flex-col">
         <div className="scroll-thin flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
           {!msgs.length && (

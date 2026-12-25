@@ -103,7 +103,7 @@ export function extractAmount(t: string, main: string): { value: number; currenc
   return { value: v, currency: main };
 }
 
-const MONTHS_N = MONTHS_FR.map(norm);
+export const MONTHS_N = MONTHS_FR.map(norm);
 /** Date passée dite à l'oral (pour une opération déjà faite). */
 export function extractPastDate(t: string, ref: DStr): DStr {
   if (/avant[ -]hier/.test(t)) return addDays(ref, -2);
@@ -189,7 +189,7 @@ function guessAccount(t: string, accs: VoiceContext['accounts'], prefer?: RegExp
 }
 
 /** Comme guessAccount, mais seulement si la phrase nomme vraiment un compte (nom ou mot-clé), sans repli. */
-function guessAccountStrict(t: string, accs: VoiceContext['accounts']): string | undefined {
+export function guessAccountStrict(t: string, accs: VoiceContext['accounts']): string | undefined {
   const named = accs.some((a) => norm(a.name).length > 2 && t.includes(norm(a.name)));
   if (!named && !/espece|cash|liquide|\b(?:mtn|moov|celtiis|momo|flooz|orange money|wave|mobile money)\b|\bbanque\b|compte bancaire|livret|epargne/.test(t)) return undefined;
   return guessAccount(t, accs).id;
@@ -207,7 +207,7 @@ function fromOriginal(original: string, phrase: string): string {
   }
   return phrase;
 }
-const nice = (original: string, phrase: string) => { const o = fromOriginal(original, phrase); return o === phrase ? cap(phrase) : cap(o); };
+export const nice = (original: string, phrase: string) => { const o = fromOriginal(original, phrase); return o === phrase ? cap(phrase) : cap(o); };
 const STOP = '(?:pour|en|avec|par|hier|aujourd\'hui|avant|le|la|les|a|au|de|du|sur|ce|cette|il|qui|que|et|avec|euros?|€)';
 function after(t: string, word: string): string | undefined {
   const m = t.match(new RegExp(`\\b${word} ((?:(?!${STOP}\\b)[\\p{L}'-]+ ?){1,3})`, 'u'));

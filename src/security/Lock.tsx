@@ -18,7 +18,7 @@ export function LockGate({ children }: { children: ReactNode }) {
     setResumeMinutes(mins);
     keepResume(true);
     const bump = () => { last = Date.now(); keepResume(); };
-    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
+    const evs = ['pointerdown', 'keydown', 'scroll', 'touchstart', /* une phrase dite à l'assistant compte comme un geste */ 'finpilot-activity'] as const;
     evs.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const t = window.setInterval(() => { if (Date.now() - last > mins * 60000) lockVault(); }, 15000);
     let hideTimer = 0;

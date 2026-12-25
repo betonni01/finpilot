@@ -4,6 +4,7 @@ import { Badge, Button, Card, Field, Progress, Select, Toggle, useUI, cx } from 
 import { ASSISTANT_NAME, wakeSupported, browserSttSupported, frenchVoices, voiceScore, getVoicePrefs, isLocalModelCached, loadLocalModel, localSttSupported, onModelProgress, setVoicePrefs, speak, ttsSupported, type Engine, type VoicePrefs } from '../voice/speech';
 import { useVoice } from '../voice/VoiceAssistant';
 import { MicCheck } from '../voice/MicCheck';
+import { VoiceLockCard } from '../voice/VoiceLock';
 
 const MODELS: { value: VoicePrefs['model']; label: string; hint: string }[] = [
   { value: 'onnx-community/whisper-tiny', label: 'Léger (tiny)', hint: 'environ 40 Mo, rapide : conseillé, choisi par défaut' },
@@ -48,7 +49,7 @@ export function VoiceSettings() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <MicCheck />
-      <Card title={<span className="flex items-center gap-2"><Mic size={16} />Assistant vocal</span>} subtitle="Dicte tes opérations, pose tes questions, navigue à la voix. Raccourci : touche V." action={<Button size="sm" variant="primary" icon={<Mic size={14} />} onClick={() => open()}>Essayer</Button>}>
+      <Card title={<span className="flex items-center gap-2"><Mic size={16} />Assistant vocal</span>} subtitle="Dis ce que tu veux faire : je pose les questions qui manquent, je récapitule, et j'enregistre quand tu dis oui. Raccourci : touche V." action={<Button size="sm" variant="primary" icon={<Mic size={14} />} onClick={() => open()}>Essayer</Button>}>
         <div className="space-y-2">
           {engines.map((e) => (
             <label key={e.v} className={cx('flex cursor-pointer items-start gap-3 rounded-xl p-3 ring-1', p.engine === e.v ? 'bg-brand-50 ring-brand-400 dark:bg-brand-500/10' : 'ring-slate-200 dark:ring-slate-700', !e.ok && 'opacity-50')}>
@@ -82,6 +83,7 @@ export function VoiceSettings() {
           ) : <p className="text-xs text-slate-500">La synthèse vocale n'est pas disponible dans ce navigateur.</p>}
         </div>
       </Card>
+      <VoiceLockCard />
       <Card title="Comportement">
         <div className="space-y-3 text-sm">
           <Toggle checked={p.wake} onChange={(v) => set({ wake: v })} label={`Appeler l'assistant par son nom : dis « ${ASSISTANT_NAME} »`} />
@@ -94,9 +96,16 @@ export function VoiceSettings() {
           <div className="rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
             <div className="mb-1 font-medium">Ce que tu peux dire</div>
             <ul className="space-y-0.5 text-slate-600 dark:text-slate-300">
-              <li>« J'ai payé 12 euros 50 de courses chez Lidl en espèces »</li><li>« J'ai reçu 15 000 francs CFA sur MoMo »</li>
-              <li>« J'ai remboursé 50 euros à Koffi » · « Aïcha m'a remboursé 20 euros »</li><li>« J'ai retiré 60 euros » · « Transfère 100 euros vers le livret »</li>
-              <li>« Combien puis-je dépenser ? » · « Simule un ordinateur à 1 000 euros en 4 fois »</li><li>« Ouvre le calendrier »</li>
+              <li>« Crée-moi une dette » · « Je dois 5 000 à Koffi pour vendredi » · « Awa me doit 10 000 »</li>
+              <li>« J'ai remboursé Koffi » · « Modifie la dette de Koffi » · « Supprime la dette de Koffi »</li>
+              <li>« J'ai dépensé 2 000 au marché » · « Corrige la dernière opération » · « Transfère 5 000 de Moov vers MTN »</li>
+              <li>« Ajoute une facture » · « J'ai payé le loyer » · « Suspends le loyer »</li>
+              <li>« Crée une tontine » · « Awa a versé sa part » · « Ajoute Koffi à la tontine »</li>
+              <li>« Crée un budget » · « Crée un objectif d'épargne » · « Mets 5 000 de côté »</li>
+              <li>« Crée un compte » · « Corrige le solde de MTN » · « Crée un projet »</li>
+              <li>« Verrouille l'application » · « Déconnecte-moi »</li>
+              <li>« Combien puis-je dépenser ? » · « Ouvre le calendrier »</li>
+              <li>Pour changer pendant le récapitulatif : « le montant est 6 000 ». Pour arrêter : « annule ».</li>
             </ul>
           </div>
         </div>

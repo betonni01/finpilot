@@ -76,6 +76,16 @@ export async function noteVaultFailure(): Promise<number> {
 }
 export async function noteVaultSuccess() { await db.meta.delete(GUARD_ID); }
 
+/** Vérifie le code ou la phrase sans rien changer (avant de retirer une protection). Compte les erreurs comme à l'ouverture. */
+export async function checkVaultPass(pass: string) {
+  const wait = await vaultDelay();
+  if (wait > 0) throw new Error(`Trop d'essais. Réessaie dans ${wait} s.`);
+  const v = (await db.meta.get('vault')) as VaultMeta | undefined;
+  if (!v) return;
+  try { await unwrapKey(pass, v); } catch { await noteVaultFailure(); throw new Error('Ce n\'est pas le bon code.'); }
+  await noteVaultSuccess();
+}
+
 export async function unlockVault(pass: string) {
   const wait = await vaultDelay();
   if (wait > 0) throw new Error(`Trop d'essais. Réessaie dans ${wait} s.`);

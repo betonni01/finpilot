@@ -67,6 +67,7 @@ export function capabilities(question: string): Answer | null {
     text: [
       'Je suis l\'assistant de FinPilot. Je réponds avec **tes chiffres notés ici**, et tout se calcule sur ton téléphone : rien ne part sur Internet.',
       'Je sais : tes soldes, tes dépenses par catégorie et par période, la comparaison avec avant, combien tu peux dépenser par jour, tes dettes, ta tontine, ton épargne, si un achat est raisonnable, et où tu peux économiser.',
+      'Je fais aussi les actions, du début à la fin : dis « crée-moi une dette », « ajoute une dépense », « crée une tontine » ou « déconnecte-moi ». Je demande ce qui manque, je récapitule, et j\'enregistre seulement quand tu dis oui.',
       'Je ne sais pas : ce que tu n\'as pas noté, ton vrai solde MoMo ou bancaire (je ne suis relié à aucun des deux), l\'avenir des prix, les placements, ni rien qui se trouve sur Internet. Je ne peux pas envoyer d\'argent.',
       'Mes prévisions sont des estimations faites à partir de tes habitudes et de tes paiements prévus. Plus tu notes, plus je suis juste.',
     ],

@@ -1,27 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { historyFloor, usePlan } from '../plan';
+import { historyFloor, planFor, usePlan } from '../plan';
 import { useNavigate, Link } from 'react-router-dom';
 import { Mic, Square, Send, Check, X, Pencil, Volume2, VolumeX, RotateCcw } from 'lucide-react';
 import { useData } from '../state';
 import { Button, Modal, cx, useUI, Badge } from '../ui/ui';
 import { TxForm } from '../ui/forms';
 import { ask, linesToSpeak, type Answer } from '../engine/assistant';
-import { parseConfirm, parseVoice, pickHeard, stripEcho, type VoiceIntent } from '../engine/voice';
-import { findDuplicate } from '../engine/insights';
-import { fmt, toMinor } from '../engine/money';
-import { fmtDate } from '../engine/date';
-import { convertBetween, createDebt, deleteTx, executeOccurrence, newTx, recordDebtPayment, save, updateSettings } from '../db/repo';
-import { pendingOccurrences } from '../engine/recurrence';
-import { addDays } from '../engine/date';
-import { uid } from '../db/db';
+import { pickHeard, stripEcho, YES } from '../engine/voice';
+import { answer as answerFlow, askText, confirm, defOf, pickAnswer, rows, say as sayOf, turn, type FlowEnv, type FlowState, type Turn } from '../engine/flow';
+import { route } from '../engine/flows';
+import { plain } from '../engine/spoken';
+import { fmt } from '../engine/money';
+import { updateSettings } from '../db/repo';
+import { lockVault } from '../db/vault';
+import { getConfig, syncNow } from '../sync/sync';
 import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, startWake, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
+import { checkVoice, loadVoiceModel, PHRASE, record, voiceLockOn, type Recording } from './voiceprint';
+import { runFlow } from './actions';
 import { activeProfile } from '../db/profiles';
-import type { Budget, Goal, Rule, Tx } from '../engine/types';
+import type { Tx } from '../engine/types';
 
 const Ctx = createContext<{ open: (text?: string) => void; supported: boolean; awake: boolean }>({ open: () => {}, supported: false, awake: false });
 export const useVoice = () => useContext(Ctx);
 
-type Phase = 'idle' | 'listening' | 'processing' | 'confirm' | 'answer' | 'error';
+type Phase = 'idle' | 'listening' | 'processing' | 'answer' | 'error';
 
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const [openState, setOpen] = useState<{ n: number; text?: string; woke?: boolean } | null>(null);
@@ -92,19 +94,16 @@ export function MicButton({ className, size = 20, label }: { className?: string;
   return <button onClick={() => open()} className={cx(className, 'relative')} aria-label={`${ASSISTANT_NAME}, l'assistant vocal${awake ? ` (j'écoute « ${ASSISTANT_NAME} »)` : ''}`} title={awake ? `Dis « ${ASSISTANT_NAME} » pour me parler` : `${ASSISTANT_NAME}, l'assistant vocal (V)`}><Mic size={size} />{label}{awake && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />}</button>;
 }
 
-interface Pending {
-  intent: Extract<VoiceIntent, { type: 'tx' | 'debt' | 'transfer' | 'cotis' | 'budget' | 'goal' | 'lastTx' }>; lines: { k: string; v: string }[]; title: string; warning?: string; blocked?: string;
-  /** opération visée (« la dernière ») */ target?: Tx;
-  /** part de tontine à verser */ share?: { rule: Rule; date: string; amount: number; remaining: number };
-  /** budget existant à mettre à jour */ budget?: Budget;
-}
+/** Ce qu'on attend de la personne à la voix. */
+type Mode = 'free' | 'flow' | 'more';
+const BYE = /^(?:non|nan|rien|c'est (?:bon|tout|fini)|ca va|merci|non merci|au revoir|ok|d'accord|termine|a plus|a bientot)(?:\s+(?:merci|pito|c'est (?:bon|tout)|rien|ca va|rien d'autre))*$/;
 
 function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initialText?: string; woke?: boolean }) {
   const { s, L, main } = useData();
   const plan = usePlan();
-  const ctxRef = useRef({ accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref });
-  ctxRef.current = { accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref };
-  const voiceCtx = () => ctxRef.current;
+  const envRef = useRef<FlowEnv>({ s, L, ref: L.ref, main });
+  envRef.current = { s, L, ref: L.ref, main, limit: plan.limit, has: plan.has };
+  const voiceCtx = () => ({ accounts: s.accounts, categories: s.categories, debts: s.debts, main, ref: L.ref });
   const ui = useUI();
   const nav = useNavigate();
   const [prefs, setPrefs] = useState<VoicePrefs | null>(null);
@@ -116,44 +115,52 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   const [level, setLevel] = useState(0);
   const [err, setErr] = useState('');
   const [answer, setAnswer] = useState<Answer | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [flow, setFlowState] = useState<Turn | null>(null);
+  const flowRef = useRef<Turn | null>(null);
+  const setFlow = (t: Turn | null) => { flowRef.current = t; setFlowState(t); };
+  const [handOff, setHandOff] = useState<{ page: string; say: string } | null>(null);
+  const [finished, setFinished] = useState('');
   const [edit, setEdit] = useState<Partial<Tx> | null>(null);
   const [muted, setMuted] = useState(false);
+  const mutedRef = useRef(false);
   const listener = useRef<Listener | null>(null);
-  const confirmMode = useRef(false);
-  const pendingRef = useRef<Pending | null>(null);
-  const handleRef = useRef<(t: string) => void>(() => {});
-  const confirmRef = useRef<(t: string) => void>(() => {});
+  const mode = useRef<Mode>('free');
+  const heardRef = useRef<(t: string, mode: Mode) => void>(() => {});
   const [hint, setHint] = useState('');
   const [loadPct, setLoadPct] = useState<number | null>(null);
   const spokenRef = useRef('');
   const askCtx = useRef<Answer['ctx']>(undefined);
   const followUp = useRef(false);
   const echoes = useRef(0);
+  const silences = useRef(0);
   const epoch = useRef(0);
   const later = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const startRef = useRef<(forConfirm?: boolean) => void>(() => {});
-  pendingRef.current = pending;
+  const startRef = useRef<(m?: Mode) => void>(() => {});
+  const busy = useRef(false);
+  // Verrou par la voix : sons de la conversation (écoute sur l'appareil seulement) et dernière vérification réussie.
+  const lockOn = useRef(false);
+  const audios = useRef<Float32Array[]>([]);
+  const trusted = useRef(0);
+  const recording = useRef<Recording | null>(null);
+  const [signing, setSigning] = useState(false);
   const cancelLater = () => { if (later.current) { clearTimeout(later.current); later.current = null; } };
+  const quiet = () => { listener.current?.abort(); recording.current?.abort(); stopSpeaking(); };
 
   const say = useCallback(async (t: string, tone: Tone = 'normal') => {
-    if (!(prefs?.speak && !muted) || !t) return;
+    if (!prefs?.speak || mutedRef.current || !t) return;
     spokenRef.current = t;
     await speak(t, prefs, tone);
-  }, [prefs, muted]);
-  const accName = (id?: string) => s.accounts.find((a) => a.id === id)?.name ?? 'non précisé';
-  const catName = (id?: string) => s.categories.find((c) => c.id === id)?.name ?? 'sans catégorie';
+  }, [prefs]);
 
   // ---------------------------------------------------------------- écoute
-  const start = useCallback((forConfirm = false) => {
-    if (!prefs) return;
+  const start = useCallback((m: Mode = 'free') => {
+    if (!prefs || !micSupported()) return;
     cancelLater();
     const mine = ++epoch.current;
     stopSpeaking();
     listener.current?.abort();
-    confirmMode.current = forConfirm;
+    mode.current = m;
     setErr(''); setPartial('');
-    if (!forConfirm) setPending(null);
     const arm = () => {
       if (epoch.current !== mine) return;
       listener.current = listen(prefs, {
@@ -166,28 +173,33 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
           if (st === 'listening') { setPhase('listening'); setHint(''); setLoadPct(null); }
         },
         onLevel: setLevel,
+        onAudio: (x) => { if (lockOn.current) audios.current.push(x); },
         onFinal: (heard, alternatives) => {
           setPartial(''); setLoadPct(null);
-          // Le téléphone a hésité : on garde la proposition qui a du sens (sauf pendant un « oui / non »).
-          const t = alternatives && !confirmMode.current ? pickHeard(alternatives, voiceCtx()) : heard;
-          const fresh = stripEcho(t, spokenRef.current);
+          window.dispatchEvent(new Event('finpilot-activity'));
+          const f = m === 'flow' ? flowRef.current : null;
+          // Le téléphone a hésité : on garde la proposition qui répond à la question, ou qui a du sens.
+          const t = !alternatives ? heard : f ? pickAnswer(alternatives, f.st, envRef.current) : m === 'more' ? heard : pickHeard(alternatives, voiceCtx());
+          const fresh = f ? answerEcho(t, spokenRef.current) : stripEcho(t, spokenRef.current);
           if (!fresh) {
-            if (echoes.current++ < 1) { followUp.current = true; startRef.current(confirmMode.current); }
+            if (echoes.current++ < 1) { followUp.current = true; startRef.current(m); }
             else { echoes.current = 0; followUp.current = false; setErr(''); setPhase('idle'); }
             return;
           }
-          echoes.current = 0;
+          echoes.current = 0; silences.current = 0;
           followUp.current = false;
-          if (confirmMode.current) confirmRef.current(fresh); else { setText(fresh); handleRef.current(fresh); }
+          heardRef.current(fresh, m);
         },
-        onError: (m) => {
-          if (!m) return;
+        onError: (msg) => {
+          if (!msg) return;
           setLoadPct(null);
+          const silent = /rien entendu|rien compris/i.test(msg);
           // Appelé par son nom mais rien demandé ensuite : il se retire sans message d'erreur, comme un assistant de téléphone.
-          if (wokeIdle.current && /rien entendu/i.test(m)) { onClose(); return; }
-          if (followUp.current && /rien entendu/i.test(m)) { followUp.current = false; setErr(''); setPhase('idle'); return; }
-          if (confirmMode.current && pendingRef.current) { setErr("Je n'ai pas entendu. Dis « oui » ou « non », ou touche Confirmer."); setPhase('confirm'); return; }
-          setErr(m); setPhase('error');
+          if (wokeIdle.current && silent) { onClose(); return; }
+          if (m === 'more' && silent) { if (flowRef.current) setPhase('idle'); else onClose(); return; }
+          if (m === 'flow' && flowRef.current && silent) { unheard(); return; }
+          if (followUp.current && silent) { followUp.current = false; setErr(''); setPhase('idle'); return; }
+          setErr(msg); setPhase(flowRef.current ? 'idle' : 'error');
         },
       });
     };
@@ -197,10 +209,25 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   }, [prefs]); // eslint-disable-line
   startRef.current = start;
 
-  useEffect(() => { getVoicePrefs().then(setPrefs); return () => { cancelLater(); epoch.current++; listener.current?.abort(); stopSpeaking(); }; }, []);
+  /** Pas de réponse à une question : il la repose une fois, puis attend sans insister. */
+  async function unheard() {
+    const f = flowRef.current;
+    if (!f) return;
+    if (silences.current++ > 0) { setPhase('idle'); setErr('Je n\'ai rien entendu. Touche le micro pour répondre, ou écris ta réponse.'); return; }
+    const mine = epoch.current;
+    setPhase('idle');
+    await say(f.stage === 'ask' && f.slot ? `Je n'ai pas entendu. ${toSpoken([askText(f.slot, f.st, envRef.current)])}` : f.stage === 'fix' ? 'Je n\'ai pas entendu. Que veux-tu changer ?' : 'Je n\'ai pas entendu. Dis oui pour confirmer, ou non pour corriger.');
+    if (epoch.current === mine && flowRef.current) startRef.current('flow');
+  }
+
+  useEffect(() => {
+    getVoicePrefs().then(setPrefs);
+    voiceLockOn().then((on) => { lockOn.current = on; if (on) loadVoiceModel().catch(() => {}); }).catch(() => {});
+    return () => { cancelLater(); epoch.current++; quiet(); };
+  }, []);
   useEffect(() => {
     if (!prefs) return;
-    if (initialText) { setText(initialText); handle(initialText); }
+    if (initialText) { setText(initialText); handle(initialText, !!woke); }
     else if (woke) {
       // « Pito » : il répond comme un assistant de téléphone, puis écoute la demande.
       const pn = activeProfile().name;
@@ -214,82 +241,24 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   }, [prefs]); // eslint-disable-line
 
   // ---------------------------------------------------------------- compréhension
-  function describe(i: Pending['intent']): Pending {
-    if (i.type === 'lastTx') {
-      const target = [...s.txs].filter((x) => (i.which === 'any' || x.kind === i.which)).sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.date < b.date ? 1 : -1))[0];
-      if (!target) return { intent: i, title: 'Dernière opération', lines: [], blocked: 'Je ne trouve aucune opération à modifier.' };
-      const cur = L.accCur(target.accountId);
-      const lines = [{ k: 'Opération', v: target.label }, { k: 'Montant', v: fmt(target.amount, cur) }, { k: 'Compte', v: accName(target.accountId) }, { k: 'Date', v: fmtDate(target.date, 'long') }];
-      if (i.action === 'delete') return { intent: i, target, title: 'Supprimer la dernière opération', lines };
-      return { intent: i, target, title: 'Corriger la dernière opération', lines: [...lines.slice(0, 1), { k: 'Montant', v: `${fmt(target.amount, cur)} → ${i.value ? fmt(toMinor(i.value, i.currency ?? cur), i.currency ?? cur) : '?'}` }, ...lines.slice(2)] };
-    }
-    if (i.type === 'cotis') {
-      const c = s.cotisations.find((x) => x.id === i.cotisationId);
-      const rule = c ? s.rules.find((r) => r.cotisationId === c.id && r.active) : undefined;
-      const next = rule ? pendingOccurrences([rule], s.occurrences, L.ref, addDays(L.ref, 31), 365, L.ref)[0] : undefined;
-      const amount = next ? (i.amount && i.currency === c!.currency ? i.amount : next.remaining) : 0;
-      const blocked = !c ? 'Je ne sais pas quelle tontine. Dis son nom, par exemple « j\'ai versé ma part de la tontine du quartier ».'
-        : !rule ? `Ta part n'est pas suivie dans « ${c.name} ». Ouvre la tontine et indique que tu en fais partie.`
-        : !next ? `Ta part de « ${c.name} » est déjà à jour.` : undefined;
-      return {
-        intent: i, title: 'Verser ma part de tontine', blocked,
-        share: rule && next ? { rule, date: next.date, amount, remaining: next.remaining } : undefined,
-        lines: c ? [{ k: 'Tontine', v: c.name }, { k: 'Montant', v: fmt(amount || c.amount, c.currency) }, ...(next ? [{ k: 'Échéance', v: fmtDate(next.date, 'long') }] : []), { k: 'Compte', v: accName(rule?.accountId ?? c.accountId ?? undefined) }] : [],
-      };
-    }
-    if (i.type === 'budget') {
-      const existing = s.budgets.find((b) => b.active && (b.categoryId ?? null) === (i.categoryId ?? null) && !b.projectId);
-      const blocked = !i.categoryId && i.catLabel !== 'Toutes les dépenses' ? `Je ne trouve pas la catégorie « ${i.catLabel} ». Dis par exemple « budget de 20 mille pour les restaurants ».` : undefined;
-      return {
-        intent: i, budget: existing, blocked, title: existing ? 'Changer le budget' : 'Nouveau budget',
-        lines: [{ k: 'Catégorie', v: i.categoryId ? catName(i.categoryId) : 'Toutes les dépenses' }, { k: 'Montant', v: `${existing ? `${fmt(existing.amount, main)} → ` : ''}${fmt(i.amount, i.currency)}` }, { k: 'Période', v: i.period === 'weekly' ? 'chaque semaine' : 'chaque mois' }],
-      };
-    }
-    if (i.type === 'goal') {
-      return { intent: i, title: 'Nouvel objectif d\'épargne', lines: [{ k: 'Objectif', v: i.name }, { k: 'Montant', v: fmt(i.amount, i.currency) }, ...(i.deadline ? [{ k: 'Pour le', v: fmtDate(i.deadline, 'long') }] : [])] };
-    }
-    const amt = fmt(i.amount, i.currency);
-    if (i.type === 'tx') {
-      const acc = s.accounts.find((a) => a.id === i.accountId);
-      // Pas encore de compte d'argent : on en crée un « Espèces » au moment de confirmer, au lieu de bloquer.
-      const autoCash = !acc && !s.accounts.some((a) => !a.archived);
-      const dup = acc ? findDuplicate(s.txs, { id: '', accountId: acc.id, amount: i.amount, date: i.date, label: i.label }) : undefined;
-      return {
-        intent: i, title: i.kind === 'income' ? 'Nouveau revenu' : 'Nouvelle dépense',
-        lines: [{ k: 'Montant', v: amt }, { k: 'Libellé', v: i.label }, { k: 'Catégorie', v: catName(i.categoryId) }, { k: 'Compte', v: autoCash ? 'Espèces (créé pour toi)' : accName(i.accountId) }, { k: 'Date', v: fmtDate(i.date, 'long') }, ...(i.payee ? [{ k: i.kind === 'income' ? 'Source' : 'Bénéficiaire', v: i.payee }] : [])],
-        warning: dup ? `Une opération identique existe déjà le ${fmtDate(dup.date)} (${dup.label}).` : autoCash ? 'Tu n\'as pas encore de compte d\'argent (espèces, Mobile Money, banque) : je crée « Espèces » pour ranger cette opération. Tu pourras le renommer dans Comptes.' : undefined,
-        blocked: !acc && !autoCash ? 'Choisis le compte d\'argent concerné (bouton Modifier).' : undefined,
-      };
-    }
-    if (i.type === 'debt') {
-      const t = { repay: 'Remboursement d\'une dette', received: 'Remboursement reçu', lend: 'Nouveau prêt accordé', borrow: 'Nouvel emprunt' }[i.action];
-      const debt = s.debts.find((d) => d.id === i.debtId);
-      return {
-        intent: i, title: t,
-        lines: [{ k: 'Montant', v: amt }, { k: 'Personne', v: i.person }, { k: 'Compte', v: accName(i.accountId) }, { k: 'Date', v: fmtDate(i.date, 'long') }, ...(debt ? [{ k: 'Reste dû avant', v: fmt(L.debtRemaining(debt), debt.currency) }] : [])],
-        blocked: (i.action === 'repay' || i.action === 'received') && !debt ? `Aucune ${i.action === 'repay' ? 'dette envers' : 'créance sur'} « ${i.person} » n'est enregistrée. Crée-la dans Dettes et créances.` : !i.accountId ? 'Aucun compte disponible.' : undefined,
-      };
-    }
-    return {
-      intent: i, title: i.label,
-      lines: [{ k: 'Montant', v: amt }, { k: 'Depuis', v: accName(i.fromId) }, { k: 'Vers', v: accName(i.toId) }, { k: 'Date', v: fmtDate(i.date, 'long') }],
-      blocked: !i.fromId || !i.toId ? 'Précise les deux comptes (bouton Modifier).' : undefined,
-    };
-  }
-
-  async function handle(raw: string) {
+  async function handle(raw: string, spoken = false) {
     const t = raw.trim();
-    if (!t) return;
+    if (!t || busy.current) return;
     wokeIdle.current = false;
-    setPhase('processing');
-    const intent = parseVoice(t, { accounts: s.accounts, categories: s.categories, debts: s.debts, cotisations: s.cotisations, main, ref: L.ref });
+    if (!spoken) { listener.current?.abort(); audios.current = []; }
+    setPhase('processing'); setErr(''); setFinished(''); setHandOff(null);
+    const r = route(t, envRef.current);
+    if (r.cmd) return command(r.cmd);
+    if (r.hand) {
+      setAnswer(null); setFlow(null); setHandOff(r.hand); setPhase('idle');
+      await say(toSpoken([r.hand.say]));
+      return;
+    }
+    if (r.flow) return open(r.flow);
+    const intent = r.intent!;
     if (intent.type === 'theme') {
       await updateSettings({ theme: intent.mode }, 'Apparence changée à la voix');
       setPhase('idle'); await say(intent.mode === 'dark' ? 'Mode nuit activé.' : intent.mode === 'light' ? 'Mode jour activé.' : 'L\'apparence suit maintenant ton téléphone.'); onClose(); return;
-    }
-    if (intent.type === 'lastTx' && intent.action === 'edit' && !intent.value) {
-      const p = describe(intent);
-      if (p.target) { setPhase('idle'); await say('J\'ouvre ta dernière opération pour la corriger.'); setEdit(p.target); return; }
     }
     if (intent.type === 'nav') { setPhase('idle'); await say(`J'ouvre ${intent.label}.`); nav(intent.to); onClose(); return; }
     if (intent.type === 'simulate') {
@@ -298,135 +267,224 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
       nav(`/simulations?objet=${encodeURIComponent(intent.label)}&prix=${intent.amount}${intent.installments ? `&fois=${intent.installments}` : ''}`); onClose(); return;
     }
     if (intent.type === 'incomplete') { setErr(`Il me manque ${intent.missing}. Peux-tu répéter avec ${intent.missing} ?`); setPhase('error'); await say(`Il me manque ${intent.missing}.`); return; }
-    if (intent.type === 'question') {
-      const a = ask(L, t, askCtx.current, historyFloor(plan, L.ref));
-      askCtx.current = a.ctx;
-      setAnswer(a); setPhase('answer');
-      const said = toSpoken(linesToSpeak(a));
-      if (said && said === spokenRef.current) {
-        await say('Même réponse qu\'à l\'instant. Pose une question différente.');
-        return;
-      }
-      const mine = epoch.current;
-      await say(said, a.level === 'risque' || a.level === 'tendu' ? 'serious' : 'normal');
-      if (epoch.current !== mine) return;
-      followUp.current = true;
-      later.current = setTimeout(() => { later.current = null; if (epoch.current === mine) startRef.current(); }, 280);
+    const a = ask(L, t, askCtx.current, historyFloor(plan, L.ref));
+    askCtx.current = a.ctx;
+    setFlow(null); setAnswer(a); setPhase('answer');
+    const said = toSpoken(linesToSpeak(a));
+    if (said && said === spokenRef.current) {
+      await say('Même réponse qu\'à l\'instant. Pose une question différente.');
       return;
     }
-    const p = describe(intent);
-    setPending(p); setPhase('confirm');
-    if (p.blocked) { await say(p.blocked); return; }
-    const spoken = `${p.title} : ${p.lines.filter((l) => ['Montant', 'Libellé', 'Personne', 'Compte', 'Catégorie', 'Vers', 'Opération', 'Tontine', 'Objectif'].includes(l.k)).map((l) => `${l.k.toLowerCase()} ${l.v}`).join(', ')}.${p.warning?.startsWith('Une opération identique') ? ' Attention, doublon possible.' : ''} Je confirme ?`;
-    await say(toSpoken([spoken]));
-    if (prefs?.vocalConfirm && micSupported()) start(true);
+    const mine = epoch.current;
+    await say(said, a.level === 'risque' || a.level === 'tendu' ? 'serious' : 'normal');
+    if (epoch.current !== mine) return;
+    followUp.current = true;
+    later.current = setTimeout(() => { later.current = null; if (epoch.current === mine) startRef.current(); }, 280);
   }
 
-  async function handleConfirm(t: string) {
-    const c = parseConfirm(t);
-    if (c === true) return execute();
-    if (c === false) { setPending(null); setPhase('idle'); await say('Annulé.'); return; }
-    setErr("Je n'ai pas compris. Dis « oui » pour confirmer ou « non » pour annuler, ou touche un bouton.");
-    setPhase('confirm');
-    await say('Dis oui pour confirmer, ou non pour annuler.');
+  async function command(c: 'lock' | 'sync' | 'mute' | 'unmute') {
+    setPhase('idle');
+    if (c === 'lock') { await say('Je verrouille l\'application.'); onClose(); lockVault(); return; }
+    if (c === 'mute' || c === 'unmute') {
+      const on = c === 'unmute';
+      await setVoicePrefs({ speak: on });
+      if (prefs) setPrefs({ ...prefs, speak: on });
+      if (on && prefs) await speak('Je parle de nouveau.', prefs); else stopSpeaking();
+      ui.toast(on ? 'Je lis de nouveau mes réponses.' : 'Je ne parle plus. Dis « parle » pour me réentendre.');
+      onClose(); return;
+    }
+    if (!(await getConfig())?.access) { const m = 'Tu n\'as pas de compte connecté sur ce téléphone.'; setErr(m); await say(m); return; }
+    await say('Je mets tes données à jour.');
+    try { await syncNow(); ui.toast('Données à jour'); await say('C\'est à jour.'); onClose(); } catch (e) { const m = `La mise à jour n'a pas marché : ${(e as Error).message}`; setErr(m); await say(m); }
   }
 
-  async function execute() {
-    const p = pendingRef.current;
-    if (!p || p.blocked) return;
+  /** Nouvelle action : elle avance question par question jusqu'au « oui ». */
+  async function open(st: FlowState) {
+    const def = defOf(st);
+    let cur = st;
+    if (st.id === 'logout' && !(await getConfig())?.access) cur = { ...st, data: { ...st.data, local: true } };
+    silences.current = 0;
+    if (def.feature && !plan.has(def.feature)) {
+      const need = planFor(def.feature);
+      setAnswer(null);
+      return show({ st: cur, stage: 'blocked', say: `Cette action est dans la formule ${need.name}, à ${fmt(need.month, 'XOF')} par mois. Veux-tu que j'ouvre la page des formules ?` }, '/abonnement');
+    }
+    return show(turn(cur, envRef.current, '', true));
+  }
+
+  const [gate, setGate] = useState<string | null>(null);
+  const gateRef = useRef<string | null>(null);
+  gateRef.current = gate;
+  async function show(t: Turn, page: string | null = null) {
+    cancelLater();
+    const mine = ++epoch.current;
     listener.current?.abort();
-    const i = p.intent;
+    setAnswer(null); setErr(''); setText(''); setGate(page);
+    if (t.stage === 'cancel') { setFlow(null); setPhase('idle'); setFinished(t.say); await say(t.say); if (epoch.current === mine) more(); return; }
+    setFlow(t); setPhase('idle');
+    await say(toSpoken([t.say]));
+    if (epoch.current !== mine) return;
+    if (t.stage === 'blocked') { more(); return; }
+    if (t.stage === 'confirm' && !prefs?.vocalConfirm) return;
+    start('flow');
+  }
+
+  /** Réponse à la question en cours, dite ou écrite. */
+  async function reply(t: string, spoken: boolean) {
+    const f = flowRef.current;
+    if (!f || busy.current) return;
+    if (!spoken) audios.current = [];
+    if (f.stage === 'blocked') { setFlow(null); return handle(t, spoken); }
+    setPhase('processing');
+    const next = f.stage === 'ask' ? answerFlow(f.st, t, envRef.current) : confirm(f.st, t, envRef.current);
+    if (next.stage === 'yes') return validate(spoken);
+    return show(next);
+  }
+
+  heardRef.current = (t, m) => {
+    setText(t);
+    if (m === 'flow' && flowRef.current) { reply(t, true); return; }
+    if (m === 'more' && flowRef.current && YES.test(plain(t))) { nav(gateRef.current ?? defOf(flowRef.current.st).page); onClose(); return; }
+    if (m === 'more' && BYE.test(plain(t))) { setPhase('idle'); say('D\'accord. À bientôt !').then(onClose); return; }
+    handle(t, true);
+  };
+
+  // ---------------------------------------------------------------- voix du propriétaire
+  /** Signature vocale : la personne dit une courte phrase, comparée à l'empreinte enregistrée sur ce téléphone. */
+  async function owner(danger: boolean): Promise<boolean> {
+    if (!danger && Date.now() - trusted.current < 120_000) return true;
+    const ok = () => { trusted.current = Date.now(); return true; };
+    // Écoute sur l'appareil : on a déjà le son de la conversation, inutile de faire répéter.
+    const heard = audios.current; audios.current = [];
+    if (heard.length) {
+      try {
+        const res = await Promise.all(heard.map((x) => checkVoice(x)));
+        if (res.includes('ok') && !res.includes('other')) return ok();
+      } catch { /* on passe à la signature */ }
+    }
+    setSigning(true);
     try {
-      if (i.type === 'lastTx') {
-        const target = p.target!;
-        if (i.action === 'delete') await deleteTx(target);
-        else { const cur = L.accCur(target.accountId); const from = i.currency ?? cur; await save('txs', { ...target, amount: await convertBetween(toMinor(i.value!, from), from, cur), updatedAt: new Date().toISOString() }, `Opération corrigée à la voix : ${target.label}`); }
-      } else if (i.type === 'cotis') {
-        const sh = p.share!;
-        await executeOccurrence(sh.rule, sh.date, { amount: sh.amount, actualDate: i.date, note: 'Saisi à la voix', full: sh.amount >= sh.remaining });
-      } else if (i.type === 'budget') {
-        const amount = await convertBetween(i.amount, i.currency, main);
-        const b: Budget = p.budget ? { ...p.budget, amount, period: i.period } : { id: uid(), categoryId: i.categoryId ?? null, amount, period: i.period, rollover: false, projectId: null, active: true, createdAt: new Date().toISOString() };
-        await save('budgets', b, `Budget ${p.budget ? 'changé' : 'créé'} à la voix`);
-      } else if (i.type === 'goal') {
-        const g: Goal = { id: uid(), name: i.name, target: i.amount, currency: i.currency, deadline: i.deadline ?? null, priority: 2, accountId: null, isEmergency: /urgence/i.test(i.name), archived: false, createdAt: new Date().toISOString() };
-        await save('goals', g, `Objectif créé à la voix : ${i.name}`);
-      } else if (i.type === 'tx') {
-        let acc = s.accounts.find((a) => a.id === i.accountId);
-        if (!acc) {
-          const now = new Date().toISOString();
-          acc = { id: uid(), name: 'Espèces', type: 'especes', currency: main, initialBalance: 0, openedAt: now.slice(0, 10), archived: false, projectId: null, liquid: true, createdAt: now, updatedAt: now };
-          await save('accounts', acc, 'Compte Espèces créé à la voix');
-        }
-        const cur = acc.currency;
-        const amount = await convertBetween(i.amount, i.currency, cur);
-        await save('txs', newTx({ kind: i.kind, amount, accountId: acc.id, date: i.date, label: i.label, categoryId: i.categoryId, payee: i.payee, method: i.method, notes: i.currency !== cur ? `Dicté : ${fmt(i.amount, i.currency)}` : undefined }), `Opération dictée : ${i.label}`);
-      } else if (i.type === 'debt') {
-        const accCur = s.accounts.find((a) => a.id === i.accountId)?.currency ?? main;
-        if (i.action === 'repay' || i.action === 'received') {
-          const d = s.debts.find((x) => x.id === i.debtId)!;
-          await recordDebtPayment(d, await convertBetween(i.amount, i.currency, accCur), i.accountId!, i.date, 'Saisi à la voix');
-        } else {
-          await createDebt({ id: uid(), direction: i.action === 'lend' ? 'creance' : 'dette', person: i.person, initialAmount: i.amount, currency: i.currency, createdAt: i.date, priority: 2, archived: false }, i.accountId ? { accountId: i.accountId, date: i.date } : undefined);
-        }
-      } else {
-        const fc = s.accounts.find((a) => a.id === i.fromId)!.currency, tc = s.accounts.find((a) => a.id === i.toId)!.currency;
-        await save('txs', newTx({ kind: 'transfer', amount: await convertBetween(i.amount, i.currency, fc), accountId: i.fromId!, toAccountId: i.toId, toAmount: await convertBetween(i.amount, i.currency, tc), date: i.date, label: i.label }), `Transfert dicté`);
+      for (let i = 0; i < 2; i++) {
+        const mine = ++epoch.current;
+        setPhase('processing'); setHint(''); setErr('');
+        await say(i ? 'Je n\'ai pas reconnu ta voix. Encore une fois.' : `Pour vérifier que c'est toi, dis : « ${PHRASE} ».`);
+        await new Promise((r) => setTimeout(r, 320));
+        if (epoch.current !== mine) return false;
+        const rec = record(setLevel, () => setPhase('listening'));
+        recording.current = rec;
+        const audio = await rec.done;
+        recording.current = null;
+        setPhase('processing'); setHint('Je vérifie ta voix…');
+        if ((await checkVoice(audio)) === 'ok') return ok();
       }
-      const doneMsg = i.type === 'lastTx' ? (i.action === 'delete' ? 'Opération supprimée.' : 'Opération corrigée.') : i.type === 'budget' ? 'Budget enregistré.' : i.type === 'goal' ? 'Objectif créé.' : i.type === 'cotis' ? 'Ta part est notée.' : "C'est enregistré.";
-      ui.toast(doneMsg);
-      setPending(null); setPhase('idle');
-      await say(doneMsg);
-      if (prefs?.continuous && micSupported()) start(); else onClose();
-    } catch (e) { setErr((e as Error).message); setPhase('error'); }
+    } finally { setSigning(false); setHint(''); recording.current = null; }
+    const m = 'Ce n\'est pas la voix du propriétaire, je ne fais rien.';
+    setErr(`${m} Tu peux confirmer avec le bouton.`); setPhase('idle');
+    await say(m);
+    return false;
   }
 
+  // ---------------------------------------------------------------- enregistrement
+  /** spoken : confirmé à la voix. Le bouton, lui, suppose le téléphone déjà déverrouillé par le code. */
+  async function validate(spoken: boolean) {
+    const f = flowRef.current;
+    if (!f || f.stage === 'blocked' || busy.current) return;
+    busy.current = true;
+    listener.current?.abort();
+    const def = defOf(f.st);
+    try {
+      if (spoken && lockOn.current && !(await owner(!!def.danger))) return;
+      const out = f.st.id === 'logout';
+      if (out) await say(f.st.data.local ? 'Je verrouille l\'application. À bientôt !' : 'Je te déconnecte. À bientôt !');
+      setPhase('processing'); setHint('J\'enregistre…');
+      await runFlow(f.st, envRef.current);
+      const done = sayOf(def.done, f.st.data, envRef.current);
+      ui.toast(done);
+      setFlow(null); setHint(''); setPhase('idle');
+      if (out) { onClose(); return; }
+      setFinished(done);
+      busy.current = false;
+      const mine = ++epoch.current;
+      // À la voix, la conversation continue : « Autre chose ? ». Au bouton, il se retire.
+      const go = (spoken || prefs?.continuous) && micSupported();
+      await say(go ? `${toSpoken([done])} Autre chose ?` : toSpoken([done]));
+      if (epoch.current !== mine) return;
+      if (go) more(); else onClose();
+    } catch (e) {
+      const m = (e as Error).message;
+      setHint(''); setPhase('idle');
+      if (!m) return;
+      setErr(m);
+      await say(toSpoken([m]));
+    } finally { busy.current = false; }
+  }
+  function more() { if (micSupported() && prefs?.vocalConfirm) start('more'); }
+
+  /** Toucher une ligne du récapitulatif : Pito redemande cette seule information. */
+  function redo(key: string) {
+    const f = flowRef.current;
+    if (!f || busy.current) return;
+    quiet();
+    show(turn({ ...f.st, fix: false, redo: key }, envRef.current));
+  }
   function openEditor() {
-    const p = pendingRef.current;
-    if (!p) return;
-    const i = p.intent;
-    listener.current?.abort(); stopSpeaking();
-    if (i.type === 'lastTx') { if (p.target) setEdit(p.target); return; }
-    if (i.type === 'cotis' || i.type === 'budget' || i.type === 'goal') { nav(i.type === 'cotis' ? '/cotisations' : i.type === 'budget' ? '/budgets' : '/epargne'); onClose(); return; }
-    if (i.type === 'tx') setEdit({ kind: i.kind, amount: i.amount, accountId: i.accountId, date: i.date, label: i.label, categoryId: i.categoryId, payee: i.payee, method: i.method });
-    else if (i.type === 'transfer') setEdit({ kind: 'transfer', amount: i.amount, accountId: i.fromId, toAccountId: i.toId, date: i.date, label: i.label });
-    else setEdit({ kind: i.action === 'repay' ? 'debt_repay' : i.action === 'received' ? 'loan_back' : i.action === 'lend' ? 'loan_out' : 'debt_borrow', amount: i.amount, accountId: i.accountId, date: i.date, debtId: i.debtId, payee: i.person, label: p.title });
+    const f = flowRef.current;
+    if (!f) return;
+    epoch.current++; quiet();
+    const d = f.st.data;
+    const old = d.txId ? s.txs.find((x) => x.id === d.txId) : undefined;
+    if (f.st.id === 'transfer') setEdit({ kind: 'transfer', amount: d.amount, accountId: d.fromId, toAccountId: d.toId, date: d.date, label: d.label });
+    else setEdit({ ...(old ?? { kind: d.kind }), amount: d.amount, accountId: d.accountId, date: d.date, label: d.label, categoryId: d.categoryId, payee: d.payee, method: d.method });
   }
-
-  handleRef.current = handle;
-  confirmRef.current = handleConfirm;
 
   const listening = phase === 'listening';
+  const lines = flow ? rows(flow.st, envRef.current) : [];
+  const choices = flow?.stage === 'ask' && flow.slot?.kind === 'choice' ? flow.slot.options?.(flow.st.data, envRef.current) ?? [] : [];
+  const editable = flow && (flow.st.id === 'tx' || flow.st.id === 'transfer');
   return (
     <>
-      <Modal open={!edit} onClose={() => { listener.current?.abort(); stopSpeaking(); onClose(); }} title={<span className="flex items-center gap-2"><Mic size={18} />{ASSISTANT_NAME}{prefs && <Badge tone="slate">{prefs.engine === 'local' ? 'privé, sur l\'appareil' : prefs.engine === 'browser' ? 'navigateur' : 'automatique'}</Badge>}</span>}>
+      <Modal open={!edit} onClose={() => { epoch.current++; quiet(); onClose(); }} title={<span className="flex items-center gap-2"><Mic size={18} />{ASSISTANT_NAME}{prefs && <Badge tone="slate">{prefs.engine === 'local' ? 'privé, sur l\'appareil' : prefs.engine === 'browser' ? 'navigateur' : 'automatique'}</Badge>}</span>}>
         <div className="space-y-4">
+          {flow && !signing && <p role="status" className="text-center text-base font-semibold">{flow.stage === 'confirm' && !defOf(flow.st).question ? 'Puis-je confirmer ?' : flow.say}</p>}
+          {signing && <p role="status" className="text-center text-base font-semibold">Dis : « {PHRASE} »</p>}
           <div className="flex flex-col items-center gap-3 py-2">
-            <button onClick={() => (listening ? listener.current?.stop() : start(phase === 'confirm'))} disabled={phase === 'processing' || !micSupported()}
+            <button onClick={() => (listening ? (signing ? recording.current?.stop() : listener.current?.stop()) : start(flow && flow.stage !== 'blocked' ? 'flow' : 'free'))} disabled={phase === 'processing' || !micSupported()}
               className={cx('relative flex h-20 w-20 items-center justify-center rounded-full text-white shadow-lg transition', listening ? 'bg-rose-500' : 'bg-brand-600 dark:bg-brand-500 dark:text-slate-950', phase === 'processing' && 'opacity-60')} aria-label={listening ? 'Arrêter' : 'Parler'}>
               {listening && <span className="absolute inset-0 animate-ping rounded-full bg-rose-400/40" style={{ transform: `scale(${1 + level * 0.6})` }} />}
               {listening ? <Square size={26} /> : <Mic size={30} />}
             </button>
             <div className="min-h-5 text-center text-sm text-slate-500">
-              {listening ? (hint ? hint : confirmMode.current ? 'Dis « oui » pour confirmer ou « non » pour annuler…' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : greeting || 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : phase === 'confirm' ? 'Vérifie puis confirme' : answer ? 'Touche le micro pour une autre question' : greeting || 'Touche le micro pour parler'}
+              {listening ? (hint ? hint : signing ? 'Je vérifie que c\'est bien toi…' : flow ? (flow.stage === 'confirm' ? 'Dis « oui », « non », ou ce qu\'il faut changer…' : 'Je t\'écoute…') : finished ? 'Autre chose ? Parle, ou ferme.' : answer ? 'Autre question ? Parle, je m\'arrête quand tu t\'arrêtes.' : greeting || 'Je t\'écoute… parle, je m\'arrête quand tu t\'arrêtes.') : phase === 'processing' ? (hint || 'Je réfléchis…') : flow ? (flow.stage === 'blocked' ? 'Touche le micro pour demander autre chose' : 'Touche le micro pour répondre') : answer ? 'Touche le micro pour une autre question' : 'Touche le micro et parle'}
               {loadPct != null && phase === 'processing' && <div className="text-xs text-slate-500">{Math.round(loadPct)} %</div>}
             </div>
             {partial && <p className="text-center text-base italic text-slate-700 dark:text-slate-200">« {partial} »</p>}
           </div>
 
-          {err && <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{err}</div>}
+          {err && <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{err}</div>}
+          {finished && !flow && <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300"><Check size={16} className="shrink-0" />{finished}</div>}
 
-          {pending && (
+          {choices.length > 1 && choices.length <= 12 && <div className="flex flex-wrap justify-center gap-2">{choices.map((o) => <button key={o.id} type="button" onClick={() => { quiet(); reply(o.label, false); }} className="min-h-10 rounded-full bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-200">{o.label}</button>)}</div>}
+
+          {flow && (
             <div className="rounded-xl ring-1 ring-slate-200 dark:ring-slate-700">
-              <div className="border-b border-slate-100 px-4 py-2.5 font-medium dark:border-slate-800">{pending.title}</div>
-              <dl className="divide-y divide-slate-100 text-sm dark:divide-slate-800">{pending.lines.map((l) => <div key={l.k} className="flex justify-between gap-3 px-4 py-2"><dt className="text-slate-500">{l.k}</dt><dd className="text-right font-medium">{l.v}</dd></div>)}</dl>
-              {pending.warning && <p className="px-4 pb-2 text-xs text-amber-700 dark:text-amber-300">{pending.warning}</p>}
-              {pending.blocked && <p className="px-4 pb-2 text-xs text-rose-600">{pending.blocked}</p>}
+              <div className="border-b border-slate-100 px-4 py-2.5 font-medium dark:border-slate-800">{sayOf(defOf(flow.st).title, flow.st.data, envRef.current)}</div>
+              {lines.length > 0 && <div className="divide-y divide-slate-100 text-sm dark:divide-slate-800">{lines.map((l) => (
+                <button key={l.key} type="button" disabled={!l.editable || flow.stage === 'blocked'} onClick={() => redo(l.key)} aria-label={`Changer : ${l.k}, ${l.v}`} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left">
+                  <span className="text-slate-500">{l.k}</span><span className="flex items-center gap-2 text-right font-medium">{l.v}{l.editable && flow.stage !== 'blocked' && <Pencil size={13} className="shrink-0 text-slate-500" />}</span>
+                </button>))}</div>}
               <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800">
-                <Button variant="ghost" icon={<X size={15} />} onClick={() => { listener.current?.abort(); setPending(null); setPhase('idle'); }}>Annuler</Button>
-                <Button icon={<Pencil size={15} />} onClick={openEditor}>Modifier</Button>
-                <Button variant="primary" icon={<Check size={15} />} disabled={!!pending.blocked} onClick={execute}>Confirmer</Button>
+                <Button variant="ghost" icon={<X size={15} />} onClick={() => { epoch.current++; quiet(); setFlow(null); setErr(''); setPhase('idle'); }}>Annuler</Button>
+                {flow.stage === 'blocked' && <Button onClick={() => { nav(gate ?? defOf(flow.st).page); onClose(); }}>{gate ? 'Voir les formules' : 'Ouvrir la page'}</Button>}
+                {editable && flow.stage !== 'blocked' && <Button icon={<Pencil size={15} />} onClick={openEditor}>Modifier</Button>}
+                {flow.stage === 'confirm' && <Button variant="primary" icon={<Check size={15} />} onClick={() => { epoch.current++; quiet(); validate(false); }}>Confirmer</Button>}
               </div>
+            </div>
+          )}
+
+          {handOff && (
+            <div className="space-y-3 rounded-xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800/60">
+              <p>{handOff.say}</p>
+              <Button size="sm" variant="primary" onClick={() => { nav(handOff.page); onClose(); }}>Ouvrir la page</Button>
             </div>
           )}
 
@@ -438,14 +496,14 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
             </div>
           )}
 
-          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); listener.current?.abort(); handle(text); }}>
-            <input value={text} onChange={(e) => setText(e.target.value)} placeholder="…ou écris ta demande" className="h-10 flex-1 rounded-lg bg-slate-100 px-3 text-base focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" />
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; epoch.current++; quiet(); if (flow) reply(text, false); else handle(text); }}>
+            <input value={text} onChange={(e) => setText(e.target.value)} placeholder={flow && flow.stage !== 'blocked' ? '…ou écris ta réponse' : '…ou écris ta demande'} className="h-10 min-w-0 flex-1 rounded-lg bg-slate-100 px-3 text-base focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800" />
             <Button type="submit" icon={<Send size={15} />} aria-label="Envoyer" />
-            <Button type="button" variant="ghost" icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} onClick={() => { setMuted(!muted); stopSpeaking(); }} aria-label={muted ? 'Activer la voix' : 'Couper la voix'} />
+            <Button type="button" variant="ghost" icon={muted ? <VolumeX size={15} /> : <Volume2 size={15} />} onClick={() => { mutedRef.current = !muted; setMuted(!muted); stopSpeaking(); }} aria-label={muted ? 'Activer la voix' : 'Couper la voix'} />
           </form>
           {phase === 'error' && micSupported() && <div className="flex justify-center"><Button size="sm" variant="soft" icon={<RotateCcw size={14} />} onClick={() => start()}>Réessayer</Button></div>}
-          {!pending && !answer && <Examples onPick={(t) => { setText(t); handle(t); }} />}
-          {prefs && !prefs.wake && wakeSupported() && !pending && !answer && (
+          {!flow && !answer && !finished && !handOff && <Examples onPick={(t) => { setText(t); handle(t); }} />}
+          {prefs && !prefs.wake && wakeSupported() && !flow && !answer && !finished && !handOff && (
             <button type="button" onClick={async () => { await setVoicePrefs({ wake: true }); setPrefs({ ...prefs, wake: true }); ui.toast(`C'est activé : dis « ${ASSISTANT_NAME} » quand l'app est ouverte.`); }} className="w-full rounded-xl bg-brand-50 px-3 py-2.5 text-left text-xs font-semibold text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
               Astuce : appelle-moi par mon nom, « {ASSISTANT_NAME} », sans toucher l'écran. Touche ici pour l'activer.
             </button>
@@ -457,8 +515,14 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
   );
 }
 
+/** Le micro a-t-il repris la question de Pito ? Une réponse courte reprend souvent un mot de la question (« Moov Money ») : elle compte. */
+export function answerEcho(heard: string, spoken: string): string | null {
+  const h = plain(heard);
+  return h.split(' ').length >= 5 && ` ${plain(spoken)} `.includes(` ${h} `) ? null : heard;
+}
+
 function Examples({ onPick }: { onPick: (t: string) => void }) {
-  const ex = ['Zém 500', "Maman m'a envoyé 20 mille sur Moov", "Je peux dépenser combien par jour ?", "Combien j'ai dépensé au maquis ce mois ?", 'Et le mois dernier ?', "Combien j'ai sur MoMo ?", 'Ouvre mes dettes'];
+  const ex = ['Crée-moi une dette', 'Je dois 5 000 à Koffi pour vendredi', 'Zém 500', "Maman m'a envoyé 20 mille sur Moov", 'Crée une tontine', 'Je peux dépenser combien par jour ?', "Combien j'ai sur MoMo ?", 'Déconnecte-moi'];
   return (
     <div>
       <div className="mb-1.5 text-xs text-slate-500">Exemples (touche pour essayer) :</div>

@@ -1,6 +1,7 @@
 /** Reconnaissance vocale (navigateur ou Whisper sur l'appareil) et lecture des réponses à voix haute. */
 import { db } from '../db/db';
-import { cleanTranscript, PITO_HEARD } from '../engine/voice';
+import { cleanTranscript } from '../engine/voice';
+import { PITO_HEARD } from '../engine/pitoName';
 
 export type Engine = 'auto' | 'browser' | 'local';
 export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean; /** mode Discret : aucun montant dit à haute voix */ discreet?: boolean;

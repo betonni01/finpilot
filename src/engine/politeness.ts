@@ -4,7 +4,8 @@
  * Tout est local, sans Internet. Une formule de politesse suivie d'une vraie question laisse passer la question :
  * « Bonsoir Pito, combien j'ai dépensé ce mois ? » → « Bonsoir ! » puis la réponse chiffrée.
  */
-import { norm, PITO_HEARD } from './voice';
+import { norm } from './voice';
+import { PITO_HEARD } from './pitoName';
 import type { Answer } from './assistant';
 
 export interface CourtesyOpts { name?: string; hour?: number; month?: number; day?: number }

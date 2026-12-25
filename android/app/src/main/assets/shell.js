@@ -20,7 +20,7 @@
     constructor() { super(); this.lang = 'fr-FR'; this.continuous = false; this.interimResults = false; this.maxAlternatives = 1; this._id = 0; this._done = []; }
     start() {
       if (this._id) throw new DOMException('déjà démarrée', 'InvalidStateError');
-      this._id = next++; this._done = []; sessions[this._id] = this;
+      this._id = next++; this._begun = false; this._done = []; sessions[this._id] = this;
       if (listening) post({ t: 'mode', on: true });
       post({ t: 'stt.start', id: this._id, continuous: !!this.continuous });
     }
@@ -61,7 +61,7 @@
       return;
     }
     var r = sessions[m.id]; if (!r) return;
-    if (m.t === 'stt.begin') fire(r, 'start');
+    if (m.t === 'stt.begin' && !r._begun) { r._begun = true; fire(r, 'start'); } // Google puis le téléphone : un seul début
     if (m.t === 'stt.text') {
       var at = r._done.length, res = result(m.alts, m.final);
       if (m.final) r._done.push(res);

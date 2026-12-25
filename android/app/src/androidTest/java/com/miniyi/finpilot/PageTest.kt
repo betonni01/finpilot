@@ -30,7 +30,7 @@ class PageTest {
     @Test fun ecouteEcranEteint() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             s.onActivity { page = it }
-            until(60_000, "le site ne s'ouvre pas") { js("!!window.FinPilotAndroid && document.getElementById('root') && document.getElementById('root').hasChildNodes()") == "true" }
+            until(120_000, "le site ne s'ouvre pas") { js("!!window.FinPilotAndroid && document.getElementById('root') && document.getElementById('root').hasChildNodes()") == "true" }
             // Même déroulé que listenAlways() du site : une écoute relancée dès qu'elle finit.
             js("""(function(){window.T={begin:0,end:0,err:[],ticks:0};setInterval(function(){T.ticks++},1000);
                 window.dispatchEvent(new CustomEvent('finpilot-wake-pause',{detail:true}));

@@ -206,7 +206,7 @@ export default function Commerce() {
               <li>Tu achètes de la marchandise : dis <b>« {ASSISTANT_NAME}, achat »</b>.</li>
               <li>C'est fini : dis <b>« {ASSISTANT_NAME}, c'est bon »</b>. Le soir : <b>« {ASSISTANT_NAME}, fin de journée »</b>.</li>
             </ul>
-            <p className="mt-3 text-xs text-slate-500">Garde l'écran allumé et FinPilot ouvert. Préviens tes clients que {ASSISTANT_NAME} note la commande. Le son n'est pas gardé : seulement les articles et les montants.</p>
+            <p className="mt-3 text-xs text-slate-500">Garde l'écran allumé et FinPilot ouvert. Préviens tes clients que {ASSISTANT_NAME} note la commande. FinPilot ne garde pas le son, seulement les articles et les montants. Avec Internet, l'écoute passe par le service vocal du navigateur (Google ou Apple).</p>
           </div>
         ) : (
           <div className="mt-4 rounded-2xl bg-brand-50 p-4 dark:bg-brand-500/10" aria-live="polite">

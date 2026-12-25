@@ -32,7 +32,16 @@ function kept(d: Data, dec: number, out = new Set<number>()): Set<number> {
 }
 const list = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} et ${x[x.length - 1]}`);
 
-export function guard(st: FlowState, said: string, e: FlowEnv): FlowState {
+/** « j'ai versé 10 000 pour Awa dans la tontine » : un autre membre est nommé, ce n'est pas ma part. */
+function whose(st: FlowState, said: string, e: FlowEnv): FlowState {
+  if (st.id !== 'cotisPay' || /\b(?:ma part|ma cotisation)\b/.test(plain(said))) return st;
+  const c = e.s.cotisations.find((x) => x.id === st.data.cotisId), t = ` ${plain(said).replace(/[,']/g, ' ')} `;
+  const p = c?.participants.find((x) => x.id !== c.myParticipantId && t.includes(` ${norm(x.name)} `) && !norm(c.name).includes(norm(x.name)));
+  return c && p ? begin('cotisMember', { cotisId: c.id, memberId: p.id, amount: st.data.amount, currency: st.data.currency, date: st.data.date }, e) : st;
+}
+
+export function guard(st0: FlowState, said: string, e: FlowEnv): FlowState {
+  const st = whose(st0, said, e);
   if (st.id === 'choose' && Array.isArray(st.data.alts)) return { ...st, data: { ...st.data, alts: st.data.alts.map((a: { st: FlowState }) => ({ ...a, st: guard(a.st, said, e) })) } };
   const d = st.data;
   if (!MONEY.has(st.id) || d.unknown || d.edit) return st;
@@ -52,15 +61,18 @@ export function guard(st: FlowState, said: string, e: FlowEnv): FlowState {
   const other2 = (st.id === 'tx' || st.id === 'txs') && /\btontine\b/.test(t) && /(?:^|[ ,])(?!on |qui )([\p{L}'-]{3,}) (?:a|ont) (?:recu|ramasse|touche|gagne|encaisse|empoche|pris)\b/u.exec(t)?.[1];
   const who = other || other2;
   if (who && !/^(?:boutique|commerce|compte|caisse|entreprise)$/.test(who)) return stop(`C'est ${who.charAt(0).toUpperCase() + who.slice(1)} qui a reçu cet argent, pas toi. Si c'est pour ton compte, dis « j'ai reçu » ou « j'ai payé », avec le montant.`);
+  // « ma sœur a envoyé 10 000 pour la tontine », « Awa a mis 10 000 dans la caisse » : ce n'est pas moi qui ai payé
+  const giver = (st.id === 'tx' && d.kind === 'expense') || st.id === 'cotisPay' ? /^(?:hier |ce matin |aujourd'hui |ce soir )?(?!j'|je |on |nous |ca |il |elle )((?:(?:ma|mon|mes|la|le|les|un|une) )?[\p{L}'-]{2,}) (?:a|ont) (?:deja |bien )?(?:mis|envoye|depose|donne|verse|ajoute|apporte|remis|cotise)\b/u.exec(t)?.[1] : undefined;
+  if (giver && !/\b(?:caisse|tontine|association)$/.test(giver)) return stop(`C'est ${giver.replace(/^ma /, 'ta ').replace(/^mon /, 'ton ').replace(/^mes /, 'tes ').replace(/^\p{L}/u, (x) => (/^(?:ma|mon|mes|la|le|les|une?) /.test(giver) ? x : x.toUpperCase()))} qui a donné cet argent, pas toi. Si tu l'as reçu, dis « j'ai reçu », avec le montant. Pour la tontine, dis « Awa a versé sa part », avec le nom du membre.`);
   // « Awa a cotisé pour Bertin » : le nom après « pour » est celui dont la part est payée
-  if (st.id === 'cotisMember') {
+  if (st.id === 'cotisMember' || st.id === 'cotisPay') {
     const c = e.s.cotisations.find((x) => x.id === d.cotisId);
     const x = /\bpour (?!la |le |les |l'|ma |sa |son |notre |\d|tontine|deux|trois)([\p{L}'-]{3,})/u.exec(t)?.[1];
     const month = x && MONTHS_N.includes(x);
     if (c && x && !month && !norm(c.name).includes(x)) {
       const p = c.participants.find((y) => norm(y.name) === x);
       if (!p) return stop(`Tu as dit « pour ${x.charAt(0).toUpperCase() + x.slice(1)} », et je ne trouve pas ce nom dans « ${c.name} ». Les membres sont : ${c.participants.map((y) => y.name).join(', ')}.`);
-      return { ...st, data: { ...d, memberId: p.id } };
+      return { ...st, id: 'cotisMember', data: { ...d, memberId: p.id } };
     }
   }
   // ---- deux mois dits, un seul paiement possible à la fois

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REF, s } from './fixture.benin';
+import { REF, s, sMember } from './fixture.benin';
 import { Ledger } from './ledger';
 import { route } from './flows';
 import { answer, turn, type FlowEnv } from './flow';
@@ -29,4 +29,20 @@ describe('garde-fou : jamais un récapitulatif faux', () => {
   it('à quelqu\'un à qui je ne dois rien, Pito le dit', () => expect(first('j\'ai payé 5000 à Koffi pour le rembourser')!.stage).toBe('blocked'));
   it.each(['note 6000 de la caisse de la tontine pour la salle', 'j\'ai utilisé 6000 de la caisse de la tontine pour l\'eau', 'il a fallu 6000 de la caisse de la tontine pour le transport', 'avec la caisse de l\'association on a commandé une bâche à 6000'])('dépense de la caisse : %s', (said) => expect(first(said)!.st.id).toBe('cotisExpense'));
   it('mettre dans la caisse n\'est pas une dépense de la caisse', () => expect(first('j\'ai mis 5000 dans la caisse de la tontine')!.st.id).toBe('cotisPay'));
+});
+describe.each([['sans part suivie', s], ['part de tontine suivie', sMember]] as const)('caisse et tontine, %s', (_, data) => {
+  const e2: FlowEnv = { ...e, s: data, L: new Ledger(data, REF) };
+  const go = (said: string) => { const r = route(said, e2); return r.flow ? turn(r.flow, e2, '', true) : null; };
+  it.each(['j\'ai payé une caisse de tomates 15000', 'on a acheté deux caisses de tomates 15000'])('une caisse de tomates est un achat : %s', (x) => { const t = go(x)!; expect(['tx', 'choose']).toContain(t.st.id); if (t.st.id === 'tx') expect(t.st.data.kind).toBe('expense'); });
+  it.each(['j\'ai mis 30000 dans ma caisse', 'j\'ai déposé 30000 dans la caisse', 'on a remis 4000 dans la caisse de la tontine'])('quelle caisse, quelle part : %s', (x) => expect(go(x)!.st.id).toBe('choose'));
+  it.each(['Awa a mis 10000 dans la caisse de la tontine', 'Awa m\'a donné 10000 pour la tontine', 'Awa m\'a remis 10000 pour sa part de tontine', 'hier Awa a mis 10000 dans la tontine'])('la part d\'Awa : %s', (x) => { const t = go(x)!; expect(t.st.id).toBe('cotisMember'); expect(t.st.data).toMatchObject({ memberId: 'p2', amount: 10000 }); });
+  it.each(['Bertin a mis 10000 dans la caisse de la tontine', 'Bertin m\'a donné 10000 pour la tontine'])('un inconnu n\'est jamais ma part : %s', (x) => { const t = go(x)!; expect(t.st.id).not.toBe('cotisPay'); expect(t.stage).not.toBe('confirm'); });
+  it.each(['j\'ai versé 10000 pour Awa dans la tontine', 'j\'ai donné la part de Awa pour la tontine'])('je paie pour Awa : %s', (x) => expect(go(x)!.st).toMatchObject({ id: 'cotisMember', data: { memberId: 'p2' } }));
+  it.each(['ma sœur a envoyé 10000 pour la tontine', 'Awa a mis 10000 dans la caisse', 'j\'ai cotisé 10000 pour Bertin dans la tontine'])('jamais noté comme mon argent : %s', (x) => expect(go(x)!.stage).not.toBe('confirm'));
+  it('la tontine m\'a donné : un revenu', () => expect(go('la tontine m\'a donné 100000')!.st).toMatchObject({ id: 'tx', data: { kind: 'income', amount: 100000 } }));
+  it('la cotisation retraite n\'est pas la tontine', () => expect(go('j\'ai payé 7000 à la CNSS pour la cotisation retraite')!.st).toMatchObject({ id: 'tx', data: { kind: 'expense' } }));
+  it('ma part reste ma part', () => expect(go('j\'ai mis 10000 dans la tontine')!.st.id).toBe('cotisPay'));
+  it.each(['j\'ai lavé des habits pour 2500', 'j\'ai cousu trois robes, 27000 en tout', 'j\'ai réparé deux motos, 14000 francs'])('gagné ou payé ? %s', (x) => { const t = go(x)!; expect(t.st.id).toBe('choose'); expect(t.st.data.alts[0].st.data).toMatchObject({ kind: 'income', amount: sumsSaid(x)[0] }); });
+  it('faire réparer est une dépense', () => expect(go('j\'ai fait réparer ma moto, 6000 francs')!.st).toMatchObject({ id: 'tx', data: { kind: 'expense', amount: 6000 } }));
+  it('rendre les 10 000 de Rodrigue baisse ma dette', () => expect(go('j\'ai rendu les 10000 de Rodrigue hier')!.st).toMatchObject({ id: 'debtPay', data: { dir: 'dette', debtId: 'd2', amount: 10000 } }));
 });

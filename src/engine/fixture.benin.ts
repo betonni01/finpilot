@@ -29,4 +29,5 @@ export const s: Snapshot = {
   budgets: [{ id: 'b1', categoryId: 'restaurants', amount: 20000, period: 'monthly', rollover: false, active: true, createdAt: now }],
   wishes: [], scenarios: [], settings: { ...DEFAULT_SETTINGS, mainCurrency: 'XOF', safetyThreshold: 20000 } as any, rates: [],
 };
-
+/** Le même, avec ma part de tontine suivie dans les paiements prévus : le cas normal d'un membre. */
+export const sMember: Snapshot = { ...s, rules: [...s.rules, rule({ label: 'Tontine du marché', amount: 10000, startDate: '2026-12-01', cotisationId: 'c1', accountId: 'mtn' })] };

@@ -438,7 +438,7 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   }
 
   // Tontines
-  const inCotis = /\b(?:tontine|cotisation|association|caisse)\b/.test(t);
+  const inCotis = /\b(?:tontine|cotisation|association)\b/.test(t) || /\b(?:la|notre) caisse\b/.test(t);
   if (/^(?:ajoute[rz]?|rajoute[rz]?|inscris|mets)\b/.test(t) && (/\bmembres?\b/.test(t) || (inCotis && !act(t, MAKE, '(?:tontine|cotisation)') && !extractAmount(full, e.main)))) return go('cotisAdd');
   if (inCotis && act(t, MAKE, '(?:depense|achat|sortie)') && /\bcaisse\b/.test(t)) return go('cotisExpense');
   if (act(t, MAKE, '(?:tontine|cotisation|association)')) { const type = /\btontine\b/.test(t) ? 'tontine' : 'association'; return go('cotis', { type, accountId: acc() }, said.replace(/pour (?=\w+ (?:chaque|par))/i, '')); }
@@ -470,7 +470,7 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   const toPay = pay && due.find((p) => ` ${pay[1]} `.includes(` ${norm(p.rule.label)} `));
   if (toPay) return go('rulePay', { ruleId: toPay.rule.id });
   // « J'ai cotisé », « j'ai cotisé 10 000 » : ma part de tontine, s'il y en a une
-  if (cotisLive(e).length && /^(?:j'ai|je viens de) (?:deja |bien )?cotiser?\b/.test(t) && !/\bpour (?!la tontine|ma tontine|(?:\d+|le) mois)/.test(t)) return go('cotisPay', { accountId: acc() });
+  if (cotisLive(e).length && /^(?:j'ai|je viens de) (?:deja |bien )?cotiser?\b/.test(t) && !/\bpour (?!la tontine|ma tontine|(?:\d+|le) mois|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)/.test(t)) return go('cotisPay', { accountId: acc() });
   // « Je vais payer 5 000 au maçon demain » : un paiement prévu, pas une dépense faite
   const will = /^(?:.*? )?(?:je vais|on va|je dois|il faut|je paierai|je payerai) ?(?:payer|regler|acheter|donner|verser)?\b/.test(plain(said)) && !/\b(?:combien|si|quand|est ce|puis je|peux)\b/.test(t) && !/\?/.test(said);
   if (will && extractAmount(full, e.main) && findDate(full, e.ref)?.date && findDate(full, e.ref)!.date > e.ref) { const b = bits(full, e.ref, e.main); const what = b.rest.replace(/^.*?\b(?:payer|regler|acheter|donner|verser|paierai|payerai)\b/, '').replace(/^\s*(?:a|au|aux|le|la|les|du|de|des|un|une|pour|mon|ma|mes)\s+(?:(?:le|la|les|mon|ma|mes)\s+)?/, '').trim(); return begin('rule', { kind: 'expense', label: what ? cleanText(what, said) : undefined, amount: b.amount, currency: b.currency, freq: 'once', startDate: b.date, accountId: acc() }, e); }

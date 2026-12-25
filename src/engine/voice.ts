@@ -372,7 +372,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
 
   // Tontine : « j'ai versé ma part de la tontine »
   const cotisList = (ctx.cotisations ?? []).filter((c) => !c.archived);
-  if (cotisList.length && /\b(?:verse|versee|paye|payee|cotise|donne|mis|envoye|regle|reglee)\b/.test(t) && /\b(?:ma part|ma cotisation|tontine|cotisation|association|caisse)\b/.test(t)) {
+  if (cotisList.length && /\b(?:verse|versee|paye|payee|cotise|donne|mis|envoye|regle|reglee)\b/.test(t) && /\b(?:ma part|ma cotisation|tontine|cotisation|association)\b/.test(t) && !/\b(?:cnss|retraite|mutuelle|syndicat|syndicale|assurance|parti)\b/.test(t) && !/\bm'(?:a|ont)\b/.test(t) && (/\b(?:j'ai|je|ma part|ma cotisation)\b/.test(t) || !/\b[\p{L}'-]{3,} (?:a|ont) (?:deja |bien )?(?:verse|paye|cotise|donne|mis|envoye|regle)\b/u.test(t))) {
     const named = cotisList.find((c) => t.includes(norm(c.name))) ?? cotisList.find((c) => norm(c.name).split(' ').some((w) => w.length > 3 && t.includes(w)));
     const c = named ?? (cotisList.length === 1 ? cotisList[0] : cotisList.find((x) => x.type === 'tontine' && /tontine/.test(t) && cotisList.filter((y) => y.type === 'tontine').length === 1));
     return { type: 'cotis', cotisationId: c?.id, name: c?.name ?? 'ta tontine', amount: amt ? money(amt.currency, amt.value) : undefined, currency: amt?.currency, date: extractPastDate(t, ctx.ref) };
@@ -421,7 +421,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   // « J'ai mis 10 000 sur mon compte épargne » : l'argent change de compte, il n'est pas dépensé.
   const placed = /\b(?:mis|mets|met|place|verse)\b (?:de cote )?\d[\d ]*(?:mille|millions?)?(?: ?(?:francs?(?: cfa)?|fcfa|cfa|f))? (?:sur|dans|a) (.+)$/.exec(t);
   const putOn = placed && !/\b(?:tontine|cotisation|caisse|objectif)\b/.test(placed[1]) ? guessAccountStrict(placed[1], ctx.accounts) : undefined;
-  if (!fees && !arrives && (sendBetween || putOn || /(?:transf[eè]re|transfert|vire|virement (?:de|du|vers)|retire|retrait|recharge|alimente|depose)/.test(t) && !/virement de (?:mon )?salaire/.test(t) && !(phoneCredit && /recharge/.test(t)))) {
+  if (!fees && !arrives && (sendBetween || putOn || /(?:transf[eè]re|transfert|vire|virement (?:de|du|vers)|\bretire|\bretrait(?!e)|recharge|alimente|depose)/.test(t) && !/virement de (?:mon )?salaire/.test(t) && !(phoneCredit && /recharge/.test(t)))) {
     if (!amt) return { type: 'incomplete', text: original, missing: 'le montant' };
     const live = ctx.accounts.filter((a) => !a.archived);
     const find = (seg: string | undefined) => (seg ? guessAccount(seg, live).id : undefined);
@@ -431,7 +431,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
     fromId ??= find(t.match(/\bdepuis (?:mon |ma |le |la )?(.+)$/)?.[1]);
     let toId = toSeg ? find(toSeg) : undefined;
     if (putOn) toId = putOn;
-    if (/retir|retrait/.test(t)) {
+    if (/\bretir|\bretrait(?!e)/.test(t)) {
       // « j'ai retiré 20 000 sur mon MoMo » : l'argent sort du compte nommé (Mobile Money ou banque) vers les espèces.
       const named = (toSeg && !/espece|cash|liquide/.test(toSeg) ? find(toSeg) : undefined) ?? fromId;
       fromId = named ?? live.find((a) => a.type === 'banque')?.id ?? live.find((a) => a.type === 'mobile')?.id;
@@ -444,7 +444,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
       toId = namedMobile ?? (toId && live.find((a) => a.id === toId)?.type === 'mobile' ? toId : live.find((a) => a.type === 'mobile')?.id);
     }
     if (fromId === toId) toId = undefined;
-    return { type: 'transfer', amount: money(amt.currency, amt.value), currency: amt.currency, fromId, toId, date, label: /retir|retrait/.test(t) ? 'Retrait d\'espèces' : /recharge/.test(t) ? 'Rechargement mobile money' : 'Transfert' };
+    return { type: 'transfer', amount: money(amt.currency, amt.value), currency: amt.currency, fromId, toId, date, label: /\bretir|\bretrait(?!e)/.test(t) ? 'Retrait d\'espèces' : /recharge/.test(t) ? 'Rechargement mobile money' : 'Transfert' };
   }
 
   // Opérations : revenu ou dépense

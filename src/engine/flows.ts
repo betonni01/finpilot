@@ -6,6 +6,9 @@ import { pendingOccurrences } from './recurrence';
 import { standingOf, prettyPhone } from './standing';
 import { cannot, unclear } from './unclear';
 import { noDebt, priced } from './deals';
+import { choose } from './deals';
+import { askCalc } from './calc';
+import { rephrase } from './rephrase';
 import { ACTION, detectMore, moreDefs, objectOf, paidOcc, periodSaid, splitOps } from './flowsMore';
 import type { Answer } from './assistant';
 import { bits, cleanNames, cleanPerson, cleanText, findDate, findFreq, plain } from './spoken';
@@ -122,6 +125,8 @@ const on = (d: Data, e: FlowEnv) => (d.date && d.date !== e.ref ? `, le ${day(d.
 const tiny = (d: Data, e: FlowEnv) => /^X[OA]F$/.test(d.currency ?? e.main) && d.amount > 0 && d.amount < 25;
 const cap = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
+/** « pour deux mois », « 3 tours » : autant de parts. */
+const turns = (t: string, c: { amount: number; currency: string }): Data => { const n = Number(/\b(\d{1,2}) (?:mois|tours?|parts?|semaines?|fois|mises?)\b/.exec(t)?.[1] ?? 1); return n > 1 ? { amount: n * c.amount, currency: c.currency } : {}; };
 const defs: FlowDef[] = [
   // ------------------------------------------------------------ dettes et prêts
   {
@@ -221,7 +226,7 @@ const defs: FlowDef[] = [
     slots: [
       { key: 'name', label: 'Nom', kind: 'text', ask: 'Quel nom veux-tu lui donner ?', parse: (_t, _d, _e, said) => { const m = said.match(/\b(?:appelée?|nommée?|qui s'appelle|du nom de|avec le nom)\s+(.+?)(?=\s+(?:de|à|avec|chaque|par)\s+\d|\s+(?:chaque|avec|par)\b|[,.]|$)/i); return m ? cap(m[1].trim()) : undefined; } },
       { key: 'amount', label: 'Part de chacun', kind: 'amount', ask: 'Combien chaque membre doit-il verser ?', words: /\b(?:montant|part|somme)\b/ },
-      freq('À quel rythme ? Chaque semaine, chaque mois ou chaque année ?'),
+      { ...freq('À quel rythme ? Chaque jour, chaque semaine, chaque mois ou chaque année ?'), options: () => [{ id: 'daily', label: 'chaque jour' }, ...freqOpts()] },
       { key: 'startDate', label: 'Début', kind: 'date', ask: 'Quand commence le premier tour ?', words: /\b(?:date|debut)\b/ },
       { key: 'members', label: 'Membres', kind: 'names', ask: 'Qui sont les autres membres ? Dis leurs prénoms, ou seulement combien vous êtes en tout.', parse: (t, _d, _e, said) => { const m = /\b(?:tontine|cotisation|association)\b/.test(t) ? said.match(/\savec\s+(?!le nom|un|une)(.+)$/i) : null; return m ? cleanNames(m[1]) : undefined; }, show: (d) => (d.members ? `Moi, ${d.members.length > 6 ? `et ${d.members.length} autres` : d.members.join(', ')}` : undefined) },
       account(),
@@ -351,7 +356,7 @@ const POLITE = /^(?:(?:(?:pito|s'il te plait|s'il vous plait|stp|svp|ok|alors|bo
 const act = (t: string, verb: string, noun: string) => new RegExp(`^${verb}\\b${ART} ?(?:${noun})s?\\b(.*)$`).exec(t);
 const ASK = /^(?:a qui|qui|combien|quand|quel(?:le)?s?|comment|pourquoi|qu'est|que |c'est quoi|dis moi|donne moi|montre|affiche|ouvre (?:mes|la page|les)|est il|ai je|puis je|peux je|vais je|dois je|ou en|resume)\b/;
 
-const ASKING = /^(?:pito )?(?:est ce (?:que |qu')(?!tu (?:peux|pourrais|veux))|est ce (?:que |qu')(?=tu sais)|qui |a qui |c'est a qui|combien |quand |pourquoi |comment |quel(?:le)?s? )/;
+const ASKING = /^(?:pito )?(?:est ce (?:que |qu')(?!tu (?:peux|pourrais|veux))|est ce (?:que |qu')(?=tu sais)|qui |a qui |c'est a qui|(?!.*\d{3}).*\bcombien\b|quand |pourquoi |comment |quel(?:le)?s? )/;
 
 /** Trouve l'action demandée et range tout ce que la phrase dit déjà. null = pas une action de cette liste. */
 export function detect(said: string, e: FlowEnv): FlowState | null {
@@ -436,17 +441,19 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   if (/^(?:ajoute[rz]?|rajoute[rz]?|inscris|mets)\b/.test(t) && (/\bmembres?\b/.test(t) || (inCotis && !act(t, MAKE, '(?:tontine|cotisation)') && !extractAmount(full, e.main)))) return go('cotisAdd');
   if (inCotis && act(t, MAKE, '(?:depense|achat|sortie)') && /\bcaisse\b/.test(t)) return go('cotisExpense');
   if (act(t, MAKE, '(?:tontine|cotisation|association)')) { const type = /\btontine\b/.test(t) ? 'tontine' : 'association'; return go('cotis', { type, accountId: acc() }, said.replace(/pour (?=\w+ (?:chaque|par))/i, '')); }
-  if (/\b(?:verse|paye|cotise|donne|regle)\b/.test(t) && !/^(?:j'ai|je)\b/.test(t)) {
+  const mise = /^(?:la |sa )?(?:mise|part|cotisation) d(?:e |')([\p{L}' -]+?) (?:est|a ete) (?:bien )?(?:arrivee?|tombee?|entree?|payee?|versee?|la|recue?)\b/u.exec(t);
+  if (mise || (/\b(?:verse|paye|cotise|donne|regle)\b/.test(t) && !/^(?:j'ai|je)\b/.test(t))) {
     // « Awa a versé sa part »
     const m = t.match(/^(?:note[rz]? que )?(.+?) (?:a|vient de) (?:deja )?(?:verser?|payer?|cotiser?|donner?|regler?)\b/);
-    const hit = m && cotisLive(e).flatMap((c) => c.participants.filter((p) => p.id !== c.myParticipantId && norm(p.name) === m[1].trim()).map((p) => ({ c, p })));
-    if (hit?.length && !/\bm'a\b/.test(t)) { const named = hit.find((h) => t.includes(norm(h.c.name))) ?? (hit.length === 1 ? hit[0] : undefined); return go('cotisMember', named ? { cotisId: named.c.id, memberId: named.p.id } : {}); }
+    const who = mise?.[1].trim() ?? m?.[1].trim();
+    const hit = (who ? cotisLive(e) : []).flatMap((c) => c.participants.filter((p) => p.id !== c.myParticipantId && norm(p.name) === who).map((p) => ({ c, p })));
+    if (hit?.length && !/\bm'a\b/.test(t)) { const named = hit.find((h) => t.includes(norm(h.c.name))) ?? (hit.length === 1 ? hit[0] : undefined); return go('cotisMember', named ? { cotisId: named.c.id, memberId: named.p.id, ...turns(t, named.c) } : {}); }
   }
   if (act(t, MAKE, '(?:versement|paiement)') && inCotis) return go('cotisMember');
 
   // Épargne
   const goalNamed = goalsLive(e).some((g) => t.includes(norm(g.name)));
-  if (/^(?:verse[rz]?|mets|mettre|ajoute[rz]?|depose[rz]?|j'ai (?:mis|verse|epargne)|epargne[rz]?)\b/.test(t) && /\b(?:de cote|epargne[rz]?|objectif)\b/.test(t) && !/\bpour (?:une?|des)\b/.test(t) && (goalNamed || !/\bpour\b/.test(t)) && !act(t, MAKE, '(?:objectif|budget)') && goalsLive(e).length && !/\bcompte\b/.test(t)) return go('goalMove', { dir: 1 });
+  if (/^(?:verse[rz]?|mets|mettre|ajoute[rz]?|depose[rz]?|j'ai (?:mis|verse|epargne|economise)|epargne[rz]?|economise[rz]?)\b/.test(t) && /\b(?:de cote|epargne[rz]?|economise[rz]?|objectif)\b/.test(t) && !/\bpour (?:une?|des)\b/.test(t) && (goalNamed || !/\bpour\b/.test(t)) && !act(t, MAKE, '(?:objectif|budget)') && goalsLive(e).length && !/\bcompte\b/.test(t)) return go('goalMove', { dir: 1 });
   if (/^(?:retire[rz]?|prends|prendre|enleve[rz]?|sors|j'ai (?:retire|pris))\b/.test(t) && (goalNamed || /\b(?:epargne|objectif)\b/.test(t)) && !/\b(?:vers|compte)\b/.test(t)) return go('goalMove', { dir: -1 });
   if (act(t, MAKE, 'objectif') || (act(t, MAKE, 'epargne') && !extractAmount(full, e.main))) return go('goal');
 
@@ -461,6 +468,11 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   const pay = /^(?:paye[rz]?|regle[rz]?)\b(.*)$/.exec(t);
   const toPay = pay && due.find((p) => ` ${pay[1]} `.includes(` ${norm(p.rule.label)} `));
   if (toPay) return go('rulePay', { ruleId: toPay.rule.id });
+  // « J'ai cotisé », « j'ai cotisé 10 000 » : ma part de tontine, s'il y en a une
+  if (cotisLive(e).length && /^(?:j'ai|je viens de) (?:deja |bien )?cotiser?\b/.test(t) && !/\bpour (?!la tontine|ma tontine|(?:\d+|le) mois)/.test(t)) return go('cotisPay', { accountId: acc() });
+  // « Je vais payer 5 000 au maçon demain » : un paiement prévu, pas une dépense faite
+  const will = /^(?:.*? )?(?:je vais|on va|je dois|il faut|je paierai|je payerai) ?(?:payer|regler|acheter|donner|verser)?\b/.test(plain(said)) && !/\b(?:combien|si|quand|est ce|puis je|peux)\b/.test(t) && !/\?/.test(said);
+  if (will && extractAmount(full, e.main) && findDate(full, e.ref)?.date && findDate(full, e.ref)!.date > e.ref) { const b = bits(full, e.ref, e.main); const what = b.rest.replace(/^.*?\b(?:payer|regler|acheter|donner|verser|paierai|payerai)\b/, '').replace(/^\s*(?:a|au|aux|le|la|les|du|de|des|un|une|pour|mon|ma|mes)\s+(?:(?:le|la|les|mon|ma|mes)\s+)?/, '').trim(); return begin('rule', { kind: 'expense', label: what ? cleanText(what, said) : undefined, amount: b.amount, currency: b.currency, freq: 'once', startDate: b.date, accountId: acc() }, e); }
   if (/^(?:me )?rappelle[rz]?(?: moi)? (?:de |d'|qu'il faut |que je dois )?(?:payer|regler|acheter)\b/.test(t) && live(e).length) return go('rule', { kind: 'expense', accountId: acc(), label: ruleLabel(t.replace(/^.*?(?=payer|regler|acheter)/, ''), said, e), ...(findFreq(full) ? {} : { freq: 'once' }) });
   if (/^(?:marque[rz]?|coche[rz]?|valide[rz]?)\b.*\b(?:paye|payee|recu|recue|regle|reglee)\b/.test(t)) return go('rulePay');
   const soon = act(t, MAKE, "(?:facture|paiement prevu|paiement regulier|depense (?:prevue|reguliere|mensuelle|fixe)|charge(?: fixe)?|abonnement|loyer|echeance|rappel)");
@@ -519,6 +531,7 @@ const HAND: [RegExp, string, string][] = [
   [/^(?:scanne[rz]?|photographie[rz]?|prends? (?:en |une )?photo|(?:ajoute|joins|envoie)[rz]? (?:un |une |le |la |mon |ma )?(?:photo|document|recu|justificatif|image))\b/, '/documents', 'Pour une photo ou un document, c\'est à toi de cadrer ou de choisir le fichier. Je t\'ouvre la page.'],
   [/^(?:fais|cree|donne|garde)\b.*\bcopie (?:de |d')(?:toutes? )?(?:mes|la|l')/, '/parametres?tab=sauvegarde', 'Une copie de tes données est une sauvegarde : tu choisis le fichier et son mot de passe. Je t\'ouvre la page.'],
   [/^(?:fais|cree|sors|donne|exporte|imprime|prepare)[rz]?\b.*\b(?:rapport|compte rendu|resume|pv|fiche)\b.*\breunion\b/, '/reunion', 'Le rapport se fait depuis la réunion elle-même : ouvre-la, puis partage-la ou exporte-la. Je t\'ouvre la page.'],
+  [/^(?:envoie|envoyer|partage[rz]?|montre)\b.*\b(?:situation|point|etat|liste|compte)\b.*\b(?:aux|avec les) membres\b/, '/cotisations', 'Je ne peux pas écrire aux membres à ta place. Dans la tontine, il y a un lien de suivi à envoyer à chaque membre, aussi par WhatsApp. Je t\'ouvre la page.'],
   [/\bcode promo\b/, '/abonnement', 'Le code promo se tape à la main, pour éviter une erreur. Je t\'ouvre la page.'],
   [/^(?:change[rz]?|choisis|mets)\b.*\b(?:ta |de )voix\b/, '/parametres?tab=voix', 'Choisis la voix que tu préfères en l\'écoutant. Je t\'ouvre la page.'],
   [/^(?:reactive[rz]?|relance[rz]?|reprends|remets)\b.*\bfamille\b/, '/famille', 'Relancer la famille demande ton mot de passe. Je t\'ouvre la page.'],
@@ -526,10 +539,38 @@ const HAND: [RegExp, string, string][] = [
   [/^(?:cree[rzs]?|creer|fais)\b.*\b(?:une|ma|la) famille$/, '/famille', 'La famille se crée une seule fois, avec son nom et ses réglages. Je t\'ouvre la page.'],
   [/\b(?:voix du proprietaire|seulement ma voix|reconnais(?:se)? ma voix)\b/, '/parametres?tab=voix', 'Pour protéger Pito avec ta voix, il faut lire quelques phrases. Je t\'ouvre la page.'],
 ];
-export function route(said: string, e: FlowEnv): Routed {
+export function route(asked: string, e: FlowEnv): Routed {
+  if (askCalc(asked, e.main)) return { intent: { type: 'question', text: asked } };
+  const said = rephrase(asked, e.main);
   // « L'autre jour, Koffi m'a rendu 2 000 » : la période en tête ne fait pas partie du nom.
   const r = routeAny(ASKING.test(plain(said)) ? said : said.replace(/^\s*(?:l['’]autre (?:jour|fois|semaine)|(?:la semaine|le mois|l['’]année) (?:derni[èe]re?|passée?)|récemment)[ ,]+(?=\S)/i, ''), e);
-  return r.flow ? { ...r, flow: askDay(r.flow, said, e) } : r;
+  return r.flow ? { ...r, flow: byHow(share(askDay(r.flow, said, e), said, e), said, e) } : r;
+}
+/** « Augmente le budget transport de 5 000 » : on ajoute 5 000 à ce qui existe, on ne le remplace pas. */
+function byHow(st: FlowState, said: string, e: FlowEnv): FlowState {
+  const m = /^(?:pito )?(augmente|rajoute|ajoute|monte|baisse|diminue|reduis|reduit|enleve|retire)[rz]?\b.*?(?:\bde|\b(?:ajoute|rajoute|enleve|retire)[rz]?) (?:encore |plus )?\d|^(ajoute|rajoute|enleve|retire)[rz]? \d/.exec(plain(said));
+  const d = st.data;
+  if (!m || !d.amount || /\ba \d[\d ]*(?:mille|francs?|f\b|$)/.test(plain(said))) return st;
+  const old = st.id === 'budget' ? budgetOf(d, e)?.amount : st.id === 'rule' ? e.s.rules.find((r) => r.id === d.editId)?.amount : st.id === 'cotisEdit' ? e.s.cotisations.find((c) => c.id === d.editId)?.amount : st.id === 'goal' ? e.s.goals.find((g) => g.id === d.editId)?.target : undefined;
+  // Rien à augmenter : ne pas créer un budget de 5 000 à la place.
+  if (!old) return st.id === 'budget' && /^(?:augmente|monte|baisse|diminue|redui)/.test(m[1] ?? '') ? begin('txs', { unknown: 'Tu n\'as pas encore ce budget. Dis par exemple « crée un budget de 20 000 pour le transport ». Je n\'ai rien noté.' }, e) : st;
+  const now = /^(?:augmente|rajoute|ajoute|monte)/.test(m[1] ?? m[2]) ? old + d.amount : old - d.amount;
+  return now > 0 ? { ...st, data: { ...d, amount: now } } : begin('txs', { unknown: `C'est à ${fmt(old, d.currency ?? e.main)} aujourd'hui : je ne peux pas enlever ${fmt(d.amount, d.currency ?? e.main)}. Je n'ai rien changé.` }, e);
+}
+/** « J'ai payé la moitié du loyer » : la moitié de ce qui reste, pas tout. */
+function share(st: FlowState, said: string, e: FlowEnv): FlowState {
+  const n = /\b(?:la )?moitie\b/.test(plain(said)) ? 2 : /\b(?:le|un|1) tiers\b/.test(plain(said)) ? 3 : /\b(?:le|un|1) quart\b/.test(plain(said)) ? 4 : 1;
+  if ((st.id === 'cotisMember' || st.id === 'cotisPay') && /\b\d{1,2} (?:tours?|mises?|parts?|mois|semaines?)\b/.test(plain(said)) && !(st.data.amount >= 25)) {
+    const c = e.s.cotisations.find((x) => x.id === st.data.cotisId);
+    if (c) return { ...st, data: { ...st.data, amount: undefined, ...turns(plain(said), c) } };
+  }
+  const months = Number(/\b(\d{1,2}) mois\b/.exec(plain(said))?.[1] ?? 1);
+  if (st.id === 'rulePay' && months > 1 && !(st.data.amount >= 25)) { const r = e.s.rules.find((x) => x.id === st.data.ruleId); if (r) return { ...st, data: { ...st.data, amount: r.amount * months, currency: e.L.accCur(r.accountId) } }; }
+  if (n === 1 || st.data.amount) return st;
+  const o = st.id === 'rulePay' ? occOf(st.data, e) : undefined;
+  if (o) return { ...st, data: { ...st.data, amount: Math.round(o.remaining / n), currency: e.L.accCur(o.rule.accountId) } };
+  const c = st.id === 'cotisMember' || st.id === 'cotisPay' ? e.s.cotisations.find((x) => x.id === st.data.cotisId) : undefined;
+  return c ? { ...st, data: { ...st.data, amount: Math.round(c.amount / n), currency: c.currency } } : st;
 }
 function routeAny(said: string, e: FlowEnv): Routed {
   const t = plain(said).replace(POLITE, '').trim();
@@ -563,6 +604,7 @@ function routeAny(said: string, e: FlowEnv): Routed {
   if (acting && intent.type !== 'lastTx' && intent.type !== 'nav' && intent.type !== 'theme') return { lost: unclear(said, true) };
   const g = fromIntent(intent, said, e);
   if (g) return { flow: g };
+  if (intent.type === 'tx') return { lost: unclear(said, true) };
   // « Mets 5 000 de côté pour le voyage » sans objectif de ce nom : on demande lequel.
   if (intent.type === 'question' && /^(?:mets|mettre|ajoute[rz]?|verse[rz]?)\b.*\bde cote\b/.test(t) && goalsLive(e).length) return { flow: begin('goalMove', { dir: 1 }, e, said) };
   if (intent.type === 'question' && ACTION.test(t) && !ASK.test(t) && !/\?/.test(said)) return { lost: unclear(said, true) };
@@ -602,9 +644,24 @@ function goTo(t: string, e: FlowEnv): VoiceIntent | null {
 }
 
 /** Une phrase déjà comprise par parseVoice (opération, dette, transfert, budget…) devient la même conversation. */
+const IN_V = /\b(?:recu(?:e?s?)|encaisse|vendu(?:e?s?)|gagne|touche|empoche|percu|salaire|recettes?|ventes?)\b|\bm'(?:a|ont)\b/;
+const OUT_V = /\b(?:paye(?:e?s?)|achete(?:e?s?)|depense|donne|regle|offert|perdu|vole|egare|envoye|verse|mange|bu|pris|cotise|mis|laisse|sorti|debourse|claque|crame|bouffe|remis|rembourse|recharge|loue|coute|commande|abonne|fait|consomme|mise|avance|repare|cousu|coiffe|soigne|consulte|roule|voyage|telephone|imprime)\b/;
+/** « j'ai récupéré… 15 000 » : le verbe ne dit pas si l'argent entre ou sort. Pito demande au lieu de choisir. */
+function whichWay(i: Extract<VoiceIntent, { type: 'tx' }>, said: string, e: FlowEnv): FlowState | null {
+  const t = plain(said);
+  const verb = /^(?:pito )?(?:hier |ce matin |aujourd'hui |ce soir )?(?:j'ai|on a|nous avons|je viens d(?:e |')) ?(?:deja |encore |aussi |bien |juste |enfin )*([a-z]{4,}(?:e|i|u|is|us|it|er|ir))\b/.exec(t)?.[1];
+  if (!verb || i.kind === 'income' || IN_V.test(t) || OUT_V.test(t)) return null;
+  const st = (kind: 'income' | 'expense') => begin('tx', { kind, amount: i.amount, currency: i.currency, label: (objectOf(said, e) ?? i.label).replace(new RegExp(`^${verb}\\s+(?:(?:ma|mon|mes|la|le|les|une?|du|de)\\s+)?`, 'i'), '').replace(/^./, (x) => x.toUpperCase()), categoryId: kind === 'expense' ? i.categoryId : undefined, accountId: i.accountId, date: i.date }, e);
+  return choose(e, `Ces ${fmt(i.amount, i.currency)}, tu les as reçus ou tu les as payés ?`, [{ label: 'Reçus', words: ['recu', 'entree', 'gagne', 'revenu', 'encaisse'], st: st('income') }, { label: 'Payés', words: ['paye', 'sorti', 'depense', 'donne'], st: st('expense') }]);
+}
 export function fromIntent(i: VoiceIntent, said: string, e: FlowEnv): FlowState | null {
   switch (i.type) {
     case 'tx': {
+      const p0 = plain(said);
+      // « Le loyer sera de 45 000 », « la SBEE a augmenté à 18 000 » : une nouvelle, pas une dépense faite.
+      if (/^(?:(?:le mois prochain|a partir de \S+|maintenant|desormais) )?(?:le |la |l'|les |mon |ma |mes )[\p{L}' ]+? (?:sera|seront|(?:a |ont |est |va )?(?:augmente[rs]?|baisse[rs]?|passer?|passee?|coutera|devient))\b/u.test(p0)) return null;
+      const doubt = whichWay(i, said, e);
+      if (doubt) return doubt;
       const p = priced(plain(said), e);
       const cat = e.s.categories.find((c) => c.id === i.categoryId)?.name;
       // Le mot de la personne (« Pain ») vaut mieux que le nom de la catégorie (« Courses »).

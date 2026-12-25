@@ -5,13 +5,15 @@
 import type { Answer } from './assistant';
 import { periodOf, earned, spent } from './askMore';
 import { creditBook } from './credit';
-import { fmtDate, startOfMonth, type DStr } from './date';
+import { addDays, fmtDate, startOfMonth, type DStr } from './date';
 import type { Ledger } from './ledger';
 import { beneficiary, rounds } from './meeting';
 import { fmt } from './money';
 import { findProduct, itemsSum, lineTotal } from './commerce';
 import { plain } from './spoken';
 import { norm } from './voice';
+import { pendingOccurrences } from './recurrence';
+import { project } from './projection';
 import { standingOf } from './standing';
 import type { Cotisation } from './types';
 
@@ -29,7 +31,7 @@ export function sales(L: Ledger, from: DStr, to: DStr) {
 const NO_SALES = 'Pour le suivre, dis « j\'ai vendu 3 pagnes à 5 000 », ou passe en mode Commerce.';
 
 export function askManage(L: Ledger, question: string): Answer | null {
-  const q = plain(question);
+  const q = plain(question).replace(/\bqu'(?=[a-z])/g, 'que ');
   const M = (v: number) => fmt(v, L.main);
   const per = periodOf(norm(question), L.ref);
   // « Combien m'a rapporté le riz ? » : ce que ce produit a fait entrer, jamais une dépense
@@ -45,10 +47,40 @@ export function askManage(L: Ledger, question: string): Answer | null {
   const pays = (c: Cotisation) => L.s.cotisPayments.filter((p) => p.cotisationId === c.id);
   const pick = () => { const n = cotis.filter((c) => q.includes(norm(c.name))); return n.length ? n : cotis; };
 
+  // ---- argent entré moins argent sorti
+  if (/\b(?:revenus?|entrees?|recettes?)\b.*\b(?:moins|et|contre)\b.*\b(?:depenses?|sorties?)\b|\bdifference entre\b.*\b(?:revenus?|entrees?)\b/.test(q) && /\b(?:combien|total|difference|fait|donne|calcule)\b/.test(q)) {
+    const r = per.explicit ? per : { from: startOfMonth(L.ref), to: L.ref, label: 'ce mois-ci' };
+    const inc = earned(L, r.from, r.to), out = spent(L, r.from, r.to).total;
+    return { text: [`${r.label.charAt(0).toUpperCase() + r.label.slice(1)} : ${M(inc)} entrés, ${M(out)} sortis. Il ${inc >= out ? 'reste' : 'manque'} **${M(Math.abs(inc - out))}**.`], level: inc < out ? 'tendu' : 'ok', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
+  }
+  // ---- « combien il me restera après le loyer et l'écolage »
+  const after = /\b(?:restera|reste|resterait|restera t il)\b.*\bapres (?:avoir (?:paye|regle) )?(.+)$/.exec(q)?.[1];
+  if (after) {
+    const hit = pendingOccurrences(L.activeRules(), L.s.occurrences, L.ref, addDays(L.ref, 45), 120, L.ref).filter((p, i, all) => p.rule.kind !== 'income' && all.findIndex((x) => x.rule.id === p.rule.id) === i && after.includes(norm(p.rule.label).replace(/^(?:le|la|les|l') ?/, '')));
+    if (hit.length) {
+      const has = L.s.accounts.filter((a) => !a.archived && a.type !== 'epargne').reduce((a, x) => a + L.conv(L.balances.get(x.id) ?? 0, x.currency), 0);
+      const pay = hit.reduce((a, p) => a + L.conv(p.remaining, L.accCur(p.rule.accountId)), 0);
+      return { text: [`Tu as ${M(has)}. Après ${hit.map((p) => `${low(p.rule.label)} (${M(L.conv(p.remaining, L.accCur(p.rule.accountId)))})`).join(' et ')}, il te restera **${M(has - pay)}**.`, 'Je ne compte pas tes autres paiements prévus.'], level: has < pay ? 'risque' : 'ok', fresh: true, actions: [{ label: 'Voir la planification', to: '/planification' }] };
+    }
+  }
+  // ---- « quand est-ce que je vais manquer d'argent ? »
+  if (/\bquand\b.*\b(?:manquer|court d'argent|a sec)\b/.test(q)) {
+    const pr = project(L, { days: 90 });
+    const bad = pr.days.find((d) => d.balance < 0);
+    return { text: [bad ? `Si rien ne change, l'argent te manquera vers le **${fmtDate(bad.date, 'long')}**.` : 'Dans les 3 prochains mois, tu ne devrais pas manquer d\'argent, d\'après ce qui est noté.', 'Je compte tes soldes, tes paiements prévus et tes dépenses habituelles.'], level: bad ? 'risque' : 'ok', fresh: true, actions: [{ label: 'Voir la planification', to: '/planification' }] };
+  }
+  // ---- une personne et sa dette : « il me reste combien à payer à Rodrigue », « est-ce que Koffi a fini de payer »
+  const owed = L.s.debts.filter((d) => !d.archived && ` ${q} `.includes(` ${norm(d.person)} `));
+  if (owed.length && !/\b(?:tontine|cotisation|quand)\b/.test(q) && /\b(?:reste|fini|encore|paye|rembourse|solde|a jour)\b/.test(q)) return {
+    text: owed.map((d) => { const r = L.debtRemaining(d), him = d.direction === 'creance'; return r <= 0 ? `**${d.person}** : c'est fini, tout est payé.` : `${him ? `**${d.person}** te doit encore` : `Il te reste à payer à **${d.person}**`} **${fmt(r, d.currency)}** sur ${fmt(d.initialAmount, d.currency)}${d.dueDate ? `, pour le ${fmtDate(d.dueDate, 'long')}` : ''}.`; }),
+    level: 'info', actions: [{ label: 'Voir les dettes', to: '/dettes' }] };
+
   // ---- tontine : qui a versé, qui est en retard, à qui le tour, combien en caisse
   const member = cotis.flatMap((c) => c.participants.filter((p) => p.id !== c.myParticipantId && ` ${q} `.includes(` ${norm(p.name)} `)).map((p) => ({ c, p })))[0];
   const about = /\b(?:tontines?|cotisations?|cotise[rz]?|association|ramasse[rz]?|bouffe[rz]?)\b/.test(q);
   if (cotis.length) {
+    if (/\b(?:liste|noms?|quels|qui sont|combien)\b.*\bmembres?\b|\bmembres?\b.*\b(?:liste|noms?)\b/.test(q) && !/\b(?:pas|retard|jour|paye|verse|cotise)\b/.test(q)) return { text: pick().map((c) => `**${c.name}**, ${c.participants.length} membres : ${c.participants.map((p) => (p.id === c.myParticipantId ? 'toi' : p.name)).join(', ')}.`), level: 'info', actions: [{ label: 'Voir la tontine', to: '/cotisations' }] };
+    if (/\bchacun\b.*\bcombien\b|\bcombien\b.*\bchacun\b|\bcombien\b.*\b(?:la |une )?part\b.*\b(?:tontine|cotisation)\b/.test(q) && !/\d{3}/.test(q)) return { text: pick().map((c) => `**${c.name}** : chacun donne **${fmt(c.amount, c.currency)}** ${({ daily: 'par jour', weekly: 'par semaine', monthly: 'par mois', quarterly: 'par trimestre', yearly: 'par an' } as Record<string, string>)[c.freq] ?? ''}.`), level: 'info', actions: [{ label: 'Voir la tontine', to: '/cotisations' }] };
     if (/\btour\b/.test(q) || /\b(?:qui|a qui)\b.*\b(?:ramasse[rz]?|prendre|prend|recoit|recevoir|bouffe[rz]?|gagne)\b/.test(q) || /\bquand (?:est ce que )?(?:je|j'|c'est a moi)\b.*\b(?:ramasse|prends|recois|bouffe|moi)\b/.test(q)) {
       const text = pick().map((c) => {
         const { pick: now } = rounds(c, pays(c), L.ref);
@@ -108,7 +140,7 @@ export function askManage(L: Ledger, question: string): Answer | null {
   if (client && /\b(?:doit|combien|reste|dette|credit|compte|devait)\b/.test(q)) return { text: [`**${client.who}** te doit **${fmt(client.owed, client.currency)}** dans ton carnet Crédit client${client.late ? ', et la date promise est passée' : client.due ? `, promis pour le ${fmtDate(client.due, 'long')}` : ''}.`], level: 'info', actions: [{ label: 'Carnet Crédit client', to: '/credit-client' }] };
 
   // ---- ventes
-  const asks = /\b(?:combien|quel(?:le)?s?|qu'est|total|montre|dis|donne|comment|fais|ou en|est ce que|meilleure?|plus|liste|resume|bilan|point)\b|\?/.test(q) || /^(?:mes|les|mon|ma) /.test(q);
+  const asks = /\b(?:combien|quel(?:le)?s?|qu'est|total|montre|dis|donne|comment|fais|ou en|est ce que|est ce|meilleure?|plus|liste|resume|bilan|point)\b|\?/.test(q) || /^(?:mes|les|mon|ma) /.test(q);
   if (!asks) return null;
   const range = per.explicit ? per : { from: startOfMonth(L.ref), to: L.ref, label: 'ce mois-ci' };
   const label = low(range.label);
@@ -118,7 +150,7 @@ export function askManage(L: Ledger, question: string): Answer | null {
     return x.top.length ? { text: [`Ce qui se vend le mieux, ${lab} : **${x.top[0].name}**, ${M(x.top[0].amount)} (${x.top[0].qty} vendus).`, ...x.top.slice(1, 4).map((t, i) => `${i + 2}. ${t.name} : ${M(t.amount)} (${t.qty})`)], level: 'info', actions: [{ label: 'Voir le mode Commerce', to: '/commerce' }] }
       : { text: ['Je ne sais pas encore quel produit se vend le mieux : aucune vente n\'est notée article par article.', 'En mode Commerce, chaque vente garde ses articles et je pourrai te répondre.'], level: 'info', actions: [{ label: 'Ouvrir le mode Commerce', to: '/commerce' }] };
   }
-  const profit = /\b(?:benefices?|marges?|profits?|gain net|rentables?|perte)\b/.test(q) && !/\bmarge de\b/.test(q);
+  const profit = /\b(?:commerce|boutique|affaires?|activite|business)\b.*\b(?:gagne|marche|rapporte|rentable|perd)\b/.test(q) || /\b(?:benefices?|marges?|profits?|gain net|rentables?|perte)\b/.test(q) && !/\bmarge de\b/.test(q);
   const sell = /\b(?:vendue?s?|vends|ventes?|chiffre d'affaires?|recettes?|encaisse)\b/.test(q) && !/\b(?:pays|voiture|maison)\b/.test(q);
   if (profit) {
     const x = sales(L, range.from, range.to);

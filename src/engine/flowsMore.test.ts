@@ -33,3 +33,24 @@ describe('pas compris, ou pas possible : deux réponses différentes', () => {
   it('dit ce qu\'il ne peut pas faire, avec une autre voie', () => expect(route('mets de la musique', e).cant).toMatch(/Je ne peux pas/));
   it('dit qu\'il n\'a pas compris', () => { const a = ask(L, 'bidule machin chose'); expect(a.unknown).toBe(true); expect(a.text[0]).toMatch(/pas compris/); });
 });
+describe('montants : une part, un ajout, plusieurs tours', () => {
+  it.each([
+    ['j\'ai payé la moitié du loyer', '20 000 F CFA'],
+    ['j\'ai payé 3 mois de loyer', '120 000 F CFA'],
+    ['Awa a payé 3 tours', '30 000 F CFA'],
+    ['Koffi m\'a versé la moitié', '15 000 F CFA'],
+    ['augmente mon budget restaurant de 5000', '25 000 F CFA'],
+    ['baisse mon budget restaurant de 5000', '15 000 F CFA'],
+    ['le loyer passe à 45000 le mois prochain', '45 000 F CFA'],
+    ['j\'ai donné 3000 sur les 10000 que je devais à Rodrigue', '3 000 F CFA à Rodrigue'],
+  ])('%s', (said, sum) => { const x = first(said); expect(x.stage).toBe('confirm'); expect(x.say).toContain(sum); });
+});
+describe('l\'argent va dans le bon sens', () => {
+  it.each([
+    ['j\'ai reçu un virement de 75000 sur Ecobank', { id: 'tx', kind: 'income' }],
+    ['j\'ai mis 10000 sur mon compte épargne', { id: 'transfer' }],
+    ['j\'ai récupéré ma moto au garage pour 15000', { id: 'choose' }],
+    ['je vais payer 5000 au maçon demain', { id: 'rule' }],
+    ['il faut payer 15000 d\'écolage le 20 janvier', { id: 'rule' }],
+  ] as [string, { id: string; kind?: string }][])('%s', (said, w) => { const x = first(said); expect(x.id).toBe(w.id); if (w.kind) expect(x.r.flow!.data.kind).toBe(w.kind); });
+});

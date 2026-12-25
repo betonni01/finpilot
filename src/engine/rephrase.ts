@@ -1,0 +1,37 @@
+/**
+ * Plusieurs façons de dire la même chose, ramenées à une seule avant de chercher l'action ou la réponse.
+ * Règle d'argent : « 5 000 sur 10 000 », « 4 000 au lieu de 6 000 », « 3 500, pas 5 300 » : c'est le premier montant qui compte.
+ */
+import { extractAmount } from './voice';
+import { plain } from './spoken';
+
+const SUM = "(?:\\d[\\d .\\u00a0\\u202f]*\\d|\\d+)(?: ?(?:mille|millions?))?(?: ?(?:francs?(?: cfa)?|fcfa|cfa|f)\\b)?";
+const big = (x: string, main: string) => { const a = extractAmount(plain(x), main); return !!a && a.value >= 100; };
+const PAST = /^\s*(?:pito[ ,]+)?(?:(?:note[rz]? (?:que |qu['’])?)?(?:j['’]ai|je viens d|on a|nous avons)|[\p{L}'’.-]+(?: [\p{L}'’.-]+){0,3} (?:a|ont|m['’]a|nous a|vient de)\b)/iu;
+
+export function rephrase(said: string, main: string): string {
+  let s = said;
+  // « fait un dépôt de 20 000 » = « déposé 20 000 »
+  s = s.replace(/\bfait (?:(?:un|une|le|la|mon|ma) )?(?:petite? |gros(?:se)? )?(d[ée]p[ôo]t|retrait|transfert|envoi|versement|achat|paiement|virement)\b(?: de| d['’])?/gi, (_x, w: string) =>
+    ({ dep: 'déposé', ret: 'retiré', tra: 'transféré', env: 'envoyé', ver: 'versé', ach: 'acheté', pai: 'payé', vir: 'viré' } as Record<string, string>)[plain(w).slice(0, 3)] ?? w);
+  s = s.replace(/\bje dois encore (?=\d)/gi, 'je dois ').replace(/^(\s*(?:pito[ ,]+)?)(?:note|marque|enregistre)[rz]? que (?:le |la |l['’])(\S+) (?:est|a été) (?:bien )?(?:pay|r[ée]gl)[ée]+e?(?=\s|[.,!]|$)/i, "$1j'ai payé le $2");
+  if (PAST.test(s)) {
+    const cut = (re: RegExp) => { s = s.replace(re, (all, a: string, b: string) => (big(a, main) && big(b, main) ? a : all)); };
+    cut(new RegExp(`(${SUM}) sur (?:les |un total de |une dette de |ses |mes )?(${SUM})(?! ?(?:mois|jours?|ans?|semaines?|%|pour ?cent))`, 'gi'));
+    cut(new RegExp(`(${SUM})[ ,]* au lieu (?:de |d['’]|des )(${SUM})`, 'gi'));
+    cut(new RegExp(`(${SUM})[ ,]* (?:et )?(?:non )?pas (${SUM})`, 'gi'));
+  }
+  return s;
+}
+/** Seulement pour les questions. */
+export function rephraseAsk(said: string): string {
+  let s = said.replace(/\bqu['’](?=\p{L})/giu, 'que ');
+  const t = plain(s);
+  if (/\b(?:total|montant|somme|combien)\b.*\bsorties\b|\bsorties (?:d'argent|du mois|de ce mois|d[eu] |ce mois)|\bentrees?\b.*\bsorties?\b/.test(t) && !/\b(?:budget|loisirs?|amis)\b/.test(t)) s = s.replace(/\bsorties\b/gi, 'dépenses').replace(/\bentr[ée]es\b(?! d['’]argent)/gi, 'revenus');
+  s = s.replace(/\bj['’]ai (d[ée]pens[ée]|re[çc]u|gagn[ée]|vendu|pay[ée]) combien\b/i, "combien j'ai $1");
+  if (/^(?:qui|quelles? personnes?)\b/.test(t) && (/\bdoi(?:t|vent) (?:encore )?me (?:payer|rembourser|rendre|donner)\b/.test(t) || /\bne? ?m'(?:a|ont) (?:pas |toujours |encore |jamais )+(?:paye|rembourse|rendu)/.test(t))) return 'qui me doit de l\'argent ?';
+  if (/^que est ce que j'ai (?:fait|note|achete|paye)\b/.test(t)) return s.replace(/^.*?j['’]ai \S+/i, 'mes dépenses de');
+  if (/\bcombien (?:mettre|garder|epargner|economiser|il faut (?:mettre|garder)|je dois (?:mettre|garder))\b.*\bpar (?:mois|semaine|jour)\b/.test(t)) return s.replace(/combien (?:mettre|garder|[ée]pargner|[ée]conomiser|il faut (?:mettre|garder)|je dois (?:mettre|garder))/i, 'combien je dois épargner');
+  if (/\ba court (?:d'argent|d'argent|de sous)\b|\b(?:plus|finir) (?:d'|mon )argent\b.*\bquand\b|\bquand\b.*\b(?:plus d'argent|a sec|fini mon argent)\b/.test(t)) return 'quand est-ce que je vais manquer d\'argent ?';
+  return s;
+}

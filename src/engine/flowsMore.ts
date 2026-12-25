@@ -262,8 +262,9 @@ function changeTx(st: FlowState, rest: string, said: string, rename: boolean, e:
 /** « … au 10 » (repousse) change le jour ; « … à 40 000 » change le montant. */
 function changeRule(st: FlowState, tail: string, onlyDate: boolean, e: FlowEnv): FlowState {
   const d: Data = { ...st.data };
-  let hit = false, rest = tail;
-  const dt = findDate(onlyDate ? asDate(tail) : tail, e.ref);
+  // « le loyer est de 45 000 maintenant » : le montant change, pas le jour de paiement
+  let hit = false, rest = tail.replace(/\b(?:maintenant|desormais|aujourd'hui|(?:a partir du |le )?mois prochain)\b/g, ' ');
+  const dt = findDate(onlyDate ? asDate(rest) : rest, e.ref);
   if (dt) { d.startDate = dt.date; rest = rest.replace(dt.text, ' '); hit = true; }
   if (!onlyDate) {
     const b = bits(rest, e.ref, e.main);
@@ -396,7 +397,7 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   if (new RegExp(`^${V.del}\\b.*\\b(?:paiement|versement|reglement)\\b`).test(t) && rule) return go('ruleUndo', paidOcc(rule.id, e) ? { ruleId: rule.id } : { ruleId: undefined, unknown: `Aucun paiement de « ${rule.label} » n'est noté pour l'instant.` }, null);
   if (rule && !/^(?:j'ai|on a|je viens|paye|regle)/.test(t)) {
     const l = plain(rule.label);
-    const says = new RegExp(`^(?:le |la |l'|les |mon |ma |mes )?${l}\\b.* (?:passe|est|sera|devient|monte|baisse|augmente|coute)\\b`).test(full) && (amount || findDate(asDate(full), e.ref)) && !/\best (?:paye|regle|recu|tombe|arrive|entre|la|verse)/.test(full);
+    const says = new RegExp(`^(?:(?:le mois prochain|a partir du? \\S+(?: \\S+)?|maintenant|desormais) )?(?:le |la |l'|les |mon |ma |mes )?${l}\\b.* (?:passe|est|sera|devient|monte|baisse|augmente|coute)\\b`).test(full) && (amount || findDate(asDate(full), e.ref)) && !/\best (?:paye|regle|recu|tombe|arrive|entre|la|verse)/.test(full);
     const cmd = new RegExp(`^(?:${V.edit}|${V.move}|mets|met|fixe[rz]?|passe[rz]?)\\b.*\\b${l}\\b`).test(t) && !/\bcategorie\b/.test(t);
     if (says || cmd) {
       const st = begin('rule', { edit: true, editId: rule.id }, e);
@@ -450,6 +451,15 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   if (new RegExp(`^${V.del}\\b.*\\b(?:versement|paiement|part|cotisation) d`).test(t) && mem.memberId) return go('cotisUnpay', mem, null);
   if (v(V.del) && (mem.memberId ? tontine || !amount : /\bmembre\b/.test(t)) && !/\b(?:dette|famille|compte|objectif)\b/.test(t)) return go('cotisKick', mem, mem.memberId ? null : said);
   if (/\b(?:numero|telephone|contact)\b/.test(t) && mem.memberId && (findPhone(t) || v(`(?:${V.edit}|ajoute[rz]?|mets|note[rz]?)`))) return go('cotisPhone', mem);
+  // « mets 5 000 de la vente dans la tontine » : ma part versée, pas la part de tout le monde qui change
+  if (amount && v('(?:mets|mettre|depose[rz]?|verse[rz]?|ajoute[rz]?)') && /\b(?:dans|pour|sur) (?:la |ma |l'|notre )?(?:tontine|cotisation|association)\b/.test(t) && !/\b(?:part de chacun|montant|par membre|chacun)\b/.test(t)) { const list = cotisLive(e); const c = named(t, list, (x) => x.name) ?? (list.length === 1 ? list[0] : undefined); return go('cotisPay', { cotisId: c?.id, amount: bits(full, e.ref, e.main).amount, currency: amount.currency, accountId: acc() }, null); }
+  // « non, en fait c'était 3 500 » : on corrige la dernière opération, et Pito relit laquelle
+  if ((m = /^(?:non|mais|pardon|attends?|ah|oups|je me suis trompee?)?[ ,]*(?:en fait|finalement|plutot|non|pardon|en realite)?[ ,]*c'(?:etait|est) (?:plutot )?(\d[\d ]*(?:mille)?)(?: ?(?:francs?|f|fcfa))?(?:[ ,]*(?:et )?(?:non )?(?:pas|au lieu de) (\d[\d ]*(?:mille)?).*)?$/.exec(t)) && /^(?:non|mais|pardon|attend|ah|oups|je me|en fait|finalement|plutot|en realite)|\bpas \d/.test(t)) {
+    const old = m[2] ? extractAmount(m[2], e.main) : null, now = bits(m[1], e.ref, e.main);
+    const last = [...e.s.txs].filter((x) => !x.adjustment).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const x = (old && last.slice(0, 20).find((y) => y.amount === bits(m![2], e.ref, e.main).amount)) || last[0];
+    if (x && now.amount) { const st = editTx(x, e); return { ...st, data: { ...st.data, amount: now.amount }, fix: false }; }
+  }
   if (/\b(?:tontine|cotisation|association)\b/.test(t) && v(`(?:${V.edit}|${V.name}|fixe[rz]?|passe[rz]?|mets)`) && !/\b(?:depense|caisse|versement)\b/.test(t)) {
     const list = cotisLive(e); const c = named(t, list, (x) => x.name) ?? (list.length === 1 ? list[0] : undefined);
     const st = begin('cotisEdit', { editId: c?.id }, e);
@@ -481,7 +491,7 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   if ((m = /\b(\d{1,3}) ?(?:%|pour ?cents?|pour 100)/.exec(t)) && /\bbudgets?\b/.test(t) && /\b(?:alerte\w*|previens|avertis|signale)\b/.test(t)) return go('budgetAlert', { pct: m[1] }, null);
 
   // ---- fichiers
-  if (/^(?:exporte[rz]?|telecharge[rz]?|envoie|donne|fais|sors|genere[rz]?|imprime[rz]?|prepare[rz]?)\b/.test(t) && /\b(?:operations?|depenses?|transactions?|revenus?|releve|rapport|excel|pdf|csv|historique)\b/.test(t) && !/\b(?:sauvegarde|reunion|clients?|tontine|dette|projet|une depense|un revenu)\b/.test(t) && !amount) {
+  if (/^(?:un |le |mon |une )?(?:rapport|releve|fichier|resume)\b.*\b(?:pour la banque|bancaire|pour le comptable|de mes comptes)\b/.test(t) || /^(?:exporte[rz]?|telecharge[rz]?|envoie|donne|fais|sors|genere[rz]?|imprime[rz]?|prepare[rz]?)\b/.test(t) && /\b(?:operations?|depenses?|transactions?|revenus?|releve|rapport|excel|pdf|csv|historique|liste des ventes|ventes)\b/.test(t) && !/\b(?:sauvegarde|reunion|clients?|tontine|dette|projet|une depense|un revenu)\b/.test(t) && !amount) {
     const f = /\bpdf\b|^imprime|\brapport\b/.test(t) ? 'pdf' : /\bcsv\b/.test(t) ? 'csv' : /\bexcel\b|\btableur\b/.test(t) ? 'xlsx' : undefined;
     return go('export', { fmt: f, kind: /\b(?:depenses?|achats?)\b/.test(t) ? 'expense' : /\b(?:revenus?|ventes?|recettes?)\b/.test(t) ? 'income' : undefined, period: periodSaid(t, e.ref) ?? periodSaid('mois', e.ref) }, null);
   }

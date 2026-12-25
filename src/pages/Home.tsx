@@ -1,4 +1,4 @@
-import { WakeCard } from '../voice/WakeInvite';
+import { PitoBar } from '../voice/WakeInvite';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bell, ChevronRight, Plus, ArrowDownLeft, Scale, Users, CalendarClock, CheckCircle2, UserRound } from 'lucide-react';
@@ -52,8 +52,8 @@ export default function Home() {
         <Link to="/calendrier" className="soft relative flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-600 dark:bg-panel dark:text-slate-300" aria-label="Échéances"><Bell size={19} /></Link>
       </div>
 
-      <div className="grid gap-8 lg:mt-8 lg:grid-cols-[1.15fr_1fr] lg:gap-10">
-        <div>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:mt-8 lg:grid-cols-[1.15fr_1fr] lg:gap-10">
+        <div className="min-w-0">
           <section className="glow -mx-2 rounded-[2rem] px-2 pb-2 pt-7 text-center lg:pt-10">
             <div className="text-sm font-semibold text-slate-500 dark:text-slate-400">Tu peux dépenser</div>
             <div className={cx('num mt-2 text-[clamp(2.6rem,12vw,4.5rem)] font-extrabold leading-none tracking-tighter', tone === 'bad' && 'text-rose-600 dark:text-rose-400')}>{(() => { const t = M(empty ? 0 : a.value); const m = t.match(/^(.*?\d)\s*([^\d]+)$/u); return m ? <>{m[1]}<span className="ml-2 align-baseline text-[0.38em] font-bold tracking-normal text-slate-500 dark:text-slate-400">{m[2].trim()}</span></> : t; })()}</div>
@@ -75,15 +75,15 @@ export default function Home() {
             </div>}
           </section>
 
-          <div className="mt-6 grid grid-cols-3 gap-3">
-            <button onClick={() => add()} className="flex h-14 items-center justify-center gap-1.5 rounded-2xl bg-brand-600 text-sm font-bold text-white shadow-lg shadow-brand-900/20 transition active:scale-[.98] dark:bg-brand-500 dark:text-slate-950"><Plus size={18} />Dépense</button>
-            <button onClick={() => add('income')} className="soft flex h-14 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold transition active:scale-[.98] dark:bg-panel"><ArrowDownLeft size={18} />Revenu</button>
-            <button onClick={() => setAfford(true)} className="soft flex h-14 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold transition active:scale-[.98] dark:bg-panel"><Scale size={18} />Acheter ?</button>
+          <div className="mt-5"><PitoBar /></div>
+          <div className="mt-5 grid grid-cols-3 gap-2.5">
+            <button onClick={() => add()} className="flex h-14 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-brand-600 text-sm font-bold text-white shadow-lg shadow-brand-900/20 transition active:scale-[.98] dark:bg-brand-500 dark:text-slate-950"><Plus size={18} />Dépense</button>
+            <button onClick={() => add('income')} className="soft flex h-14 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold transition active:scale-[.98] dark:bg-panel"><ArrowDownLeft size={18} />Revenu</button>
+            <button onClick={() => setAfford(true)} className="soft flex h-14 min-w-0 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold transition active:scale-[.98] dark:bg-panel"><Scale size={18} />Acheter ?</button>
           </div>
-          <WakeCard />
         </div>
 
-        <div className="space-y-4 lg:pt-4">
+        <div className="min-w-0 space-y-4 lg:pt-4">
           {f ? (
             <button onClick={() => (fTontine ? nav('/cotisations') : setExec(f))} className={cx('flex w-full items-center gap-3.5 rounded-3xl p-4 text-left ring-1', fTontine ? 'bg-gold-50 ring-gold-100 dark:bg-gold-500/10 dark:ring-gold-500/15' : f.status === 'en_retard' ? 'bg-rose-50 ring-rose-100 dark:bg-rose-500/10 dark:ring-rose-500/15' : 'bg-white ring-slate-900/5 dark:bg-panel dark:ring-white/5')}>
               <span className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl', fTontine ? 'bg-gold-300 text-gold-700' : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300')}>{fTontine ? <Users size={20} /> : <CalendarClock size={20} />}</span>

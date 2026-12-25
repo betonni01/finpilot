@@ -320,8 +320,8 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   const money = (cur: string, v: number) => toMinor(v, cur);
 
   // Apparence
-  if (/\b(?:mode|theme|ecran|affichage)\s+(?:nuit|sombre|noir)\b|\b(?:passe|mets|met|active)\b.*\b(?:nuit|sombre)\b/.test(t)) return { type: 'theme', mode: 'dark' };
-  if (/\b(?:mode|theme|ecran|affichage)\s+(?:jour|clair|blanc)\b|\b(?:passe|mets|met|active)\b.*\b(?:jour|clair)\b/.test(t)) return { type: 'theme', mode: 'light' };
+  if (/\b(?:mode|theme|ecran|affichage)\s+(?:nuit|sombre|noir)\b|^(?:pito )?(?:passe|mets|met|active)\b[^\d]*\b(?:nuit|sombre)\b/.test(t)) return { type: 'theme', mode: 'dark' };
+  if (/\b(?:mode|theme|ecran|affichage)\s+(?:jour|clair|blanc)\b|^(?:pito )?(?:passe|mets|met|active)\b(?!.*\b(?:a|par|du|mise) jour\b)[^\d]*\b(?:jour|clair)\b/.test(t)) return { type: 'theme', mode: 'light' };
   if (/\b(?:mode|theme) (?:auto|automatique)\b/.test(t)) return { type: 'theme', mode: 'system' };
 
   // La dernière opération : supprimer ou corriger
@@ -415,7 +415,12 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   // « Envoie 5 000 de MTN vers Moov » : un transfert entre deux comptes à moi.
   const sendBetween = /\b(?:envoie|envoyer|envoye|bascule|basculer|passe|passer|mets|mettre)\b/.test(t) && /\b(?:de|du|depuis) (?:mon |ma |le |la )?\S+.* (?:vers|sur|dans) /.test(t)
     && (() => { const live = ctx.accounts.filter((a) => !a.archived); const f = t.match(/\b(?:de|du|depuis) (?:mon |ma |le |la )?((?:(?!vers|sur|dans).)+)/)?.[1]; const to = t.match(/\b(?:vers|sur|dans) (?:mon |ma |le |la )?(.+)$/)?.[1]; return !!f && !!to && !!guessAccountStrict(f, live) && !!guessAccountStrict(to, live); })();
-  if (!fees && (sendBetween || /(?:transf[eè]re|transfert|vire|virement (?:de|du|vers)|retire|retrait|recharge|alimente|depose)/.test(t) && !/virement de (?:mon )?salaire/.test(t) && !(phoneCredit && /recharge/.test(t)))) {
+  // « J'ai reçu un virement », « mon patron m'a viré 75 000 » : de l'argent qui arrive, pas un déplacement entre mes comptes.
+  const arrives = /\bm'(?:a|ont) \w+/.test(t) || (/\brecu\b/.test(t) && !/\b(?:depuis|de) (?:mon|ma) /.test(t));
+  // « J'ai mis 10 000 sur mon compte épargne » : l'argent change de compte, il n'est pas dépensé.
+  const placed = /\b(?:mis|mets|met|place|verse)\b (?:de cote )?\d[\d ]*(?:mille|millions?)?(?: ?(?:francs?(?: cfa)?|fcfa|cfa|f))? (?:sur|dans|a) (.+)$/.exec(t);
+  const putOn = placed && !/\b(?:tontine|cotisation|caisse|objectif)\b/.test(placed[1]) ? guessAccountStrict(placed[1], ctx.accounts) : undefined;
+  if (!fees && !arrives && (sendBetween || putOn || /(?:transf[eè]re|transfert|vire|virement (?:de|du|vers)|retire|retrait|recharge|alimente|depose)/.test(t) && !/virement de (?:mon )?salaire/.test(t) && !(phoneCredit && /recharge/.test(t)))) {
     if (!amt) return { type: 'incomplete', text: original, missing: 'le montant' };
     const live = ctx.accounts.filter((a) => !a.archived);
     const find = (seg: string | undefined) => (seg ? guessAccount(seg, live).id : undefined);
@@ -423,6 +428,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
     const toSeg = t.match(/(?:vers|sur|au|a|dans) (?:mon |le |la )?(.+)$/)?.[1];
     let fromId = fromSeg && !/^\d/.test(fromSeg) ? find(fromSeg) : undefined;
     let toId = toSeg ? find(toSeg) : undefined;
+    if (putOn) toId = putOn;
     if (/retir|retrait/.test(t)) {
       // « j'ai retiré 20 000 sur mon MoMo » : l'argent sort du compte nommé (Mobile Money ou banque) vers les espèces.
       const named = (toSeg && !/espece|cash|liquide/.test(toSeg) ? find(toSeg) : undefined) ?? fromId;
@@ -442,9 +448,9 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
 
   // Opérations : revenu ou dépense
   // « Maman m'a envoyé… », « un client m'a payé… » : de l'argent reçu, même si le verbe est « payer » ou « envoyer ».
-  const givenToMe = /\bm'a (?:envoye|donne|paye|vire|verse|transfere|fait un depot)\b|\bon m'a (?:donne|paye|vire|envoye)\b/.test(t);
-  const income = givenToMe || (/\b(?:recu|recus|recue|touche|gagne|encaisse|vendu|ventes?|recettes?|benefice)\b|salaire|rentree d'argent|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t));
-  const expense = /\b(?:depense|depenses|paye|payee|achete|achetee|regle|claque|pris|mis|envoye|cotise|donne|mange|bu|achat|facture|frais|perdu|vole|egare)\b|^(?:ajoute|ajouter|note|noter|enregistre|enregistrer)\b/.test(t);
+  const givenToMe = /\bm'a (?:envoye|donne|paye|vire|verse|transfere|depose|remis|fait un depot)\b|\bon m'a (?:donne|paye|vire|envoye)\b/.test(t);
+  const income = givenToMe || (/\b(?:recu|recus|recue|touche|gagne|encaisse|vendu(?:e?s?)|empoche|percu|recupere (?:(?:ma|mon|la|le) )?(?:caution|argent|avance|remboursement|paie|sous)|ventes?|recettes?|benefice)\b|salaire|rentree d'argent|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t));
+  const expense = /\b(?:depense|depenses|paye|payee|achete|achetee|commande|regle|claque|pris|mis|envoye|cotise|donne|mange|bu|achat|facture|frais|perdu|vole|egare)\b|^(?:ajoute|ajouter|note|noter|enregistre|enregistrer)\b/.test(t);
   // Sans verbe (« zém 300 », « facture SONEB 4 000 ») : une dépense si le mot dit clairement ce que c'est.
   const bare = !income && !expense && amt ? guessCategory(t, ctx.categories, 'expense') : undefined;
   if (amt && (income || expense || bare)) {

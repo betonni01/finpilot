@@ -57,6 +57,8 @@ body { @apply bg-canvas text-slate-900 antialiased dark:bg-night dark:text-slate
 /* Halo vert et or derrière le grand chiffre de l'accueil. */
 .glow { background: radial-gradient(60% 55% at 50% 0%, #34d39938 0%, transparent 70%), radial-gradient(40% 40% at 90% 30%, #efc95526 0%, transparent 70%); }
 .dark .glow { background: radial-gradient(60% 55% at 50% 0%, #10b98126 0%, transparent 70%), radial-gradient(40% 40% at 90% 30%, #e6b2301a 0%, transparent 70%); }
+/* Le médaillon de Pito : vert de la marque, un reflet doré. */
+.pito-orb { background: radial-gradient(circle at 78% 18%, #f3d27a 0%, transparent 42%), linear-gradient(140deg, #10b981 0%, #047857 75%); box-shadow: 0 6px 16px -6px rgb(4 120 87 / .6), inset 0 1px 0 rgb(255 255 255 / .35); }
 .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }

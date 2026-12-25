@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Mic } from 'lucide-react';
-import { Button, Modal, Toggle, useUI } from '../ui/ui';
+import { AudioLines, Mic } from 'lucide-react';
+import { Button, Modal, useUI } from '../ui/ui';
 import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, wakeSupported } from './speech';
 import { useVoice } from './VoiceAssistant';
 
@@ -82,28 +82,33 @@ export function WakeInvite() {
   );
 }
 
-/** Sur l'accueil, toujours visible : activer ou couper l'appel par le nom sans passer par les Paramètres. */
-export function WakeCard() {
+const IDEAS = ['J\'ai payé 500 francs de zém', 'J\'ai vendu 3 pagnes à 5 000', 'Combien je peux dépenser ?', 'Koffi m\'a rendu 2 000', 'Qui n\'a pas cotisé ?'];
+
+/** Sur l'accueil, sous « Tu peux dépenser » : une barre pour parler à Pito, avec un exemple qui change. L'appel par le nom s'y active d'un geste, et se coupe dans les Paramètres. */
+export function PitoBar() {
   const on = useWake();
   const ui = useUI();
   const { open, awake } = useVoice();
-  if (on === null || !wakeSupported()) return null;
-  const toggle = async (v: boolean) => {
-    try {
-      if (v) await enableWake(); else await setVoicePrefs({ wake: false });
-      ui.toast(v ? `C'est activé : dis « ${ASSISTANT_NAME} »` : `${ASSISTANT_NAME} n'écoute plus son nom. Touche le micro pour lui parler.`);
-    } catch (e) { ui.toast((e as Error).message, 'err'); }
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(() => setI((x) => (x + 1) % IDEAS.length), 4500);
+    return () => clearInterval(t);
+  }, []);
+  const activate = async () => {
+    try { await enableWake(); ui.toast(`C'est activé : dis « ${ASSISTANT_NAME} »`); } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
   return (
-    <div className="soft mt-6 flex items-center gap-3.5 rounded-3xl bg-white p-4 dark:bg-panel">
-      <button type="button" onClick={() => open()} aria-label={`Parler à ${ASSISTANT_NAME}`} className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950">
-        <Mic size={22} />{awake && <span className="absolute right-0 top-0 h-3 w-3 animate-pulse rounded-full bg-emerald-400 ring-2 ring-white dark:ring-panel" />}
+    <div className="soft relative mx-auto flex max-w-md items-center rounded-full bg-white p-1.5 text-left ring-1 ring-brand-600/10 dark:bg-panel dark:ring-brand-400/20">
+      <button type="button" onClick={() => open()} aria-label={`Parler à ${ASSISTANT_NAME}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-full text-left transition active:scale-[.99]">
+        <span className="pito-orb flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"><AudioLines size={22} /></span>
+        <span className="min-w-0 flex-1 pr-2">
+          <span className="block text-sm font-bold">{on && awake ? `Dis « ${ASSISTANT_NAME} », je t'écoute` : `Parle à ${ASSISTANT_NAME}`}</span>
+          <span key={i} className="anim-fade block truncate text-xs text-slate-500 dark:text-slate-400">« {IDEAS[i]} »</span>
+        </span>
       </button>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-bold">{on ? `Dis « ${ASSISTANT_NAME} », je t'écoute` : `Appelle ${ASSISTANT_NAME} à haute voix`}</span>
-        <span className="block text-xs text-slate-600 dark:text-slate-300">{on ? '« Pito, j\'ai payé 500 francs de zém »' : 'Active, puis dis son nom : sans toucher l\'écran.'}</span>
-      </span>
-      <Toggle checked={on} onChange={toggle} label={<span className="sr-only">Appeler {ASSISTANT_NAME} par son nom</span>} />
+      {on === false && wakeSupported() && <button type="button" onClick={activate} aria-label={`Activer l'appel de ${ASSISTANT_NAME} par son nom`} className="mr-1 h-10 shrink-0 rounded-full bg-brand-50 px-3.5 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Activer</button>}
+      {on && awake && <span className="mr-4 h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />}
     </div>
   );
 }

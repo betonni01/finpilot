@@ -6,6 +6,7 @@
 import { addDays, addMonths, diffDays, endOfMonth, fmtDate, parts, startOfMonth, type DStr } from './date';
 import { fmt } from './money';
 import { norm } from './voice';
+import { findDate, plain } from './spoken';
 import { pendingOccurrences } from './recurrence';
 import { cap, categoriesIn, earned, monthlyAverage, nice, periodOf, spent, targetWords, type Period } from './askMore';
 import type { Ledger } from './ledger';
@@ -171,6 +172,19 @@ export function askRich(L: Ledger, question: string): Answer | null {
   }
 
   // Objectifs : quand, combien il manque
+  // « Combien mettre par mois pour avoir ma moto en juin ? » : la date dite, sinon celle de l'objectif
+  const rate = /\bcombien\b.*\b(?:mettre|epargner|garder|economiser|verser|cotiser)\b.*\bpar (jour|semaine|mois)\b/.exec(q)?.[1];
+  const aim = rate && findGoal(L, q);
+  if (rate && aim) {
+    const missing = Math.max(0, aim.target - L.goalSaved(aim));
+    const by = findDate(plain(question), L.ref)?.date ?? aim.deadline;
+    if (!missing) return { text: [`**${aim.name}** : c'est déjà atteint, tu as mis ${fmt(L.goalSaved(aim), aim.currency)} de côté.`], level: 'ok' };
+    if (by && by > L.ref) {
+      const n = Math.max(1, Math.floor(diffDays(by, L.ref) / { jour: 1, semaine: 7, mois: 30.4 }[rate as 'jour']));
+      return { text: [`Pour **${aim.name}**, il manque ${fmt(missing, aim.currency)}. D'ici le ${fmtDate(by, 'long')}, mets **${fmt(Math.ceil(missing / n), aim.currency)} par ${rate}**.`], level: 'info', actions: [{ label: 'Voir l\'épargne', to: '/epargne' }] };
+    }
+    return { text: [`Pour **${aim.name}**, il manque ${fmt(missing, aim.currency)}. Dis-moi pour quelle date, par exemple « combien mettre par mois pour ${aim.name} en juin ».`], level: 'info' };
+  }
   if (/objectifs?|il me manque|me manque combien|quand (?:est ce que )?j'aurai (?:ma|mon|mes|l'|la|le)|quand (?:je pourrai|pourrai je) (?:acheter|avoir|m'offrir)|a quel rythme|ou en est mon epargne|mes economies/.test(q) && !/\d/.test(q) && L.s.goals.some((g) => !g.archived)) {
     const g = findGoal(L, q);
     if (!g) {

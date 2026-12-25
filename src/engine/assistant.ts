@@ -1,4 +1,6 @@
 import { unclear } from './unclear';
+import { askCalc } from './calc';
+import { rephraseAsk } from './rephrase';
 import { askManage } from './manage';
 import { addDays, addMonths, daysInMonth, diffDays, endOfMonth, fmtDate, MONTHS_FR, monthLabel, monthsBetween, parts, startOfMonth, type DStr } from './date';
 import { convert, fmt, parseAmount, toMinor } from './money';
@@ -163,7 +165,9 @@ export function ask(L: Ledger, asked: string, prev?: AskCtx, lim?: AskLimits): A
 }
 
 function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
-  let question = smsToFrench(asked);
+  const sum = askCalc(asked, L.main);
+  if (sum) return sum;
+  let question = rephraseAsk(smsToFrench(asked));
   // Question de suite : « et le mois dernier ? », « et au maquis ? », « pareil pour le transport ».
   if (/^\s*(?:et|pareil|meme chose|même chose|aussi|sinon)\b/i.test(question)) {
     if (prev && L.s.accounts.length) { const f = followUp(L, question, prev); if (f) return f; }
@@ -361,7 +365,7 @@ function answer(L: Ledger, asked: string, prev?: AskCtx): Answer {
   const about = answerApp(L, question, 'topic');
   if (about) return about;
 
-  const u = unclear(question);
+  const u = unclear(asked);
   // Rien reconnu : des questions proches des mots entendus valent mieux qu'une liste fixe.
   return u.text[0].startsWith("Je n'ai pas compris") ? { ...u, suggestions: suggestionsFor(q) } : u;
 }

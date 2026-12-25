@@ -94,7 +94,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 export function MicButton({ className, size = 20, label }: { className?: string; size?: number; label?: string }) {
   const { open, awake } = useVoice();
   // Point vert : l'app écoute son nom en ce moment (« Pito, … »).
-  return <button onClick={() => open()} className={cx(className, 'relative')} aria-label={`${ASSISTANT_NAME}, l'assistant vocal${awake ? ` (j'écoute « ${ASSISTANT_NAME} »)` : ''}`} title={awake ? `Dis « ${ASSISTANT_NAME} » pour me parler` : `${ASSISTANT_NAME}, l'assistant vocal (V)`}><Mic size={size} />{label}{awake && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />}</button>;
+  return <button onClick={() => open()} className={cx(className, !/\bfixed\b/.test(className ?? '') && 'relative')} aria-label={`${ASSISTANT_NAME}, l'assistant vocal${awake ? ` (j'écoute « ${ASSISTANT_NAME} »)` : ''}`} title={awake ? `Dis « ${ASSISTANT_NAME} » pour me parler` : `${ASSISTANT_NAME}, l'assistant vocal (V)`}><Mic size={size} />{label}{awake && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />}</button>;
 }
 
 /** Ce qu'on attend de la personne à la voix. */

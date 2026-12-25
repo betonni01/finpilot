@@ -13,6 +13,8 @@ function pito(said: string): Got {
   const e = env();
   const r = route(said, e);
   if (r.flow) { const t = turn(r.flow, e, '', true); return { flow: t.st.id, data: t.st.data, says: t.say, stage: t.stage }; }
+  if (r.cant) return { says: r.cant };
+  if (r.lost) return { says: r.lost.text.join(' ') };
   if (r.hand) return { to: r.hand.page, says: r.hand.say };
   const i = r.intent;
   if (i?.type === 'question') return { says: ask(e.L, i.text).text.join(' ') };

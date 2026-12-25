@@ -1,0 +1,9 @@
+<resources>
+    <color name="fond">#F5F5F0</color>
+    <color name="texte">#0F172A</color>
+    <color name="carte">#FFFFFF</color>
+    <color name="discret">#475569</color>
+    <color name="vert">#047857</color>
+    <color name="rouge">#BE123C</color>
+    <bool name="barres_claires">true</bool>
+</resources>

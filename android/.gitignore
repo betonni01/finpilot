@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+signature.properties
+# Modèle vocal français (41 Mo) : ./modele-voix.sh le télécharge.
+app/src/main/assets/model-fr/

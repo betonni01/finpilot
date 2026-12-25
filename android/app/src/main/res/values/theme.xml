@@ -1,0 +1,11 @@
+<resources>
+    <style name="FinPilot" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/barres_claires</item>
+        <item name="android:colorAccent">@color/vert</item>
+    </style>
+</resources>

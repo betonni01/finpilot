@@ -1,0 +1,7 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="sortie" android:enabled="true" android:icon="@drawable/ic_sortie"
+        android:shortcutShortLabel="@string/raccourci_sortie" android:shortcutLongLabel="@string/raccourci_sortie_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.miniyi.finpilot"
+            android:targetClass="com.miniyi.finpilot.sortie.SortieActivity" />
+    </shortcut>
+</shortcuts>

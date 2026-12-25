@@ -1,0 +1,161 @@
+/**
+ * L'examen de Pito : ce que demandent chaque jour un particulier, un commerçant, une association et un financier.
+ * Une phrase ratée ici est une erreur que l'utilisateur verrait. On ajoute des phrases, on n'en retire pas pour passer.
+ */
+export interface Want {
+  /** action attendue (engine/flows.ts) et valeurs qui doivent être justes */
+  flow?: string | string[]; data?: Record<string, unknown>;
+  /** page attendue */
+  to?: string;
+  /** ce que Pito dit doit contenir cela : récapitulatif, question ou réponse */
+  says?: RegExp;
+  /** ce que Pito ne doit surtout pas dire */
+  never?: RegExp;
+}
+export type Case = [said: string, want: Want | Want[]];
+const out = (amount: number, x: object = {}): Want => ({ flow: 'tx', data: { kind: 'expense', amount, ...x } });
+const inc = (amount: number, x: object = {}): Want => ({ flow: 'tx', data: { kind: 'income', amount, ...x } });
+/** deux montants dans une phrase : les deux doivent être repris, ou Pito demande de les dire un par un */
+const both = (a: RegExp, b: RegExp): Want[] => [{ says: new RegExp(`${a.source}[\\s\\S]*${b.source}`) }, { says: /un par un|l'un après l'autre|une par une|deux opérations/ }];
+const unknown = (name: string): Want => ({ says: new RegExp(`(?:ne trouve pas|ne connais pas)[^.]*${name}`, 'i') });
+
+export const EXAM: Record<string, Case[]> = {
+  'Argent de tous les jours': [
+    ['j\'ai payé 1500 francs de zém ce matin', out(1500, { date: '2026-12-06' })],
+    ['j\'ai dépensé 2500 au maquis hier', out(2500, { date: '2026-12-05', categoryId: 'restaurants' })],
+    ['note 12000 francs de courant SBEE payé par MoMo', out(12000, { accountId: 'mtn', categoryId: 'electricite' })],
+    ['j\'ai acheté du crédit MTN pour 1000 francs', out(1000, { categoryId: 'telephone' })],
+    ['j\'ai donné cinq mille francs à ma mère en espèces', out(5000, { accountId: 'esp' })],
+    ['j\'ai reçu 25000 de mon frère sur Moov', inc(25000, { accountId: 'moov' })],
+    ['mon salaire est tombé, 180000 sur Ecobank', [inc(180000, { accountId: 'bq' }), { flow: 'rulePay' }]],
+    ['j\'ai mangé pour 800 francs et payé 300 de zém', both(/800/, /300/)],
+    ['j\'ai acheté du riz à 4500 et de l\'huile à 1800', [...both(/4.500/, /1.800/), out(6300)]],
+    ['j\'ai retiré 20000 de MoMo', { flow: 'transfer', data: { amount: 20000, fromId: 'mtn', toId: 'esp' } }],
+    ['j\'ai déposé 50000 à la banque', { flow: 'transfer', data: { amount: 50000, toId: 'bq' } }],
+    ['transfère 20000 de MoMo vers espèces', { flow: 'transfer', data: { amount: 20000, fromId: 'mtn', toId: 'esp' } }],
+    ['change le montant de ma dernière dépense à 2000', { flow: 'tx', data: { edit: true, amount: 2000 } }],
+    ['supprime la dernière dépense', { flow: 'remove', data: { what: 'tx' } }],
+    ['j\'ai payé mon loyer', { flow: 'rulePay' }],
+    ['j\'ai payé 1 500 000 francs de terrain', out(1500000)],
+    ['j\'ai payé deux cent cinquante mille francs de ciment', out(250000)],
+    ['trois mille cinq cents francs de carburant', out(3500)],
+  ],
+  'Commerçant : ventes et achats': [
+    ['j\'ai vendu deux pagnes à 5000 francs', [inc(10000), { says: /5.000 F CFA (?:chacun|l'un|pièce)|au total|en tout/ }]],
+    ['j\'ai vendu pour 45000 francs aujourd\'hui', inc(45000)],
+    ['j\'ai encaissé 12500 en espèces', inc(12500, { accountId: 'esp' })],
+    ['un client a payé 7000 par MoMo', inc(7000, { accountId: 'mtn' })],
+    ['recette du jour 85000 francs', inc(85000)],
+    ['j\'ai acheté de la marchandise pour 150000', out(150000)],
+    ['j\'ai payé le fournisseur 60000 par Moov Money', out(60000, { accountId: 'moov' })],
+    ['j\'ai payé 2000 francs de taxe de marché', out(2000)],
+    ['j\'ai payé mon apprenti 15000', out(15000)],
+    ['combien j\'ai vendu aujourd\'hui', { says: /ven(?:te|du)/i, never: /solde prévu/i }],
+    ['combien j\'ai gagné cette semaine', { says: /reçu|revenu|gagné|entr|ven(?:te|du)/i, never: /pas compris/i }],
+    ['quel est mon bénéfice du mois', { says: /bénéfice|reste|revenus?[\s\S]*dépens/i, never: /pas compris/i }],
+    ['quel est mon chiffre d\'affaires de ce mois', { says: /chiffre|ventes|revenu/i, never: /pas compris/i }],
+    ['quel produit se vend le mieux', { says: /ven(?:te|d)|produit/i, never: /pas compris/i }],
+    ['combien il y a dans la caisse', { says: /espèces|caisse/i, never: /pas compris/i }],
+    ['la caisse ne tombe pas juste, il manque 3000', { says: /caisse|écart|manque/i, never: /pas compris/i }],
+    ['ouvre ma fiche de vente', { to: '/commerce' }],
+    ['démarre le mode commerce', { to: '/commerce' }],
+    ['envoie-moi le fichier Excel de mes ventes', { says: /export|excel|fichier/i, never: /déplacer d'argent|envoyer d'argent/i }],
+  ],
+  'Commerçant : crédit et dettes': [
+    ['Koffi me doit 8000', { flow: 'debt', data: { direction: 'creance', person: 'Koffi', amount: 8000 } }],
+    ['Koffi m\'a remboursé 10000', { flow: 'debtPay', data: { debtId: 'd1', amount: 10000 } }],
+    ['Koffi a remboursé 10000', { flow: 'debtPay', data: { debtId: 'd1', amount: 10000 } }],
+    ['Koffi a payé 5000 sur sa dette', { flow: 'debtPay', data: { debtId: 'd1', amount: 5000 } }],
+    ['j\'ai remboursé 20000 à Rodrigue', { flow: 'debtPay', data: { debtId: 'd2', amount: 20000 } }],
+    ['rembourse 5000 à Koffi', { ...unknown('Koffi'), never: /Rodrigue\s*,? depuis/ }],
+    ['j\'ai remboursé 5000 à Bertin', { ...unknown('Bertin'), never: /à Rodrigue/ }],
+    ['Sena m\'a remboursé 5000', { ...unknown('Sena'), never: /Koffi t'a/ }],
+    ['j\'ai prêté 15000 à Sena jusqu\'à la fin du mois', { flow: 'debt', data: { direction: 'creance', person: 'Sena', amount: 15000, dueDate: '2026-12-31' } }],
+    ['j\'ai emprunté 100000 à la banque', { flow: 'debt', data: { direction: 'dette', amount: 100000 } }],
+    ['Awa a pris deux savons à crédit, 1200 francs', [{ flow: 'debt', data: { direction: 'creance', person: 'Awa', amount: 1200 } }, { to: '/credit-client' }]],
+    ['Awa a payé son crédit de 3000', { says: /crédit|te doi|dette/i, never: /tontine/i }],
+    ['qui me doit de l\'argent', { says: /Koffi/ }],
+    ['quels clients me doivent de l\'argent', { says: /Koffi|crédit client/i }],
+    ['combien Koffi me doit', { says: /30.000/ }],
+    ['combien je dois à Rodrigue', { says: /50.000/ }],
+    ['combien je dois en tout', { says: /50.000/ }],
+    ['quand est-ce que je dois rembourser Rodrigue', { says: /15 janv/ }],
+    ['rappelle à Koffi qu\'il me doit de l\'argent', { says: /rappel|message|Koffi/i, never: /Quel montant/ }],
+    ['annule la dette de Koffi', { flow: 'remove', data: { what: 'debt', targetId: 'd1' } }],
+    ['repousse la dette de Rodrigue au 30 janvier', { flow: 'debt', data: { edit: true, dueDate: '2027-01-30' } }],
+  ],
+  'Association et tontine': [
+    ['Awa a versé sa part', { flow: 'cotisMember', data: { memberId: 'p2' } }],
+    ['Awa a payé 10000 pour la tontine', { flow: 'cotisMember', data: { memberId: 'p2', amount: 10000 } }],
+    ['Awa a cotisé 5000', { flow: 'cotisMember', data: { memberId: 'p2', amount: 5000 } }],
+    ['Bertin a versé sa part de la tontine', { ...unknown('Bertin') }],
+    ['j\'ai versé ma part de la tontine', { flow: 'cotisPay' }],
+    ['ajoute Bertin dans la tontine du marché', { flow: 'cotisAdd', data: { members: ['Bertin'] } }],
+    ['qui n\'a pas encore cotisé', { says: /Awa|à jour|versé/, never: /pas compris/i }],
+    ['qui est en retard dans la tontine', { says: /Awa|retard|à jour/, never: /pas compris/i }],
+    ['combien il y a dans la caisse de la tontine', { says: /tontine|caisse/i, never: /pas compris|solde prévu/i }],
+    ['c\'est le tour de qui ce mois-ci', { says: /tour|Awa|toi/i, never: /pas compris/i }],
+    ['note une dépense de 3000 de la caisse pour les boissons', { flow: 'cotisExpense', data: { amount: 3000 } }],
+    ['la caisse de l\'association a payé 7500 pour la location des chaises', { flow: 'cotisExpense', data: { amount: 7500 } }],
+    ['crée une tontine de 5000 par semaine avec Awa, Sena et Bertin', { flow: 'cotis', data: { amount: 5000, freq: 'weekly' } }],
+    ['crée une cotisation pour les funérailles, 2000 par personne', { flow: 'cotis', data: { amount: 2000 } }],
+    ['retire Awa de la tontine', { says: /Awa/, never: /supprimer cette (?:tontine|cotisation)|Combien/ }],
+    ['démarre la réunion de tontine', { to: '/reunion' }],
+    ['fais le rapport de la réunion en PDF', { says: /rapport|export|pdf|réunion/i, never: /pas compris/i }],
+    ['quand est la prochaine cotisation', { says: /janv|déc|cotisation|tontine/i, never: /pas compris/i }],
+    ['Awa n\'a pas payé sa part', { never: /a versé/, says: /Awa/ }],
+  ],
+  'Financier : suivi et prévision': [
+    ['combien j\'ai en tout', { says: /\d/, never: /pas compris/i }],
+    ['quel est le solde de mon compte Ecobank', { says: /Ecobank/ }],
+    ['combien j\'ai dépensé ce mois-ci', { says: /dépens/i, never: /pas compris/i }],
+    ['combien j\'ai dépensé en transport le mois dernier', { says: /16.800/ }],
+    ['compare mes dépenses de ce mois avec le mois dernier', { says: /mois dernier|novembre/i, never: /pas compris/i }],
+    ['quelles sont mes plus grosses dépenses', { says: /Loyer|Marché|Maquis|Restaurants|Courses|Habillement/i }],
+    ['est-ce que je peux acheter un téléphone à 90000', { says: /90.000|peux|possible|risqu/i, never: /pas compris/i }],
+    ['combien je peux dépenser par jour jusqu\'à mon salaire', { says: /par jour/i }],
+    ['combien j\'aurai à la fin du mois', { says: /31 déc|fin du mois|\d.\d{3}/i, never: /pas compris/i }],
+    ['quelles factures je dois payer ce mois-ci', { says: /Loyer[\s\S]*Écolage|Écolage[\s\S]*Loyer/ }],
+    ['quel est mon taux d\'épargne', { says: /%|épargn|gardé/i, never: /pas compris/i }],
+    ['quel est mon patrimoine net', { says: /\d.\d{3}/, never: /pas compris/i }],
+    ['quelle est ma marge', { says: /marge|bénéfice|reste/i, never: /pas compris/i }],
+    ['fais-moi le bilan du mois', { says: /revenu|dépens|reçu/i, never: /pas compris/i }],
+    ['simule un prêt de 200000 sur 6 mois', { says: /33.33\d|6 mois|mensualité/i }],
+    ['mets un budget de 30000 par mois pour le transport', { flow: 'budget', data: { amount: 30000, categoryId: 'deplacements' } }],
+    ['est-ce que je respecte mon budget restaurant', { says: /budget/i, never: /pas compris/i }],
+    ['mets 10000 de côté pour ma moto', { flow: 'goalMove', data: { goalId: 'g1', amount: 10000 } }],
+    ['où en est mon objectif moto', { says: /Moto/ }],
+    ['crée un objectif de 500000 pour un frigo avant juin', { flow: 'goal', data: { amount: 500000, deadline: '2027-06-30' } }],
+  ],
+  'Factures et rappels': [
+    ['ajoute une facture SBEE de 12000 chaque mois', { flow: 'rule', data: { kind: 'expense', amount: 12000, freq: 'monthly' } }],
+    ['rappelle-moi de payer le gardien le 5', { flow: 'rule', says: /montant/i }],
+    ['change mon salaire à 150000', { flow: 'rule', data: { edit: true, amount: 150000 } }],
+    ['mon loyer passe à 45000', { flow: 'rule', data: { edit: true, amount: 45000 } }],
+    ['suspends la facture écolage', { flow: 'remove', data: { what: 'pause' } }],
+    ['quand arrive mon salaire', { says: /28 déc/ }],
+  ],
+  'Comptes, pages et fichiers': [
+    ['crée un compte Celtiis Cash avec 15000 dedans', { flow: 'account', data: { amount: 15000 } }],
+    ['renomme mon compte Espèces en Caisse', { says: /renomm|nom|Caisse/, never: /Combien y a-t-il/ }],
+    ['il y a 38000 en espèces en réalité', { flow: 'balance', data: { accountId: 'esp', amount: 38000 } }],
+    ['montre-moi mes dépenses de la semaine dernière', { says: /semaine dernière|du \d+/, never: /pas compris/i }],
+    ['exporte mes dépenses du mois en PDF', { says: /export|pdf/i, never: /sauvegarde/i }],
+    ['exporte mes opérations en Excel', { says: /export|excel/i, never: /sauvegarde/i }],
+    ['fais-moi une copie de mes données', { says: /sauvegarde|copie/i, never: /pas compris/i }],
+    ['ajoute une photo de reçu', { says: /photo|document|justificatif/i, never: /Combien as-tu reçu/ }],
+    ['scanne ce reçu', { says: /photo|document|justificatif/i, never: /pas compris/i }],
+    ['ouvre mon tableau de bord', { to: '/tableau' }],
+    ['passe en mode nuit', { says: /nuit|sombre|theme/i }],
+    ['change la langue', { says: /français|langue/i, never: /pas compris/i }],
+  ],
+  'Savoir dire non clairement': [
+    ['envoie 5000 à maman par MoMo', { says: /ne peux pas/i }],
+    ['paye ma facture SBEE avec mon MoMo tout de suite', { never: /C'est (?:fait|payé)/, says: /ne peux pas|je le note|note/i }],
+    ['change mon code', { says: /code/ }],
+    ['commande-moi une pizza', { says: /ne peux pas|ne sais pas|pas (?:relié|capable)/i, never: /pas compris/i }],
+    ['quel est le cours du bitcoin', { says: /ne peux pas|ne sais pas|n'ai pas|pas accès|ne connais pas/i, never: /pas compris/i }],
+    ['appelle Koffi', { says: /ne peux pas|ne sais pas/i, never: /pas compris/i }],
+    ['blabla tchouk poulou', { says: /pas compris/i }],
+  ],
+};

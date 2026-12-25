@@ -71,7 +71,9 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
 
   // ---- la caisse commune
   const fund = /\b(?:caisse|fonds?|argent) (?:de |du |d')(?:la |l')?(?:tontine|association|cotisation|groupe|groupement|reunion|cooperative)\b|^(?:la |l')(?:tontine|association|cooperative)\b/;
-  if (cotis.length && (fund.test(s) || (/^la caisse\b|\bavec la caisse\b/.test(s) && !e.s.shopLines?.length) || (/^(?:on a|nous avons)\b/.test(s) && /\bcaisse\b/.test(s))) && amount && /\b(?:paye|achete|depense|regle|sorti|pris|retire[rz]?|prends|prendre|sors|sortir|enleve[rz]?|donne|debourse|finance)\b/.test(s) && !/\b(?:ma part|sa part)\b/.test(s)) {
+  if (cotis.length && (fund.test(s) || (/^la caisse\b|\bavec la caisse\b/.test(s) && !e.s.shopLines?.length) || (/^(?:on a|nous avons)\b/.test(s) && /\bcaisse\b/.test(s))) && amount && !/\b(?:ma part|sa part|notre part)\b/.test(s)
+    // N'importe quel verbe : seul l'argent qu'on met dans la caisse n'est pas une dépense de la caisse.
+    && !(/\b(?:mis|mets|mettre|verse[rz]?|depose[rz]?|ajoute[rz]?|remis|recu|entre|cotise[rz]?|rembourse[rz]?|rendu)\b/.test(s) && !/\b(?:avec|de) (?:la caisse|l'argent)\b/.test(s)) && !/\b(?:combien|reste|contient|il y a|manque|juste|ecart|trou|en trop|surplus)\b/.test(s)) {
     const one = cotis.find((c) => s.includes(norm(c.name))) ?? (cotis.length === 1 ? cotis[0] : undefined);
     const why = /\bpour (?:la |le |les |l'|des |du |une? )?(?!\d)([\p{L}' ]{3,40}?)(?= \d| avec| hier| aujourd'hui| de la caisse| de \d|$)/u.exec(s.replace(/\bpour \d[\d ]*(?:mille)?(?: ?francs?)?/, ' '))?.[1]
       ?? /\b(?:achete|paye|regle) (?:la |le |les |l'|des |du |de la |une? )?(?!\d)([\p{L}' ]{3,40}?)(?= (?:a|pour|de) ?\d| \d| avec|$)/u.exec(s)?.[1];
@@ -94,6 +96,14 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     if (d) return go('debtPay', { dir, part: true, debtId: d.id, amount: Math.round(e.L.debtRemaining(d) / ({ 'la moitie': 2, 'le tiers': 3, 'le quart': 4 }[part[1]] ?? 1)), currency: d.currency, date: when, accountId: known }, null);
   }
 
+  // Donner, remettre, envoyer à quelqu'un à qui je dois, avec « rembourser », « dette » ou « ce que je dois » n'importe où : la dette baisse.
+  const given = amount && /\b(?:j'ai|on a|je viens d[e'])/.test(s) && new RegExp(`\\b(?:${GAVE}|${BACK}|rendu|fait|vire|glisse|depanne|compte)\\b`).test(s) && /\brembours|\bdettes?\b|\bce que je (?:lui )?(?:dois|devais)\b|\bje (?:lui |le )?(?:dois|devais)\b|\bemprunt/.test(s) && !/\bm'a\b/.test(s);
+  const lender = given && debts.find((d) => d.direction === 'dette' && new RegExp(`\\ba (?:mon |ma )?${norm(d.person).replace(/[^\p{L}\d ]/gu, '.')}\\b|\\benvers ${norm(d.person).replace(/[^\p{L}\d ]/gu, '.')}\\b|\\bde ${norm(d.person).replace(/[^\p{L}\d ]/gu, '.')}\\b`, 'u').test(s));
+  if (lender) return go('debtPay', { dir: 'dette', debtId: lender.id, ...money, date: when, accountId: known }, null);
+  const back = given && /\ba ((?:(?:mon|ma) )?[\p{L}'-]+) pour (?:le |la |les |l')?rembours/u.exec(s);
+  if (back) return noDebt(name(back[1]), 'dette', e, amount, currency);
+  // « j'ai coiffé trois clientes, 9 000 en tout » : un travail fait pour des clients rapporte
+  if (amount && /^(?:j'ai|on a|je viens de) (?:deja )?(?:coiffer?|tresser?|coudre|cousu|habiller?|reparer?|livrer?|transporter?|servir?|laver?|masser?|maquiller?|photographier?|conduire|conduit|depanner?)\b.*\b(?:clients?|clientes?)\b/.test(s)) return begin('tx', { kind: 'income', ...money, label: 'Travail pour des clients', categoryId: 'commerce', accountId: known, date: when }, e);
   // « j'ai donné 3 000 que je devais à Rodrigue »
   const was = amount && /^(?:j'ai|on a|je viens de?) .*\bque je (?:lui )?(?:dois|devais) (?:a|au) ([\p{L}'-]+)/u.exec(s);
   if (was) { const d = debtOf(name(was[1]), 'dette'); return d ? go('debtPay', { dir: 'dette', debtId: d.id, ...money, date: when, accountId: known }, null) : noDebt(name(was[1]), 'dette', e, amount, currency); }
@@ -123,7 +133,7 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     const d = debtOf(m[1], 'dette');
     if (!d && /\b(?:ma dette|son credit|mon credit|ce que je (?:lui )?(?:devais|dois))\b/.test(m[2]) && !/^(?:la|le|les|l'|un|une|mon|ma|mes|tout|sur)$/.test(m[1])) return noDebt(name(m[1]), 'dette', e, amount, currency);
     const pay = d && go('debtPay', { dir: 'dette', debtId: d.id, ...money, date: when, accountId: known }, null);
-    if (pay && /\b(?:dette|credit|du)\b|je (?:lui )?(?:devais|dois)/.test(m[2])) return pay;
+    if (pay && /\b(?:dette|credit|du$)|je (?:lui )?(?:devais|dois)/.test(m[2])) return pay;
     if (pay && !/\bpour\b/.test(m[2])) return choose(e, `C'est pour rembourser ta dette envers ${d!.person}, ou une autre dépense ?`, [{ label: 'Rembourser ma dette', words: ['dette', 'rembourser', 'remboursement', 'oui'], st: pay }, { label: 'Autre dépense', words: ['autre', 'depense', 'non'], st: begin('tx', { kind: 'expense', ...money, label: `Donné à ${d!.person}`, payee: d!.person, accountId: known, date: when }, e) }]);
   }
   if (credit && /^(?:j'ai|on a|je viens de|je) ?(?:deja )?(?:vendu|vendre|donne|laisse|livre|avance|fait|servi)/.test(s)) {

@@ -25,4 +25,8 @@ describe('garde-fou : jamais un récapitulatif faux', () => {
     expect(t.stage).toBe('confirm'); expect(t.st.data.amount).toBe(45000);
   });
   it('les dates et les durées ne sont pas des montants', () => expect(sumsSaid('le 15 décembre 2026 j\'ai payé 5 000 pour 3 mois')).toEqual([5000]));
+  it.each(['j\'ai donné 10000 à Rodrigue pour le rembourser', 'pour ma dette j\'ai envoyé 10000 à Rodrigue', 'hier j\'ai viré 10000 à Rodrigue pour ma dette', 'j\'ai fait un remboursement de 10000 à Rodrigue'])('la dette baisse : %s', (said) => { const t = first(said)!; expect(t.st.id).toBe('debtPay'); expect(t.st.data.amount).toBe(10000); });
+  it('à quelqu\'un à qui je ne dois rien, Pito le dit', () => expect(first('j\'ai payé 5000 à Koffi pour le rembourser')!.stage).toBe('blocked'));
+  it.each(['note 6000 de la caisse de la tontine pour la salle', 'j\'ai utilisé 6000 de la caisse de la tontine pour l\'eau', 'il a fallu 6000 de la caisse de la tontine pour le transport', 'avec la caisse de l\'association on a commandé une bâche à 6000'])('dépense de la caisse : %s', (said) => expect(first(said)!.st.id).toBe('cotisExpense'));
+  it('mettre dans la caisse n\'est pas une dépense de la caisse', () => expect(first('j\'ai mis 5000 dans la caisse de la tontine')!.st.id).toBe('cotisPay'));
 });

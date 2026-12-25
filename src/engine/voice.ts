@@ -133,6 +133,7 @@ const CAT_WORDS: [RegExp, string][] = [
   [/\b(?:credit|unites?|airtime)\b|recharge (?:de )?(?:credit|telephone|unites?|mtn|moov|celtiis)\b/, 'telephone'],
   [/\b(?:forfait|data|megas?|connexion|pass) internet\b|\binternet\b|\bforfait data\b|\bmegas?\b/, 'internet'],
   [/\bmaquis\b|\bbuvette\b|\bbeignets?\b|\bakassa\b|\baloko\b|\bmange\b|\bmanger\b|\bbu\b|\bboisson\b|\bsucrerie\b/, 'restaurants'],
+  [/\b(?:location|louer|loue|bail)\b.*\b(?:boutique|maison|chambre|magasin|local|atelier|bureau|place|hangar|terrain)\b/, 'loyer'],
   [/\b(?:riz|pain|gari|mais|huile|tomates?|poissons?|viande|legumes?|vivres|provisions?|dantokpa|boutique|igname|haricot|sucre|lait|oeufs?|piment|oignons?)\b/, 'courses'],
   [/\b(?:pagnes?|tailleur|couturier|couturiere|couture|tissus?|basin|wax)\b/, 'habillement'],
   [/\b(?:coiffure|coiffeur|coiffeuse|tresses?|savon|lessive|gaz|bouteille de gaz|menage|detergent)\b/, 'hygiene'],

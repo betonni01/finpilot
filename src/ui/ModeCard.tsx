@@ -1,9 +1,10 @@
 /** Haut de chaque mode de Pito : choix du mode, démarrer ou arrêter l'écoute, puis ce qui se passe en direct. */
-import { useEffect, useState, type ReactNode } from 'react';
-import { BookUser, Bike, ChevronDown, Megaphone, Mic, MicOff, MoonStar, PartyPopper, Scissors, ShoppingBasket, Store } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BookUser, Bike, ChevronDown, Megaphone, Mic, MicOff, MoonStar, PartyPopper, Smartphone, Scissors, ShoppingBasket, Store } from 'lucide-react';
 import { MODES, type ModeId } from '../engine/modes';
 import { ASSISTANT_NAME, getVoicePrefs, micSupported, setVoicePrefs } from '../voice/speech';
 import type { Attentive } from '../voice/useAttentive';
+import { BlackScreen } from './BlackScreen';
 import { Badge, Button, Card, Modal, Toggle, cx } from './ui';
 
 export const MODE_ICON: Record<ModeId, ReactNode> = {
@@ -13,6 +14,9 @@ export const MODE_ICON: Record<ModeId, ReactNode> = {
 /** Présent seulement dans l'appli Android, qui sait écouter écran éteint. */
 type AndroidBridge = { openSortie?: () => void };
 export const android = () => (window as unknown as { FinPilotAndroid?: AndroidBridge }).FinPilotAndroid;
+
+/** Gardé d'un mode à l'autre : « Pito, mode Trajet » ne rallume pas l'écran. */
+let blackKept = false;
 
 export function useDiscreet(): [boolean, (v: boolean) => void] {
   const [on, setOn] = useState(false);
@@ -29,6 +33,11 @@ export function ModeCard({ id, a, tips, note, startLabel = 'Démarrer', onStop, 
 }) {
   const [pick, setPick] = useState(false);
   const [discreet, setDiscreet] = useDiscreet();
+  const [black, setBlackState] = useState(blackKept);
+  const setBlack = (v: boolean) => { blackKept = v; setBlackState(v); };
+  // L'écoute s'arrête (« Pito, pause », 2 h sans un mot, micro refusé) : l'écran revient.
+  const was = useRef(false);
+  useEffect(() => { if (was.current && !a.on) setBlack(false); was.current = a.on; }, [a.on]);
   const mode = MODES.find((m) => m.id === id)!;
   return (
     <Card className="mb-4">
@@ -45,7 +54,7 @@ export function ModeCard({ id, a, tips, note, startLabel = 'Démarrer', onStop, 
             ? <Button variant="primary" className="h-14 w-full text-base" icon={<Mic size={20} />} onClick={() => void a.start()}>{startLabel}</Button>
             : <p className="flex gap-2 text-sm text-slate-600 dark:text-slate-300"><MicOff size={18} className="shrink-0" />Ce navigateur ne permet pas l'écoute. Tu peux tout noter à la main.</p>}
           <ul className="mt-3 space-y-1 text-sm text-slate-600 dark:text-slate-300">{tips}</ul>
-          <p className="mt-3 text-xs text-slate-500">{android() ? 'Tu peux éteindre l\'écran.' : 'Garde l\'écran allumé et FinPilot ouvert.'} {note} FinPilot ne garde pas le son. Avec Internet, l'écoute passe par le service vocal du téléphone (Google ou Apple).</p>
+          <p className="mt-3 text-xs text-slate-500">{android() ? 'Tu peux éteindre l\'écran.' : 'Garde FinPilot ouvert. Pour économiser la batterie, touche « Écran noir » une fois démarré.'} {note} FinPilot ne garde pas le son. Avec Internet, l'écoute passe par le service vocal du téléphone (Google ou Apple).</p>
         </div>
       ) : (
         <>
@@ -53,10 +62,12 @@ export function ModeCard({ id, a, tips, note, startLabel = 'Démarrer', onStop, 
             {children}
             {a.partial && <p className="mt-2 text-sm italic text-slate-500">{a.partial}</p>}
           </div>
-          <Button className="mt-3 w-full" icon={<MicOff size={16} />} onClick={() => (onStop ? onStop() : a.stop())}>Arrêter l'écoute</Button>
+          <Button className="mt-3 w-full" icon={<Smartphone size={16} />} onClick={() => setBlack(true)}>Écran noir (économise la batterie)</Button>
+          <Button className="mt-2 w-full" icon={<MicOff size={16} />} onClick={() => (onStop ? onStop() : a.stop())}>Arrêter l'écoute</Button>
         </>
       )}
       <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800"><Toggle checked={discreet} onChange={setDiscreet} label="Discret : aucun montant à voix haute" /></div>
+      {black && <BlackScreen label={a.live ? `${ASSISTANT_NAME} écoute` : 'Un instant…'} onClose={() => setBlack(false)} />}
       {pick && (
         <Modal open onClose={() => setPick(false)} title="Choisir un mode">
           <ul className="space-y-1">{MODES.map((m) => (

@@ -1,3 +1,4 @@
+import { odb } from './outings';
 import { db, nowIso, uid, DATA_TABLES, type DataTable, DEFAULT_SETTINGS, DEFAULT_CATEGORIES, DEFAULT_RATES } from './db';
 import { occId } from '../engine/recurrence';
 import { today } from '../engine/date';
@@ -297,6 +298,7 @@ export async function restoreBackup(data: Record<string, unknown[]>) {
 
 export async function wipeAll() {
   await db.delete();
+  await odb.delete();
   setKey(null);
   setVaultMode(false);
 }

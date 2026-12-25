@@ -32,6 +32,9 @@ export function modeWanted(said: string): Mode | null {
   const hit = RE.find(([re]) => re.test(t));
   return hit ? MODES.find((m) => m.id === hit[1])! : null;
 }
+/** « passe en mode sortie » : ouvre la page Sortie. Rien ne démarre et aucune alerte ne part à la voix. */
+const OUTING = new RegExp(`^${ORDER}(?:mode|option) (?:sorties?|securite|urgence)\\b`);
+export const outingWanted = (said: string) => OUTING.test(clean(said));
 /** « mode discret » → true, « arrête le mode discret » → false. */
 export function discreetWanted(said: string): boolean | null {
   const t = clean(said);

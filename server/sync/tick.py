@@ -37,6 +37,12 @@ def run_tick() -> dict:
         done["mail"] = poll()
     except Exception:
         log.exception("Boîte du service client : échec")
+    # Alertes d'urgence : relance ce qui n'est pas parti, efface les vieilles positions.
+    try:
+        from .alerts import retry_and_purge
+        retry_and_purge()
+    except Exception:
+        log.exception("Alertes d'urgence : échec")
     # Contrôles techniques : une fois par heure au plus.
     if cache.add("finpilot-tick-checks", 1, timeout=3600):
         run_checks()

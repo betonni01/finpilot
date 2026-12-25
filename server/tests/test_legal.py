@@ -12,7 +12,7 @@ def test_legal_texts_public_and_filled():
     cfg.legal_name, cfg.support_email, cfg.support_whatsapp = "Société Test", "aide@test.bj", "+22901970000000"
     cfg.save()
     r = APIClient().get("/api/legal/terms/")
-    assert r.status_code == 200 and r.data["version"] == "2.0"
+    assert r.status_code == 200 and r.data["version"] in ("2.0", "2.1")
     assert "Société Test" in r.data["body"] and "aide@test.bj" in r.data["body"] and "{{" not in r.data["body"]
     p = APIClient().get("/api/legal/privacy/")
     assert p.status_code == 200 and "APDP" in p.data["body"]

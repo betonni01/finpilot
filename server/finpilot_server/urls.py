@@ -1,7 +1,7 @@
 from django.urls import path
 from sync.auth import GraceRefreshView
 
-from sync import accounts, contact, desk, escalations, family, products, inbox, offers, platform_views, pot, shares, tick, views
+from sync import alerts, accounts, contact, desk, escalations, family, products, inbox, offers, platform_views, pot, shares, tick, views
 
 urlpatterns = [
     path("api/health/", views.health),
@@ -29,6 +29,16 @@ urlpatterns = [
     path("api/shares/<str:pk>/claim/", shares.claim),
     path("api/shares/<str:pk>/watch/", shares.watch),
     path("api/shares/<str:pk>/notify/", shares.notify),
+    path("api/trust/", alerts.trust),
+    path("api/trust/invite/<str:token>/", alerts.invite),
+    path("api/trust/mail/<str:token>/", alerts.mail_consent),
+    path("api/trust/<int:pk>/leave/", alerts.leave),
+    path("api/alerts/", alerts.alerts),
+    path("api/alerts/cancel/", alerts.alert_cancel),
+    path("api/alerts/v/<str:token>/", alerts.public_view),
+    path("api/alerts/<int:pk>/", alerts.alert),
+    path("api/alerts/<int:pk>/position/", alerts.alert_position),
+    path("api/alerts/<int:pk>/close/", alerts.alert_close),
     path("api/notices/", shares.notices),
     path("api/keys/me/", inbox.my_key),
     path("api/directory/lookup/", inbox.lookup),

@@ -2,12 +2,13 @@
  * Écran noir pendant l'écoute : le web ne peut pas garder le micro ouvert écran éteint, alors l'écran reste allumé mais noir.
  * Sur un écran AMOLED, un point noir ne consomme presque rien. Les touches accidentelles (poche, tablier) ne font rien.
  */
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 const KNOB = 56, EDGE = 4;
 
-export function BlackScreen({ label, onClose }: { label: string; onClose: () => void }) {
+/** children : commandes propres à un mode, au milieu de l'écran (bouton d'alerte de la Sortie). */
+export function BlackScreen({ label, onClose, children }: { label: string; onClose: () => void; children?: ReactNode }) {
   const rail = useRef<HTMLDivElement>(null);
   const from = useRef<number | null>(null);
   const hide = useRef<number>();
@@ -38,7 +39,8 @@ export function BlackScreen({ label, onClose }: { label: string; onClose: () => 
   const drop = () => { from.current = null; setX(EDGE); };
   return createPortal(
     <div role="dialog" aria-modal="true" aria-label="Écran noir" className="fixed inset-0 z-[100] touch-none select-none bg-black" onPointerDown={show} onContextMenu={(e) => e.preventDefault()}>
-      <p className="absolute text-sm text-slate-700 transition-all" style={{ left: `${pos.left}%`, top: `${pos.top}%` }}>{label}</p>
+      <p className="absolute text-sm text-slate-700 transition-all" style={{ left: `${pos.left}%`, top: `${children ? 4 + pos.top / 4 : pos.top}%` }}>{label}</p>
+      {children && <div className="absolute inset-x-6 top-1/2 flex -translate-y-1/2 flex-col items-center gap-4 text-center">{children}</div>}
       <div ref={rail} className="absolute inset-x-6 bottom-[15vh] flex h-16 items-center justify-center rounded-full bg-slate-900 pl-12 text-sm text-slate-400 transition-opacity" style={{ opacity: seen ? 1 : 0 }}>
         Glisse pour revenir
         <button type="button" aria-label="Revenir à FinPilot" className="absolute top-1 h-14 w-14 rounded-full bg-slate-700" style={{ left: x }}

@@ -230,6 +230,10 @@ def _seed():
     ensure_legal()
 
 
+LEGAL_VERSION = {"terms": "2.0", "privacy": "2.1"}
+PRIVACY_20 = "32d79dda9db0a0794db9df2dede3709b3e97cb7701e555925dcf56705164cda9"
+
+
 def ensure_legal():
     """Textes de départ (modèles à faire relire par un juriste). Remplacent les anciennes phrases d'une ligne,
     jamais un texte publié depuis l'administration."""
@@ -237,7 +241,11 @@ def ensure_legal():
         cur = LegalDoc.objects.filter(kind=kind, active=True).first()
         if cur is None or (cur.version == "1.0" and len(cur.body) < 200):
             LegalDoc.objects.filter(kind=kind, active=True).update(active=False)
-            LegalDoc.objects.create(kind=kind, version="2.0", body=legal_default(kind), active=True)
+            LegalDoc.objects.create(kind=kind, version=LEGAL_VERSION[kind], body=legal_default(kind), active=True)
+        elif kind == "privacy" and cur.version == "2.0" and hashlib.sha256(cur.body.encode()).hexdigest() == PRIVACY_20:
+            # Modèle 2.0 jamais retouché : la 2.1 ajoute l'alerte d'urgence du mode Sortie.
+            LegalDoc.objects.filter(kind=kind, active=True).update(active=False)
+            LegalDoc.objects.create(kind=kind, version=LEGAL_VERSION[kind], body=legal_default(kind), active=True)
 
 
 
@@ -1310,7 +1318,10 @@ def anonymize_user(user, reason):
     prof.blocked_reason = reason[:300]
     prof.phone_verified_at = None
     prof.save()
-    from .models import SyncRecord, Vault
+    from .models import EmergencyAlert, SyncRecord, TrustContact, Vault
+    TrustContact.objects.filter(owner=user).delete()
+    TrustContact.objects.filter(app_user=user).update(app_user=None, app_at=None, whatsapp_at=None)
+    EmergencyAlert.objects.filter(owner=user).delete()
     SyncRecord.objects.filter(user=user).delete()
     Vault.objects.filter(user=user).update(wrapped_key="", kdf_salt="", usage_bytes=0)
     for token in OutstandingToken.objects.filter(user=user):

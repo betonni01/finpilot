@@ -37,6 +37,8 @@ CATEGORIES = {
     "compte": "Mon compte", "paiement": "Un paiement", "abonnement": "Mon abonnement",
     "famille": "Famille et cagnotte", "bug": "Un problème dans l'application", "autre": "Autre chose",
 }
+# Vue par l'équipe seulement : une alerte vient du bouton du mode Sortie, jamais du formulaire.
+DESK_CATEGORIES = {**CATEGORIES, "alerte": "Alerte d'urgence"}
 MB = 1024 * 1024
 # Tant que les fichiers restent dans la base (pas encore de stockage externe), les tailles sont modestes.
 LIMITS = {"image": 5 * MB, "doc": 5 * MB, "audio": 4 * MB, "video": 12 * MB}
@@ -363,7 +365,7 @@ def desk_me(request):
                      "role": member.role.code, "role_name": member.role.name, "perms": _perms(member),
                      "statuses": [{"code": k, "label": v} for k, v in STATUSES.items()],
                      "products": _products(),
-                     "categories": [{"code": k, "label": v} for k, v in CATEGORIES.items()]})
+                     "categories": [{"code": k, "label": v} for k, v in DESK_CATEGORIES.items()]})
 
 
 ESC_KINDS = {"compte": "Intervention sur le compte", "technique": "Problème technique de l'application", "paiement": "Paiement ou abonnement"}
@@ -409,7 +411,7 @@ def desk_tickets(request):
         qs = qs.exclude(status="resolved")
     elif status in STATUSES:
         qs = qs.filter(status=status)
-    if p.get("category") in CATEGORIES:
+    if p.get("category") in DESK_CATEGORIES:
         qs = qs.filter(category=p["category"])
     product = (p.get("product") or "").strip()
     if product:
@@ -468,6 +470,12 @@ def _team_detail(t):
     return {**_team_ticket(t), "messages": _messages(t, team=True), "customer": _customer(t),
             "first_response_at": t.first_response_at, "resolved_at": t.resolved_at,
             "escalations": [_esc(e) for e in t.escalations.select_related("created_by", "assignee", "resolved_by")]}
+
+
+def _opened(request, t):
+    """Demande ouverte par un agent : avec l'encadré de l'alerte d'urgence, s'il y en a une."""
+    from .alerts import for_desk
+    return {**_team_detail(t), "alert": for_desk(request, t) if t.category == "alerte" else None}
 
 
 def _event(t, actor, text):
@@ -583,13 +591,17 @@ def desk_ticket(request, pk):
             t.save()
         audit(request, "desk.reply", "ticket", t.id, after={"internal": internal, "files": len(ready), "status": t.status})
         if not internal and t.user_id:
-            notify(t.user, "support_reply", {"subject": t.subject[:60]}, ("app", "email"))
-            _push(t.user, "Réponse du service client", f"Nouvelle réponse à « {t.subject[:60]} ».")
+            from .alerts import is_live
+            # Alerte en cours : la réponse reste dans l'application, sans faire sonner le téléphone d'une personne en danger.
+            quiet = is_live(t)
+            notify(t.user, "support_reply", {"subject": t.subject[:60]}, ("app",) if quiet else ("app", "email"))
+            if not quiet:
+                _push(t.user, "Réponse du service client", f"Nouvelle réponse à « {t.subject[:60]} ».")
         elif not internal:
             from .contact import email_reply
             _event(t, me, email_reply(t, body, me))
     t.refresh_from_db()
-    return Response(_team_detail(t))
+    return Response(_opened(request, t))
 
 
 @api_view(["POST"])
@@ -621,7 +633,7 @@ def desk_escalate(request, pk):
         t.save()
     audit(request, "desk.escalate", "ticket", t.id, after={"escalation": e.id, "kind": kind})
     t.refresh_from_db()
-    return Response(_team_detail(t), status=201)
+    return Response(_opened(request, t), status=201)
 
 
 @api_view(["GET"])

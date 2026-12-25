@@ -52,7 +52,8 @@ export async function deleteProfile(id: string) {
   const list = listProfiles();
   const p = list.find((x) => x.id === id);
   if (!p) return;
-  await new Promise<void>((res) => { const r = indexedDB.deleteDatabase(p.dbName); r.onsuccess = r.onerror = r.onblocked = () => res(); });
+  // La base du profil, et celle de ses enregistrements du mode Sortie (outings.ts).
+  for (const name of [p.dbName, `${p.dbName}-sortie`]) await new Promise<void>((res) => { const r = indexedDB.deleteDatabase(name); r.onsuccess = r.onerror = r.onblocked = () => res(); });
   const rest = list.filter((x) => x.id !== id);
   saveProfiles(rest);
   if (ls.get(ACTIVE) === id) ls.set(ACTIVE, rest[0]?.id ?? '');

@@ -2,6 +2,7 @@
 import Dexie from 'dexie';
 import { db, VAULT_TABLES, nowIso } from './db';
 import { b64, deriveKey, getKey, isVaultOn, markRemote, openBytes, randomBytes, sealBytes, setKey, setVaultMode, unb64 } from './secure';
+import { rekeyOutings } from './outings';
 import type { DocFile } from '../engine/types';
 
 export const KDF_ITER = 600_000;
@@ -173,6 +174,7 @@ export async function adoptKey(key: Uint8Array, vaultPass?: string) {
     if (!vaultPass) throw new Error('Rouvre FinPilot avec ton code, puis réessaie.');
     await unwrapKey(vaultPass, v); // vérifie la phrase avant toute réécriture
     const w = await wrapKey(vaultPass, key);
+    await rekeyOutings(cur, key).catch(() => {});
     await rewriteAll({ vault: true, key });
     await db.meta.put({ ...v, ...w });
     // La reprise gardait l'ancienne clé : au rechargement, « aes-gcm: invalid tag » et l'app restait bloquée.

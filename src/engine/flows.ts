@@ -1,5 +1,5 @@
 /** Toutes les actions que Pito sait faire de bout en bout : ce qu'il lui faut, ses questions et son récapitulatif. */
-import { discreetWanted, modeWanted } from './modes';
+import { discreetWanted, modeWanted, outingWanted } from './modes';
 import { addDays, fmtDate } from './date';
 import { fmt, toMinor, CURRENCIES } from './money';
 import { pendingOccurrences } from './recurrence';
@@ -497,6 +497,7 @@ export function route(said: string, e: FlowEnv): Routed {
   // « Pito, passe en mode commerce » : la page s'ouvre, l'utilisateur démarre l'écoute lui-même.
   const quiet = discreetWanted(t);
   if (quiet !== null) return { cmd: quiet ? 'discreet' : 'aloud' };
+  if (outingWanted(t)) return { intent: { type: 'nav', to: '/sortie', label: 'le mode Sortie' } };
   const mode = modeWanted(t);
   if (mode) return { intent: { type: 'nav', to: mode.to, label: mode.name } };
   const by = HAND.find(([re]) => re.test(t));

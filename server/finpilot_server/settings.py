@@ -112,6 +112,8 @@ FINPILOT_QUOTA_MB = int(os.environ.get("FINPILOT_QUOTA_MB", "250"))
 FINPILOT_SIGNUPS_PER_IP_DAY = int(os.environ.get("FINPILOT_SIGNUPS_PER_IP_DAY", "20"))
 FINPILOT_SIGNUPS_PER_HOUR = int(os.environ.get("FINPILOT_SIGNUPS_PER_HOUR", "300"))
 FINPILOT_PUBLIC_URL = os.environ.get("FINPILOT_PUBLIC_URL", "")
+# Adresse publique de cette API, pour les liens envoyés par e-mail (Render la donne lui-même).
+FINPILOT_API_URL = os.environ.get("FINPILOT_API_URL") or os.environ.get("RENDER_EXTERNAL_URL", "")
 # Clé secrète du réveil externe (/api/tick/) : rappels, expirations, serveur gardé éveillé. Vide = désactivé.
 FINPILOT_TICK_KEY = os.environ.get("FINPILOT_TICK_KEY", "")
 # Sur une base vide, seul ce compte (e-mail ou numéro) devient administrateur à l'inscription. Vide : personne.

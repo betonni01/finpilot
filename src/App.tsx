@@ -19,6 +19,7 @@ import { WakeInvite } from './voice/WakeInvite';
 import { ExpiryBanner } from './pages/Abonnement';
 import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
+import { OutingHost } from './ui/Outing';
 import { ModeHost, ModePill } from './voice/ModeHost';
 import { MODES } from './engine/modes';
 import { activeProfile, showPicker } from './db/profiles';
@@ -54,6 +55,9 @@ const Aide = lazy(() => import('./pages/Aide'));
 const Suivi = lazy(() => import('./pages/Suivi'));
 const Abonnement = lazy(() => import('./pages/Abonnement'));
 const Modes = lazy(() => import('./pages/Modes'));
+const Sortie = lazy(() => import('./pages/Sortie'));
+const Alerte = lazy(() => import('./pages/Alerte'));
+const Confiance = lazy(() => import('./pages/Confiance'));
 const Famille = lazy(() => import('./pages/Famille'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
@@ -251,6 +255,9 @@ function Shell() {
               <Route path="/abonnement" element={<Abonnement />} />
               {MODES.map((m) => <Route key={m.id} path={m.to} element={null} />)}
               <Route path="/modes" element={<Modes />} />
+              <Route path="/sortie" element={<Sortie />} />
+              <Route path="/alerte/:id" element={<Alerte />} />
+              <Route path="/confiance/:token" element={<Confiance />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="/invitations" element={<Invitations />} />
@@ -261,6 +268,7 @@ function Shell() {
           <ModeHost />
         </main>
         <ModePill />
+        <OutingHost />
         <MicButton className="no-print fixed bottom-24 right-7 z-30 hidden h-12 w-12 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg ring-1 ring-slate-200 hover:bg-slate-50 lg:flex dark:bg-slate-800 dark:text-white dark:ring-slate-700" />
         <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/20 hover:bg-brand-700 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
         <div className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">

@@ -7,7 +7,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { splitCalls } from '../engine/commerce';
-import { discreetWanted, endWanted, forPito, MODES, modeWanted, type End, type ModeId } from '../engine/modes';
+import { discreetWanted, endWanted, forPito, MODES, modeWanted, outingWanted, type End, type ModeId } from '../engine/modes';
 import { ASSISTANT_NAME, getVoicePrefs, listenAlways, setVoicePrefs, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs, WAKE } from './speech';
 import { ModeCtx, release, setEnded, setLiveMode, takeOver } from './running';
 import { useVoice } from './VoiceAssistant';
@@ -128,7 +128,7 @@ export function useAttentive(onHeard: (t: string) => Promise<boolean | void>, de
         await say(quiet ? 'D\'accord. Je ne dis plus tes montants à voix haute.' : 'Je dis de nouveau les montants.');
       } else if (mode) { goMode(mode.id); if (mode.id !== self) return; }
       else if (ends(c, true)) return finish();
-      else if (forPito(c, !seen.current)) { pito.open(c); return; }
+      else if (outingWanted(c) || forPito(c, !seen.current)) { pito.open(c); return; }
       else if ((await hearRef.current(`${ASSISTANT_NAME}, ${c}`)) === false && c && !seen.current) { pito.open(c); return; }
     }
   };

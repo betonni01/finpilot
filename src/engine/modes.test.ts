@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discreetWanted, modeWanted, readControl } from './modes';
+import { discreetWanted, modeWanted, outingWanted, readControl } from './modes';
 import { creditBook, creditCashIn, creditQuestion, hearCredit, parseCredit, type CreditRow } from './credit';
 import { parseTrips, sumTrips, type TripRow } from './trips';
 import { beneficiary, findMember, meetingLines, parseAnswer, rounds, sumMeeting } from './meeting';
@@ -213,4 +213,9 @@ describe('Bilan du soir', () => {
     expect(['non', 'rien', 'c\'est tout', 'taxi 500'].map(nothingMore)).toEqual([true, true, true, false]);
     expect(alreadyNoted({ kind: 'expense', label: 'Taxi', amount: 500, categoryId: 'deplacements' }, [{ date: ref, kind: 'expense', amount: 500, categoryId: 'deplacements', label: 'Zém' } as Tx], ref)).toBe(true);
   });
+});
+
+describe('Sortie à la voix', () => {
+  it.each(['mode sortie', 'passe en mode sortie', 'Mets-toi en mode sortie', 'active le mode sécurité'])('%s', (t) => expect(outingWanted(t)).toBe(true));
+  it.each(['sortie au restaurant 5000', 'mode commerce', 'note une sortie de 2000', 'à la mode sortie'])('pas %s', (t) => expect(outingWanted(t)).toBe(false));
 });

@@ -186,3 +186,44 @@ class InboxItem(models.Model):
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     sealed = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class TrustContact(models.Model):
+    """Contact de confiance d'une personne (mode Sortie). Rien ne part vers lui avant son accord, canal par canal."""
+    owner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trust_contact")
+    # Prénom de la personne tel que son contact le connaît : c'est lui qui apparaît dans l'alerte.
+    my_name = models.CharField(max_length=40)
+    name = models.CharField(max_length=40)
+    phone = models.CharField(max_length=20)
+    email = models.CharField(max_length=200, blank=True)
+    nonce = models.CharField(max_length=32)  # change avec le contact : les anciens liens ne servent plus
+    app_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="trusted_by")
+    app_at = models.DateTimeField(null=True, blank=True)
+    email_at = models.DateTimeField(null=True, blank=True)
+    whatsapp_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class EmergencyAlert(models.Model):
+    """Alerte d'urgence. La position est effacée après quelques jours (voir alerts.purge)."""
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="alerts")
+    key = models.CharField(max_length=64)  # choisie par le téléphone : un nouvel essai ne crée pas une 2e alerte
+    app_user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="alerts_received")
+    ticket = models.ForeignKey("sync.Ticket", null=True, blank=True, on_delete=models.SET_NULL, related_name="alerts")
+    status = models.CharField(max_length=8, default="active")  # active | mistake | safe
+    lat = models.FloatField(null=True, blank=True)
+    lon = models.FloatField(null=True, blank=True)
+    accuracy = models.FloatField(null=True, blank=True)
+    located_at = models.DateTimeField(null=True, blank=True)
+    presses = models.PositiveIntegerField(default=1)
+    # Ce qui est vraiment parti, canal par canal : {"email": {"state": "sent" | "sending" | "failed" | "off", …}}
+    channels = models.JSONField(default=dict)
+    tries = models.PositiveIntegerField(default=0)
+    notified_at = models.DateTimeField(null=True, blank=True)
+    seen_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "key"], name="uniq_alert_key")]
+        indexes = [models.Index(fields=["owner", "status"])]

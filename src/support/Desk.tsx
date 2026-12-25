@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleDot, Clock, Inbox, LogOut, Menu, MessageSquareText, Mic, Moon,
+  AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronsLeft, ChevronsRight, CircleDot, Clock, Flame, Inbox, MapPin, Phone, LogOut, Menu, MessageSquareText, Mic, Moon,
   Megaphone, PenSquare, Paperclip, RefreshCw, Search, Send, ShieldCheck, Square, StickyNote, Sun, Trash2, User, UserCheck, Users, Wrench, X, Zap,
 } from 'lucide-react';
 import { Badge, Button, Modal, Select, Textarea, useUI } from '../ui/ui';
@@ -25,7 +25,7 @@ const STATUS: Record<string, { label: string; tone: 'blue' | 'amber' | 'violet' 
 const FILTERS: { id: string; label: string; icon: typeof Inbox; q: string }[] = [
   { id: 'active', label: 'À traiter', icon: Inbox, q: 'status=active' },
   { id: 'mine', label: 'Mes demandes', icon: UserCheck, q: 'mine=1' },
-  { id: 'urgent', label: 'Urgentes', icon: AlertTriangle, q: 'urgent=1' },
+  { id: 'urgent', label: 'Urgentes', icon: Flame, q: 'urgent=1' },
   { id: 'unassigned', label: 'Sans agent', icon: CircleDot, q: 'unassigned=1' },
   { id: 'open', label: 'Nouvelles', icon: Zap, q: 'status=open' },
   { id: 'waiting', label: 'En attente du client', icon: Clock, q: 'status=waiting' },
@@ -48,6 +48,20 @@ export function Mark() {
   return <img className="desk-mark" src={miniyiMark} alt="" aria-hidden width={32} height={32} />;
 }
 
+/** Une alerte d'urgence pas encore prise en charge sonne, une fois par alerte. */
+const rung = new Set<number>();
+function ringFor(rows: any[]) {
+  const fresh = rows.filter((t) => t.category === 'alerte' && t.status === 'open' && !rung.has(t.id));
+  if (!fresh.length) return;
+  fresh.forEach((t) => rung.add(t.id));
+  try {
+    const c = new AudioContext(); const o = c.createOscillator(); const g = c.createGain();
+    o.type = 'square'; g.gain.value = 0;
+    for (let i = 0; i < 6; i++) { o.frequency.setValueAtTime(i % 2 ? 660 : 990, c.currentTime + i * 0.35); g.gain.setValueAtTime(0.15, c.currentTime + i * 0.35); g.gain.setValueAtTime(0, c.currentTime + i * 0.35 + 0.28); }
+    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 2.2); o.onended = () => { c.close().catch(() => {}); };
+  } catch { /* le navigateur attend un clic avant de laisser sonner */ }
+}
+
 // ------------------------------------------------------------------ boîte de réception
 function Inbox_({ me, product, onCounts }: { me: Me; product: string; onCounts: (c: Counts) => void }) {
   const loc = useLocation();
@@ -64,6 +78,7 @@ function Inbox_({ me, product, onCounts }: { me: Me; product: string; onCounts: 
     try {
       const r = await desk(`/tickets/?${filter.q}${product ? `&product=${encodeURIComponent(product)}` : ''}${q.trim() ? `&q=${encodeURIComponent(q.trim())}` : ''}`);
       setRows(r.tickets); onCounts(r.counts); setErr('');
+      ringFor(r.tickets);
     } catch (e) { setErr((e as Error).message); }
   }, [filter.q, q, product]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); const t = window.setInterval(load, 20000); return () => window.clearInterval(t); }, [load]);
@@ -90,7 +105,7 @@ function Inbox_({ me, product, onCounts }: { me: Me; product: string; onCounts: 
               <span className="admin-avatar-sm">{initials(t.email)}</span>
               <span className="desk-row-main">
                 <span className="desk-row-top"><b>{t.email}</b><small>{ago(t.updated_at)}</small></span>
-                <span className="desk-row-subject">{t.urgent && <AlertTriangle size={13} className="desk-urgent-ic" />}{t.subject}</span>
+                <span className="desk-row-subject">{t.urgent && <Flame size={14} className="desk-urgent-ic" fill="currentColor" />}{t.subject}</span>
                 <span className="desk-row-preview">{t.preview}</span>
                 <span className="desk-row-tags">
                   <Badge tone={STATUS[t.status]?.tone ?? 'blue'}>{STATUS[t.status]?.label ?? t.status}</Badge>
@@ -158,7 +173,7 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
       <header className="desk-conv-head">
         <button className="admin-icon-btn desk-back" aria-label="Retour à la liste" onClick={onBack}><ArrowLeft size={18} /></button>
         <div className="desk-conv-title">
-          <h2>{t.urgent && <AlertTriangle size={16} className="desk-urgent-ic" />}{t.subject}</h2>
+          <h2>{t.urgent && <Flame size={17} className="desk-urgent-ic" fill="currentColor" />}{t.subject}</h2>
           <p>#{t.id} · {t.email} · {me.categories.find((c) => c.code === t.category)?.label ?? t.category} · ouverte {when(t.created_at)}</p>
         </div>
         <button className="admin-icon-btn desk-customer-btn" title="Fiche du client" aria-label="Fiche du client" onClick={() => setShowCustomer(!showCustomer)}><User size={17} /></button>
@@ -167,9 +182,10 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
         <label><span>État</span><Select value={t.status} onChange={(e) => patch({ status: e.target.value })} options={me.statuses.map((s) => ({ value: s.code, label: s.label }))} /></label>
         <label><span>Agent</span><Select value={t.assignee ? String(t.assignee.id) : ''} onChange={(e) => patch({ assignee: e.target.value ? Number(e.target.value) : null })} options={manage ? assignOptions : assignOptions.filter((o) => !o.value || o.value === String(me.id) || o.value === String(t.assignee?.id ?? ''))} /></label>
         {(me.products?.length ?? 0) > 1 && <label><span>Produit</span><Select value={t.product} onChange={(e) => patch({ product: e.target.value })} options={(me.products ?? []).map((x) => ({ value: x.code, label: x.name }))} /></label>}
-        <button className={`desk-urgent${t.urgent ? ' on' : ''}`} aria-pressed={t.urgent} onClick={() => patch({ urgent: !t.urgent })}><AlertTriangle size={14} />{t.urgent ? 'Urgente' : 'Marquer urgente'}</button>
+        <button className={`desk-urgent${t.urgent ? ' on' : ''}`} aria-pressed={t.urgent} onClick={() => patch({ urgent: !t.urgent })}><Flame size={14} />{t.urgent ? 'Urgente' : 'Marquer urgente'}</button>
         {!t.escalated && <Button size="sm" variant="soft" icon={<Wrench size={14} />} onClick={() => setEscalating(true)}>Transmettre à l’équipe technique</Button>}
       </div>
+      {t.alert && <AlertBox a={t.alert} />}
       <Escalations list={t.escalations ?? []} />
       <EscalateDialog open={escalating} onClose={() => setEscalating(false)} onSend={async (kind, summary) => {
         try { setT(await desk(`/tickets/${id}/escalate/`, { method: 'POST', body: JSON.stringify({ kind, summary }) })); onChanged(); ui.toast('Transmise à l’équipe technique'); return true; }
@@ -194,6 +210,24 @@ function Conversation({ id, me, onChanged, onBack }: { id: number; me: Me; onCha
         </div>
         <aside className={`desk-customer${showCustomer ? ' show' : ''}`}><Customer c={t.customer} t={t} onClose={() => setShowCustomer(false)} /></aside>
       </div>
+    </div>
+  );
+}
+
+/** Alerte d'urgence du mode Sortie : qui appeler et où est la personne. La position s'efface toute seule après 7 jours. */
+function AlertBox({ a }: { a: any }) {
+  const p = a.position;
+  const state = a.status === 'active' ? 'Alerte en cours' : a.status === 'mistake' ? 'Le client signale une erreur' : 'Le client dit être en sécurité';
+  return (
+    <div className={`desk-alert ${a.status}`} role="alert">
+      <div className="desk-alert-top"><Flame size={18} fill="currentColor" /><b>{state}</b><small>{when(a.at)}{a.presses > 1 ? ` · ${a.presses} appuis` : ''}</small></div>
+      <p>{a.status === 'active' ? 'Appelle le client. S’il ne répond pas, appelle son contact, puis la police (117 au Bénin) avec la position.' : 'Appelle quand même pour vérifier : quelqu’un peut être forcé d’appuyer.'}</p>
+      <div className="desk-alert-links">
+        {a.phone ? <a href={`tel:${a.phone}`}><Phone size={14} />Client {a.phone}</a> : <span>Pas de numéro pour ce client</span>}
+        {a.contact ? <a href={`tel:${a.contact.phone}`}><Phone size={14} />{a.contact.name} {a.contact.phone}</a> : <span>Pas de contact de confiance</span>}
+        {p ? <a href={`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`} target="_blank" rel="noopener noreferrer"><MapPin size={14} />Position de {new Date(p.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}{p.accuracy ? `, à ${Math.round(p.accuracy)} m près` : ''}</a> : <span>Position non disponible</span>}
+      </div>
+      <small>{a.seen_at ? `Son contact a vu l’alerte ${ago(a.seen_at)}.` : a.channels?.app?.state === 'sent' || a.channels?.email?.state === 'sent' || a.channels?.whatsapp?.state === 'sent' ? 'Son contact a reçu l’alerte, pas encore vue.' : 'Son contact n’a rien reçu : tu es le seul prévenu.'}</small>
     </div>
   );
 }
@@ -445,7 +479,7 @@ export default function Desk({ initialMe }: { initialMe: Me }) {
             : <span>Demandes des clients</span>}</div>
           <div className="admin-top-right">
             <span className={`admin-env${live ? ' live' : ''}`} title={adminServer()}><i />{live ? 'Production' : 'Local'}</span>
-            {counts.urgent ? <span className="admin-env desk-env-urgent"><AlertTriangle size={14} />{counts.urgent} urgente{counts.urgent > 1 ? 's' : ''}</span> : null}
+            {counts.urgent ? <span className="admin-env desk-env-urgent"><Flame size={14} />{counts.urgent} urgente{counts.urgent > 1 ? 's' : ''}</span> : null}
             <button className="admin-icon-btn" aria-label={dark ? 'Mode clair' : 'Mode sombre'} title={dark ? 'Mode clair' : 'Mode sombre'} onClick={() => setDark(!dark)}>{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
           </div>
         </header>

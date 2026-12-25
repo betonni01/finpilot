@@ -16,6 +16,8 @@ export interface Priced { qty: number; price: number; each?: boolean; what: stri
 /** « 3 sacs de riz à 20 000 chacun » : combien, quoi, quel prix, et si le prix est par pièce (undefined : pas sûr). */
 export function priced(t: string, e: FlowEnv): Priced | null {
   const m = new RegExp(`(?:^|[^\\d.,])(\\d{1,3}) ((?:${UNIT} (?:de |d')?)?[\\p{L}][\\p{L}' -]{1,30}?)(?: (a|de|pour|au prix de|c'est|ca fait))? (\\d[\\d ]*(?:mille|million)?(?: ?(?:francs?(?: cfa)?|fcfa|cfa|f)\\b)?)(.*)$`, 'u').exec(t);
+  // « un sac de riz de 25 kilos » : le poids du sac, pas 25 articles
+  if (m && /\b(?:sacs?|bidons?|bouteilles?|cartons?|boites?|paquets?|sachets?|bouteille) .*\bde $/.test(t.slice(0, m.index + m[0].indexOf(m[1])))) return null;
   if (!m || Number(m[1]) < 2 || NOT_THING.test(m[2])) return null;
   const a = extractAmount(m[4], e.main);
   const price = a && bits(m[4], e.ref, e.main).amount;
@@ -142,6 +144,8 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     const cash = e.s.accounts.find((a) => !a.archived && a.type === 'especes')?.id, mob = guessAccountStrict(s.replace(/\b(?:cash|especes|liquide)\b/g, ' '), e.s.accounts);
     return choose(e, 'C\'est un retrait de ton compte, ou de l\'argent qu\'on t\'a donné ?', [{ label: 'Un retrait', words: ['retrait', 'retire', 'mon compte'], st: begin('transfer', { ...money, fromId: mob, toId: cash, date: when, label: 'Retrait d\'espèces' }, e) }, { label: 'Argent reçu', words: ['recu', 'donne'], st: begin('tx', { kind: 'income', ...money, accountId: cash, date: when }, e) }]);
   }
+  // « j'ai retiré 10 000 de la caisse du commerce pour ma famille » : l'argent sort pour de bon
+  if (amount && /^(?:j'ai |je viens de )?(?:retirer?|pris|prendre|sorti|sortir)\b.*\bcaisse (?:du |de la |de mon |de ma )(?:commerce|boutique|magasin|restaurant|atelier)\b.*\bpour (?!\d)([\p{L}' ]+)$/u.test(s)) return begin('tx', { kind: 'expense', ...money, label: cleanText(/\bpour (?!\d)([\p{L}' ]+)$/u.exec(s)![1].replace(/^(?:ma|mon|mes|la|le|les) /, ''), said), accountId: e.s.accounts.find((a) => !a.archived && a.type === 'especes')?.id, date: when }, e);
   if (amount && /^(?:retire|prends|sors|enleve)[rz]? .*\b(?:de|dans) la caisse\b/.test(s)) return go('tx', { kind: 'expense', ...money, accountId: e.s.accounts.find((a) => !a.archived && a.type === 'especes')?.id ?? known, date: when }, null);
   if ((m = /^(?:j'ai |je viens d')(?:recupere|recu|encaisse)\b.*\b(?:de|chez|par|aupres de) ([\p{L}'-]+)\b(.*)$/u.exec(s)) && (/\b(?:dette|credit|devait|doit|remboursement|pret)\b/.test(s))) return repaid(name(m[1]));
 
@@ -190,6 +194,8 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     const names = cotis.flatMap((c) => c.participants.filter((p) => p.id !== c.myParticipantId).map((p) => p.name));
     return begin('cotisMember', { unknown: `Je ne trouve pas ${person} dans ta tontine. ${names.length ? `Les membres sont : ${[...new Set(names)].slice(0, 8).join(', ')}.` : ''} Je n'ai rien noté : dis « ajoute ${person} dans la tontine » d'abord.` }, e);
   }
+  // « le fournisseur me fait crédit de 60 000 »
+  if (amount && /^(?:me|m'a|nous)$/.test(link) && /^(?:fait|vendu|donne|laisse|accorde)\b.*\bcredit\b/.test(tail)) return loan('dette', person);
   const collective = /\b(?:caisse|tontine|association|banque|etat|mairie|patron|salaire|sbee|soneb|courant)\b/.test(rawWho);
   if (did(GAVE) && amount && !collective) {
     const d = debtOf(person, 'creance');
@@ -204,7 +210,7 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     if (member && !me) return /^verse/.test(tail) ? member : choose(e, `C'est la part ${deName(mem[0].p.name)} pour la tontine, ou un paiement pour toi ?`, [{ label: 'Pour la tontine', words: ['tontine', 'part', 'cotisation'], st: member }, { label: 'Paiement pour moi', words: ['moi', 'paiement', 'vente'], st: got }]);
     return me && !client && !/^(?:deja )?(?:remis|regle|depose|solde)/.test(tail) ? null : got;
   }
-  if (/^(?:deja |encore )?(?:achete|pris|commande|emporte)\b/.test(tail) && amount && !me) {
+  if (/^(?:deja |encore )?(?:achete|pris|commande|emporte)\b/.test(tail) && amount && !me && !/\b(?:enfants?|fils|filles?|femme|mari|epouse)\b/.test(rawWho)) {
     if (/\bdans la caisse\b/.test(tail)) return begin('tx', { kind: 'expense', ...money, label: `Pris par ${person}`, accountId: known, date: when }, e);
     const p = thing();
     const sale = income(p ?? 'Vente', client ? undefined : person);

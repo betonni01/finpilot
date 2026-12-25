@@ -323,8 +323,8 @@ function severalOps(said: string, e: FlowEnv): FlowState | null {
 /** Ce qui a été acheté, avec les mots de la personne : « 300 de pain » → « Pain ». */
 export function objectOf(said: string, e: FlowEnv): string | undefined {
   let r = bits(said, e.ref, e.main, true).rest.replace(/\b(?:avec|depuis|par|sur|en)\s+(?:mon |ma |le |la )?(?:compte )?(?:mtn|momo|moov|celtiis|especes?|cash|banque|ecobank|money|mobile)\b.*$/, ' ');
-  r = r.replace(/\b(?:et |mais )?(?:le |il )?reste\b.*$/, ' ').replace(/[, ]*\bc'etait\b.*$/, ' ').replace(/^(?:(?:encaisse|recupere|commande|j'ai|je|on|a|viens|de|d'avoir|me|coute|ca|m'a|mets|met|note|ajoute|enregistre|une?|depense|depenses|oublie|noter|frais|paye|payer|achete|acheter|regle|donne|pris|mange|bu|fait|mis|sorti|claque|perdu|pour|du|des|la|le|les|au|aux|en|chez|dans|aussi)(?= |$) ?|(?:l|d)')+/, '').replace(/\s+(?:a|de|pour|et|m'a coute|a coute|coute|m'ont coute|ont coute)$/, '').replace(/ d[eu]? (?:mes|mon|ma|ses|nos|les?|la)$/, '').replace(/\s+(?:a|de)$/, '').trim();
-  return r && r.split(' ').length <= 3 && !/\b(?:je|tu|il|elle|que|qui|m'a|ai|est)\b/.test(r) ? cleanText(r, said) : undefined;
+  r = r.replace(/\b(?:et |mais )?(?:le |il )?reste\b.*$/, ' ').replace(/[, ]*\bc'etait\b.*$/, ' ').replace(/^(?:(?:encaisse|recupere|commande|recu|j'ai|je|on|a|viens|de|d'avoir|me|coute|ca|m'a|mets|met|note|ajoute|enregistre|une?|depense|depenses|oublie|noter|frais|paye|payer|achete|acheter|regle|donne|pris|mange|bu|fait|mis|sorti|claque|perdu|pour|du|des|la|le|les|au|aux|en|chez|dans|aussi)(?= |$) ?|(?:l|d)')+/, '').replace(/\s+(?:a|de|pour|et|m'a coute|a coute|coute|m'ont coute|ont coute)$/, '').replace(/ d[eu]? (?:mes|mon|ma|ses|nos|les?|la)$/, '').replace(/\s+(?:a|de)$/, '').trim();
+  return r && !/^(?:les?|la|des|\d+|deux|trois|et|a|de)$/.test(r) && r.split(' ').length <= 3 && !/\b(?:je|tu|il|elle|que|qui|m'a|ai|est)\b/.test(r) ? cleanText(r, said) : undefined;
 }
 
 type Go = (id: string, data?: Data, text?: string | null) => FlowState;
@@ -364,7 +364,7 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   const several = severalOps(said, e);
   if (several) return several;
   // « j'ai mis 5 000 pour la moto » : la moto est un objectif d'épargne. Mis de côté, ou dépensé ?
-  const forGoal = amount && /^(?:j'ai|on a) mis\b/.test(full) && !/\bde cote\b/.test(full) && named(full, e.s.goals.filter((g) => !g.archived), (g) => g.name);
+  const forGoal = amount && /^(?:j'ai|on a) mis\b/.test(full) && !/\bde cote\b/.test(full) && /\bpour (?:la |le |l'|ma |mon |mes |les )?\p{L}/u.test(full) && named(full, e.s.goals.filter((g) => !g.archived), (g) => g.name);
   const b0 = amount ? bits(full, e.ref, e.main) : null;
   if (forGoal) return choose(e, `C'est mis de côté pour ${forGoal.name}, ou dépensé ?`, [{ label: 'Mis de côté', words: ['cote', 'epargne', 'objectif', 'oui'], st: begin('goalMove', { dir: 1, goalId: forGoal.id, amount: b0!.amount, currency: b0!.currency }, e) }, { label: 'Dépensé', words: ['depense', 'paye'], st: begin('tx', { kind: 'expense', amount: b0!.amount, currency: b0!.currency, label: objectOf(said, e) ?? forGoal.name, accountId: acc(), date: b0!.date && b0!.date <= e.ref ? b0!.date : e.ref }, e) }]);
   // « prépare 25 000 pour le loyer » : pas encore payé
@@ -409,7 +409,7 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   if (new RegExp(`^${V.del}\\b.*\\b(?:paiement|versement|reglement)\\b`).test(t) && rule) return go('ruleUndo', paidOcc(rule.id, e) ? { ruleId: rule.id } : { ruleId: undefined, unknown: `Aucun paiement de « ${rule.label} » n'est noté pour l'instant.` }, null);
   if (rule && !/^(?:j'ai|on a|je viens|paye|regle)/.test(t)) {
     const l = plain(rule.label);
-    const says = new RegExp(`^(?:(?:le mois prochain|a partir du? \\S+(?: \\S+)?|maintenant|desormais) )?(?:le |la |l'|les |mon |ma |mes )?${l}\\b.* (?:passe|est|sera|devient|monte|baisse|augmente|coute)\\b`).test(full) && (amount || findDate(asDate(full), e.ref)) && !/\best (?:paye|regle|recu|tombe|arrive|entre|la|verse)/.test(full);
+    const says = new RegExp(`^(?:(?:le mois prochain|a partir du? \\S+(?: \\S+)?|maintenant|desormais) )?(?:le |la |l'|les |mon |ma |mes )?${l}\\b.* (?:passe|est|c'est (?:maintenant|desormais|devenu)|sera|devient|monte|baisse|augmente|coute)\\b`).test(full) && (amount || findDate(asDate(full), e.ref)) && !/\best (?:paye|regle|recu|tombe|arrive|entre|la|verse)/.test(full);
     const cmd = new RegExp(`^(?:${V.edit}|${V.move}|mets|met|fixe[rz]?|passe[rz]?)\\b.*\\b${l}\\b`).test(t) && !/\bcategorie\b/.test(t);
     if (says || cmd) {
       const st = begin('rule', { edit: true, editId: rule.id }, e);

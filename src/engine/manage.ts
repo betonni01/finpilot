@@ -8,10 +8,10 @@ import { creditBook } from './credit';
 import { addDays, fmtDate, startOfMonth, type DStr } from './date';
 import type { Ledger } from './ledger';
 import { beneficiary, rounds } from './meeting';
-import { fmt } from './money';
+import { fmt, toMinor } from './money';
 import { findProduct, itemsSum, lineTotal } from './commerce';
 import { plain } from './spoken';
-import { norm } from './voice';
+import { extractAmount, norm } from './voice';
 import { pendingOccurrences } from './recurrence';
 import { project } from './projection';
 import { standingOf } from './standing';
@@ -52,6 +52,12 @@ export function askManage(L: Ledger, question: string): Answer | null {
     const r = per.explicit ? per : { from: startOfMonth(L.ref), to: L.ref, label: 'ce mois-ci' };
     const inc = earned(L, r.from, r.to), out = spent(L, r.from, r.to).total;
     return { text: [`${r.label.charAt(0).toUpperCase() + r.label.slice(1)} : ${M(inc)} entrés, ${M(out)} sortis. Il ${inc >= out ? 'reste' : 'manque'} **${M(Math.abs(inc - out))}**.`], level: inc < out ? 'tendu' : 'ok', actions: [{ label: 'Voir les analyses', to: '/analyses' }] };
+  }
+  // ---- « si je paye 20 000, il me reste combien ? »
+  const spend = /^si (?:je|on) (?:paye|depense|achete|donne|sors|retire|envoie|prends|mets)\b.*\b(?:combien|reste)/.test(q) ? extractAmount(q, L.main) : null;
+  if (spend && spend.currency === L.main && !/\bpar (?:jour|semaine|mois)\b/.test(q)) {
+    const a = L.available(), left = a.value - toMinor(spend.value, L.main);
+    return { text: [`Tu peux dépenser ${M(a.value)}. Si tu paies ${M(toMinor(spend.value, L.main))}, il te restera **${M(left)}** jusqu'au ${fmtDate(a.until, 'long')}.`, left < 0 ? 'Ce serait trop : tes paiements prévus et ta réserve seraient touchés.' : 'Tes paiements prévus et ta réserve sont déjà mis de côté dans ce calcul.'], level: left < 0 ? 'risque' : 'ok', fresh: true };
   }
   // ---- « combien il me restera après le loyer et l'écolage »
   const after = /\b(?:restera|reste|resterait|restera t il)\b.*\bapres (?:avoir (?:paye|regle) )?(.+)$/.exec(q)?.[1];

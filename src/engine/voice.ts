@@ -424,7 +424,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
     if (!amt) return { type: 'incomplete', text: original, missing: 'le montant' };
     const live = ctx.accounts.filter((a) => !a.archived);
     const find = (seg: string | undefined) => (seg ? guessAccount(seg, live).id : undefined);
-    const fromSeg = t.match(/(?:du|de|depuis) (?:mon |le |la )?((?:(?!vers|sur|au|a\b|en\b).)+)/)?.[1];
+    const fromSeg = t.match(/(?:\b(?:du|de|depuis) (?:mon |le |la )?|\bd')((?!\d)(?:(?!vers|sur|au|a\b|en\b).)+)/)?.[1];
     const toSeg = t.match(/(?:vers|sur|au|a|dans) (?:mon |le |la )?(.+)$/)?.[1];
     let fromId = fromSeg && !/^\d/.test(fromSeg) ? find(fromSeg) : undefined;
     fromId ??= find(t.match(/\bdepuis (?:mon |ma |le |la )?(.+)$/)?.[1]);

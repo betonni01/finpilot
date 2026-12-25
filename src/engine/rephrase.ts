@@ -22,8 +22,13 @@ export function rephrase(said: string, main: string): string {
   const digits = plain(s);
   const times = new RegExp(`\\b(\\d{1,2}) fois (${SUM})`).exec(digits);
   if (times && big(times[2], main) && Number(times[1]) > 1) s = digits.replace(times[0], String(Number(times[1]) * val(times[2])));
+  // « 4 000 par jour pendant 3 jours »
+  const span = new RegExp(`(${SUM}) (?:par|chaque) (jour|semaine|mois) pendant (\\d{1,3}) (jour|semaine|mois)s?\\b`).exec(plain(s));
+  if (span && span[2] === span[4] && big(span[1], main) && PAST.test(s)) s = plain(s).replace(span[0], String(val(span[1]) * Number(span[3])));
   // « sur les 50 000 j'ai dépensé 18 000 »
   s = s.replace(new RegExp(`^\\s*sur (?:les |mes |un total de )?(${SUM})[ ,]*(?=j['’]ai|on a)`, 'i'), '');
+  // « jeudi dernier Koffi m'a remboursé 6 000 » : le jour passe à la fin, il ne fait pas partie du nom
+  s = s.replace(/^\s*((?:(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?: (?:dernier|passé|matin|soir))?|avant[- ]hier|hier(?: (?:matin|soir))?|aujourd['’]hui|ce (?:matin|soir)|le \d{1,2} \p{L}+))[ ,]+(?=[\p{L}'’ -]{2,40}? (?:a|ont|m['’]a|nous a) )(?!j['’]|je |on |nous )(.+)$/iu, '$2 $1');
   if (PAST.test(s)) {
     const cut = (re: RegExp) => { s = s.replace(re, (all, a: string, b: string) => (big(a, main) && big(b, main) ? a : all)); };
     cut(new RegExp(`(${SUM}) sur (?:les |un total de |une dette de |ses |mes )?(${SUM})(?! ?(?:mois|jours?|ans?|semaines?|%|pour ?cent))`, 'gi'));

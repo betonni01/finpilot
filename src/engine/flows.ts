@@ -247,7 +247,7 @@ const defs: FlowDef[] = [
     slots: [cotisSlot,
       { key: 'memberId', label: 'Membre', kind: 'choice', ask: 'Quel membre a versé ?', words: /\b(?:membre|personne)\b/, options: (d, e) => (cotisOf(d, e)?.participants ?? []).filter((p) => p.id !== cotisOf(d, e)?.myParticipantId).map((p) => ({ id: p.id, label: p.name })) },
       { key: 'amount', label: 'Montant', kind: 'amount', silent: true, show: (d, e) => { const c = cotisOf(d, e); return c ? fmt(d.amount ?? memberNext(d, e)?.amount ?? c.amount, c.currency) : undefined; } }, doneOn()],
-    recap: (d, e) => { const c = cotisOf(d, e)!; const n = memberNext(d, e); return `${c.participants.find((p) => p.id === d.memberId)?.name} a versé ${fmt(d.amount ?? n?.amount ?? c.amount, c.currency)} pour « ${c.name} »${n ? `, tour du ${day(n.period)}` : ''}.`; },
+    recap: (d, e) => { const c = cotisOf(d, e)!; const n = memberNext(d, e); return `${c.participants.find((p) => p.id === d.memberId)?.name} a versé ${fmt(d.amount ?? n?.amount ?? c.amount, c.currency)} pour « ${c.name} »${n ? `, tour du ${day(n.period)}` : ''}${on(d, e)}.`; },
     done: 'Le versement est noté.',
   },
   {
@@ -357,7 +357,7 @@ const POLITE = /^(?:(?:(?:pito|s'il te plait|s'il vous plait|stp|svp|ok|alors|bo
 const act = (t: string, verb: string, noun: string) => new RegExp(`^${verb}\\b${ART} ?(?:${noun})s?\\b(.*)$`).exec(t);
 const ASK = /^(?:a qui|qui|combien|quand|quel(?:le)?s?|comment|pourquoi|qu'est|que |c'est quoi|dis moi|donne moi|montre|affiche|ouvre (?:mes|la page|les)|est il|ai je|puis je|peux je|vais je|dois je|ou en|resume)\b/;
 
-const ASKING = /^(?:pito )?(?:est ce (?:que |qu')(?!tu (?:peux|pourrais|veux))|est ce (?:que |qu')(?=tu sais)|qui |a qui |c'est a qui|(?!.*\d{3}).*\bcombien\b|quand |pourquoi |comment |quel(?:le)?s? )/;
+const ASKING = /^(?:pito )?(?:si (?:je|j'|on) .*(?:\bcombien\b|\breste)|est ce (?:que |qu')(?!tu (?:peux|pourrais|veux))|est ce (?:que |qu')(?=tu sais)|qui |a qui |c'est a qui|(?!.*\d{3}).*\bcombien\b|quand |pourquoi |comment |quel(?:le)?s? )/;
 
 /** Trouve l'action demandée et range tout ce que la phrase dit déjà. null = pas une action de cette liste. */
 export function detect(said: string, e: FlowEnv): FlowState | null {
@@ -462,7 +462,7 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   const due = dueRules(e).filter((p) => !p.rule.cotisationId && !p.rule.debtId);
   const paid = /^(?:j'ai|on a|je viens de|c'est bon j'ai) (?:deja )?(?:paye|regle|recu|touche|encaisse)r?e?\b(.*)$/.exec(full.replace(/^pito /, ''));
   if (paid) {
-    const x = due.find((p) => ` ${paid[1]} `.includes(` ${norm(p.rule.label)} `));
+    const x = due.find((p) => ` ${paid[1].replace(/\b[ld]'/g, ' ')} `.replace(/\s+/g, ' ').includes(` ${norm(p.rule.label)} `));
     const inc = /\b(?:recu|touche|encaisse)/.test(full);
     if (x && (x.rule.kind === 'income') === inc) return go('rulePay', { ruleId: x.rule.id });
   }
@@ -667,9 +667,9 @@ export function fromIntent(i: VoiceIntent, said: string, e: FlowEnv): FlowState 
       const cat = e.s.categories.find((c) => c.id === i.categoryId)?.name;
       // Le mot de la personne (« Pain ») vaut mieux que le nom de la catégorie (« Courses »).
       const label = p ? cleanText(p.what, said) ?? i.label : i.label === cat || i.label === 'Dépense' || i.label === 'Revenu' ? objectOf(said, e) ?? (/\bvole\b/.test(plain(said)) ? 'Argent volé' : /\bperdu\b/.test(plain(said)) ? 'Argent perdu' : i.label) : i.label;
-      return begin('tx', { ...(p ? { qty: p.qty, price: p.price, ...(p.each === undefined ? {} : { each: p.each ? 'each' : 'total' }) } : {}), kind: i.kind, amount: p ? undefined : i.amount, currency: i.currency, label, categoryId: i.categoryId, accountId: i.accountId, date: i.date, payee: i.payee, method: i.method }, e);
+      return begin('tx', { ...(p ? { qty: p.qty, price: p.price, ...(p.each === undefined ? {} : { each: p.each ? 'each' : 'total' }) } : {}), kind: i.kind, amount: p ? undefined : i.amount, currency: i.currency, label: /^(?:les?|la|des|du)$/i.test(label ?? '') ? (i.kind === 'income' ? 'Revenu' : 'Dépense') : label, categoryId: i.categoryId, accountId: i.accountId, date: i.date, payee: i.payee, method: i.method }, e);
     }
-    case 'transfer': return begin('transfer', { amount: i.amount, currency: i.currency, fromId: i.fromId, toId: i.toId, date: i.date, label: i.label }, e, i.fromId && i.toId ? undefined : said);
+    case 'transfer': return begin('transfer', { amount: i.amount, currency: i.currency, fromId: i.fromId, toId: i.toId, date: i.date, label: i.label }, e, i.fromId && i.toId ? undefined : i.toId ? said.replace(/\s(?:sur|vers|dans|à|au|a)\s.*$/i, '') : said);
     case 'debt': if ((i.action === 'repay' || i.action === 'received') && !i.debtId && i.person && i.person !== '?') return noDebt(i.person, i.action === 'repay' ? 'dette' : 'creance', e, i.amount, i.currency);
       return i.action === 'repay' || i.action === 'received'
       ? begin('debtPay', { dir: i.action === 'repay' ? 'dette' : 'creance', debtId: i.debtId, person: i.person === '?' ? undefined : i.person, amount: i.amount, currency: i.currency, accountId: i.accountId, date: i.date }, e)

@@ -16,7 +16,8 @@ describe('garde-fou : jamais un récapitulatif faux', () => {
     'j\'ai payé la couturière 12000 avec 3000 de remise', 'j\'ai payé le loyer de novembre',
   ])('demande : %s', (said) => expect(first(said)?.stage).not.toBe('confirm'));
   it.each([
-    ['trois fois 2000 de zém', 6000], ['j\'ai dépensé la moitié de 10000', 5000], ['sur les 50000 j\'ai dépensé 18000', 18000], ['j\'ai payé 1500 de zém hier', 1500], ['j\'ai payé 2000 et le reste demain', 2000],
+    ['trois fois 2000 de zém', 6000], ['j\'ai dépensé la moitié de 10000', 5000], ['sur les 50000 j\'ai dépensé 18000', 18000], ['j\'ai payé 1500 de zém hier', 1500], ['j\'ai payé 2000 et le reste demain', 2000], ['j\'ai payé 4000 par jour pendant trois jours', 12000], ['on n\'a plus de gaz, j\'ai payé 6500', 6500],
+    ['j\'ai acheté un sac de riz de 25 kilos à 19500', 19500], ['j\'ai mis 3000 francs d\'essence dans la moto', 3000], ['j\'ai transféré 25000 d\'Ecobank vers MoMo', 25000], ['jeudi dernier Koffi m\'a remboursé 6000', 6000],
   ] as [string, number][])('compte juste : %s', (said, n) => { const t = first(said)!; expect(t.stage).toBe('confirm'); expect(t.st.data.amount).toBe(n); });
   it('le jour dit est le jour noté', () => expect(first('mardi j\'ai payé 4000 au mécanicien')!.st.data.date).toBe('2026-12-01'));
   it('après la question, le montant répondu est récité', () => {

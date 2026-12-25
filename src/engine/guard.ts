@@ -43,6 +43,11 @@ export function guard(st: FlowState, said: string, e: FlowEnv): FlowState {
   // ---- une réserve, une annulation, un autre qui reçoit : l'action entière est douteuse
   const but = /\b(mais pas|pas pour|sauf|a la place de|au nom de)\b/.exec(t) ?? (/\bannulee?r?\b/.test(t) ? ['', 'annulé'] : null);
   if (but) return stop(`J'ai entendu « ${but[1]} » : je ne suis pas sûr de ce qu'il faut noter. Redis-le en une phrase simple, par exemple « j'ai reçu 5 000 de Awa ».`);
+  // « je n'ai pas payé », « ça fait trois mois que Koffi ne paye pas », « Awa doit encore 4 000 » : rien n'a bougé
+  if (['tx', 'txs', 'rulePay', 'debtPay', 'cotisMember', 'cotisPay', 'transfer'].includes(st.id)) {
+    if (/\bn'\S+ (?:toujours |encore )?(?:pas|jamais|rien)(?: encore| toujours)? (?:paye|verse|rembourse|recu|rendu|donne|cotise|regle|achete|vendu|depense)|\bne (?:me |nous |lui )?(?:paye|verse|rembourse|recu|rendu|donne|cotise|regle|achete|vendu|depense|rend|verse|donne)\w* (?:pas|jamais|plus|rien|toujours pas)\b|(?<!mais )\b(?:pas|jamais) (?:encore |toujours )(?:paye|verse|rembourse|recu|rendu|donne|cotise|regle|achete|vendu|depense)\b/u.test(t)) return stop('J\'ai compris que ce n\'est pas payé, alors je ne note aucun mouvement d\'argent. Pour t\'en souvenir, dis « rappelle-moi de payer », ou « Untel me doit », avec le montant.');
+    if (/^(?!j'ai |on a )(?:[\p{L}'-]+ ){1,3}(?:me |nous )?(?:doit|doivent) (?:encore |toujours )?\d/u.test(t)) return stop('J\'ai compris que cet argent est encore dû, alors je ne note aucun paiement. Dis « Untel me doit », avec le montant, si tu veux que je le garde en dette.');
+  }
   const other = (st.id === 'tx' || st.id === 'txs') && !/\b(?:j'ai|m'(?:a|ont)|nous a|je|on a (?:recu|gagne|encaisse|vendu))\b/.test(t) && /(?:^|[ ,])([\p{L}'-]{3,}) (?:a|ont) (?:recu|ramasse|touche|gagne|encaisse|empoche)\b/u.exec(t)?.[1];
   const other2 = (st.id === 'tx' || st.id === 'txs') && /\btontine\b/.test(t) && /(?:^|[ ,])(?!on |qui )([\p{L}'-]{3,}) (?:a|ont) (?:recu|ramasse|touche|gagne|encaisse|empoche|pris)\b/u.exec(t)?.[1];
   const who = other || other2;
@@ -74,7 +79,7 @@ export function guard(st: FlowState, said: string, e: FlowEnv): FlowState {
   if (d.qty && d.price) have.add((d.qty * d.price) / 10 ** dec);
   const missing = said$.filter((v) => !have.has(v));
   const odd = /\bmille (?:un|deux|trois|quatre|cinq|six|sept|huit|neuf)\b(?! ?(?:cent|mille))/.exec(said.toLowerCase())?.[0];
-  const word = d.part ? undefined : /\b(reste|moins|d'avance|remise|reduction|rabais|ristourne|moitie|tiers|quart)\b/.exec(t)?.[1] ?? (/\b(?:[2-9]|\d\d) fois\b/.test(t) && !d.qty ? 'fois' : /\bentre \d/.test(t) ? 'entre' : undefined);
+  const word = d.part ? undefined : /\b(reste|moins|d'avance|remise|reduction|rabais|ristourne|moitie|tiers|quart|benefice|penalites?|amende|retrouve|revendue?s?|seulement|pendant|les (?:deux|trois|quatre|cinq|\d)(?! (?:mois|jours?|semaines?|enfants?|personnes?|membres?|filles?|garcons?)))\b/.exec(t)?.[1] ?? (/\b(?:[2-9]|\d\d) fois\b/.test(t) && !d.qty ? 'fois' : /\bentre \d/.test(t) ? 'entre' : undefined);
   const settled = word === 'reste' && (st.id === 'debtPay' || /\brestes?\b.*\b(?:demain|plus tard|apres|la semaine|le mois)\b/.test(t)) && !missing.length;
   if (st.id === 'txs') {
     if (missing.length || (word && !settled)) return stop(`J'ai entendu ${said$.length > 1 ? list(said$.map((v) => fmt(v * 10 ** dec, main))) : 'plusieurs montants'}${word ? ` et « ${word} »` : ''}. Pour ne rien confondre, dis-les un par un.`);

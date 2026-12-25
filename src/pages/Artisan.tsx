@@ -13,7 +13,8 @@ import { hearOrder, openOrder, orderLate, orderLeft, orderPaid, orderQuestion, s
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { useAttentive } from '../voice/useAttentive';
 import { useDraft } from '../voice/useDraft';
-import { ModeCard } from '../ui/ModeCard';
+import { ordersSheet } from '../engine/sheet';
+import { LastNote, ModeCard } from '../ui/ModeCard';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, Tabs, useUI } from '../ui/ui';
 
 const STATUS: { value: OrderStatus; label: string }[] = [{ value: 'todo', label: 'À faire' }, { value: 'ready', label: 'Prête' }, { value: 'done', label: 'Livrée' }];
@@ -34,10 +35,14 @@ export default function Artisan() {
   // ---------------------------------------------------------------- écoute
   const read = () => db.orders.toArray();
   const clients = async () => [...new Set((await read()).map((o) => o.who))];
-  const a = useAttentive(hear);
+  const a = useAttentive(hear, { onEnd: async () => {
+    await d.flush();
+    const x = sumOrders(await read(), today());
+    return { say: `Carnet enregistré. ${x.open} commande${x.open > 1 ? 's' : ''} en cours. Reste à recevoir : ${fmt(x.left, main)}.` };
+  } });
   const ready = (t: OrderTalk | null) => !!t?.who && (t.type === 'new' ? !!t.what && t.price != null : t.type === 'pay' ? !!(t.advance || t.all) : true);
   const d = useDraft<OrderTalk | null>(a, {
-    main, ready,
+    main, ready, extra: ['dueDate', 'advance'],
     parse: async (words) => (words.length ? hearOrder(words, { main, ref: today(), people: await clients() }) : null),
     fix: (t, v) => (t ? (t.type === 'new' ? { ...t, price: v } : { ...t, advance: v, all: undefined }) : t),
     missing: (t) => (!t ? 'Dis par exemple : commande pour Awa, une robe à quinze mille, avance cinq mille, livraison vendredi.' : !t.who ? 'C\'est pour qui ?' : t.type === 'pay' ? `Combien a donné ${t.who} ?` : !t.what ? `Qu'est-ce que ${t.who} commande ?` : 'À quel prix ?'),
@@ -54,27 +59,27 @@ export default function Artisan() {
     const left = (o.price ?? 0) - orderPaid(o) - v;
     return { say: `${o.who} donne ${fmt(v, o.currency)} pour ${o.what}.${left > 0 ? ` Il restera ${fmt(left, o.currency)}.` : left === 0 ? ' Tout est payé.' : ` Attention : c'est ${fmt(-left, o.currency)} de trop.`}` };
   }
-  async function store(t: OrderTalk | null, pending: boolean) {
-    if (!t) return;
+  async function store(t: OrderTalk | null): Promise<() => Promise<void>> {
+    if (!t) return async () => {};
     const l = await read(), who = findClient(t.who!, l.map((o) => o.who)) ?? t.who!;
     if (t.type === 'new') {
-      const o: Order = { id: uid(), day: today(), at: nowIso(), who, what: t.what!, price: t.price!, currency: main, dueDate: t.dueDate ?? null, pays: t.advance ? [{ id: uid(), day: today(), amount: t.advance, pay: t.pay }] : [], status: 'todo', ...(pending ? { pending: true } : {}) };
-      await save('orders', o, `Commande : ${o.what} pour ${o.who}`); return;
+      const o: Order = { id: uid(), day: today(), at: nowIso(), who, what: t.what!, price: t.price!, currency: main, dueDate: t.dueDate ?? null, pays: t.advance ? [{ id: uid(), day: today(), amount: t.advance, pay: t.pay }] : [], status: 'todo' };
+      await save('orders', o, `Commande : ${o.what} pour ${o.who}`);
+      return async () => { await remove('orders', o.id, 'Annulé à la voix'); };
     }
-    if (pending) { ui.toast('Pas de réponse : rien n\'a changé dans la commande.', 'info'); return; }
-    const o = openOrder(l, who, t.type === 'pay'); if (!o) return;
+    const o = openOrder(l, who, t.type === 'pay'); if (!o) return async () => {};
     if (t.type === 'status') await save('orders', { ...o, status: t.status! }, `Commande ${t.status === 'done' ? 'livrée' : 'prête'} : ${o.what} pour ${o.who}`);
     else await save('orders', { ...o, pays: [...o.pays, { id: uid(), day: today(), amount: t.all ? orderLeft(o) : t.advance!, pay: t.pay }] }, `Paiement de ${o.who} pour ${o.what}`);
+    return async () => { await save('orders', o, 'Annulé à la voix'); };
   }
-  const ui = useUI();
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
     if (before) await d.hear(before);
     for (const c of calls) {
-      if (await d.control(c, 'artisan')) continue;
+      if (await d.control(c)) continue;
       const q = orderQuestion(c, { ref: today(), people: await clients() });
-      if (!q) { await d.begin(c); continue; }
-      await d.park();
+      if (!q) { if (!(await d.begin(c))) return false; continue; }
+      await d.flush();
       const l = sortOrders((await read()).filter((o) => !o.pending));
       if (q.type === 'client') {
         const mine = l.filter((o) => personKey(o.who) === personKey(q.who) && (o.status !== 'done' || orderLeft(o) > 0));
@@ -91,7 +96,7 @@ export default function Artisan() {
   return (
     <div>
       <PageHeader title="Artisan" subtitle={`Couture, coiffure, mécanique : ${ASSISTANT_NAME} note tes commandes et tes avances.`} />
-      <ModeCard id="artisan" a={a} onStop={() => { a.enqueue(d.park); a.stop(); }}
+      <ModeCard id="artisan" a={a} onStop={() => { a.enqueue(d.flush); a.stop(); }} sheet={ordersSheet(live, ref, main)}
         tips={<>
           <li><b>« {ASSISTANT_NAME}, commande pour Awa, une robe à 15 000, avance 5 000, livraison vendredi »</b></li>
           <li>Elle paie encore : <b>« {ASSISTANT_NAME}, Awa a donné 3 000 »</b>.</li>
@@ -103,9 +108,9 @@ export default function Artisan() {
             {t && <p className="text-sm">{t.type === 'status' ? (t.status === 'done' ? 'Commande livrée' : 'Commande prête') : t.type === 'pay' ? 'Paiement' : t.what ?? 'Quelle commande ?'}</p>}
             {t && t.type !== 'status' && <div className="mt-1 flex justify-between text-lg font-extrabold"><span>{t.type === 'pay' ? 'Reçu' : 'Prix'}</span>{(t.type === 'pay' ? t.advance : t.price) ? <Money v={(t.type === 'pay' ? t.advance : t.price)!} cur={main} /> : <span className="text-amber-700 dark:text-amber-400">{t.all ? 'tout le reste' : 'montant ?'}</span>}</div>}
             {t?.type === 'new' && (t.advance || t.dueDate) && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{[t.advance && `avance ${fmt(t.advance, main)}`, t.dueDate && `livraison le ${fmtDate(t.dueDate, 'long')}`].filter(Boolean).join(' · ')}</p>}
-            <div className="mt-4 grid grid-cols-2 gap-2"><Button variant="primary" icon={<Check size={16} />} disabled={!t || !ready(t)} onClick={() => a.enqueue(() => d.yes(false))}>Confirmer</Button><Button onClick={() => a.enqueue(d.cancel)}>Annuler</Button></div>
+            <div className="mt-4 grid grid-cols-2 gap-2"><Button variant="primary" icon={<Check size={16} />} disabled={!t || !ready(t)} onClick={() => a.enqueue(d.note)}>Noter</Button><Button onClick={() => a.enqueue(d.cancel)}>Annuler</Button></div>
           </>
-        ) : <p className="text-base font-bold">Dis « {ASSISTANT_NAME}, commande pour… ».</p>}
+        ) : d.last ? <LastNote text={d.last} onCancel={() => a.enqueue(d.cancel)} /> : <p className="text-base font-bold">Dis « {ASSISTANT_NAME}, commande pour… ».</p>}
       </ModeCard>
 
       {waiting.length > 0 && <Card title="À confirmer" subtitle="Ces commandes ne comptent pas encore." className="mb-4"><ul className="space-y-3">{waiting.map((o) => (

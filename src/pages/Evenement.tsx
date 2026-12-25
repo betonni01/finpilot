@@ -12,6 +12,7 @@ import { parseParty, partyQuestion, sumParty, type MoveKind, type Party, type Pa
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { useAttentive } from '../voice/useAttentive';
 import { useQuick } from '../voice/useDraft';
+import { partySheet } from '../engine/sheet';
 import { ModeCard, Row } from '../ui/ModeCard';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, Tabs, useUI } from '../ui/ui';
 
@@ -46,34 +47,35 @@ function Room({ p, list, onPick, onEdit }: { p: Party; list: Party[]; onPick: (i
   const shown = rows.filter((m) => m.kind === tab);
   const text = (m: PartyMove | PartyTalk) => [m.label, m.what, m.amount != null && fmt(m.amount, p.currency)].filter(Boolean).join(', ');
 
-  const a = useAttentive(hear);
+  const a = useAttentive(hear, { onEnd: async () => { q.close(); return { say: `Fiche enregistrée. ${await totalText()}` }; } });
   const q = useQuick<PartyTalk>(a, {
     parse: (words) => { const t = parseParty(words.join(' '), { main: p.currency }); return t ? [t] : []; },
     missing: ([t]) => (t.amount == null && !t.what ? (t.kind === 'gift' ? `${t.label} a donné combien ?` : `${t.label}, combien ?`) : null),
     note: async ([t]) => {
-      const m: PartyMove = { id: uid(), partyId: p.id, day: today(), at: nowIso(), ...t, currency: p.currency, ...(a.locked() ? { pending: true } : {}) };
+      const m: PartyMove = { id: uid(), partyId: p.id, day: today(), at: nowIso(), ...t, currency: p.currency };
       await save('partyMoves', m, `${t.kind === 'gift' ? 'Don' : 'Dépense'} : ${t.label}`); setTab(t.kind);
-      return { ids: [m.id], say: `${text(t)}. ${a.locked() ? 'À confirmer à l\'écran.' : 'Noté.'}` };
+      return { ids: [m.id], say: `${text(t)}. Noté.` };
     },
     undo: async (ids) => { for (const id of ids) await remove('partyMoves', id, 'Annulé à la voix'); },
   });
-  async function total() {
+  async function totalText() {
     const s = sumParty((await db.partyMoves.toArray()).filter((m) => m.partyId === p.id));
-    await a.say(`${p.name}. Dons en argent, ${fmt(s.gifts, p.currency)}.${s.kind ? ` Dons en nature : ${s.kind}.` : ''} ${s.givers} donateur${s.givers > 1 ? 's' : ''} en tout. Dépenses, ${fmt(s.costs, p.currency)}. ${s.left >= 0 ? `Il reste ${fmt(s.left, p.currency)}.` : `Il manque ${fmt(-s.left, p.currency)}.`}`);
+    return `${p.name}. Dons en argent, ${fmt(s.gifts, p.currency)}.${s.kind ? ` Dons en nature : ${s.kind}.` : ''} ${s.givers} donateur${s.givers > 1 ? 's' : ''} en tout. Dépenses, ${fmt(s.costs, p.currency)}. ${s.left >= 0 ? `Il reste ${fmt(s.left, p.currency)}.` : `Il manque ${fmt(-s.left, p.currency)}.`}`;
   }
+  const total = async () => a.say(await totalText());
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
     if (before) await q.add(before);
     for (const c of calls) {
-      if (await q.control(c, 'evenement')) continue;
+      if (await q.control(c)) continue;
       if (partyQuestion(c)) { q.close(); await total(); continue; }
-      await q.begin(c);
+      if (!(await q.begin(c))) return false;
     }
   }
   const byHand = (kind: MoveKind) => setEdit({ id: uid(), partyId: p.id, day: today(), at: nowIso(), kind, label: '', amount: null, currency: p.currency, pay: 'cash' });
   return (
     <>
-      <ModeCard id="evenement" a={a} onStop={() => { q.close(); a.stop(); }}
+      <ModeCard id="evenement" a={a} onStop={() => { q.close(); a.stop(); }} sheet={partySheet(p, rows)}
         tips={<>
           <li>Un don : <b>« {ASSISTANT_NAME}, Tonton Codjo a donné 10 000 »</b>.</li>
           <li>En nature : <b>« {ASSISTANT_NAME}, Awa a offert deux casiers de bière »</b>.</li>

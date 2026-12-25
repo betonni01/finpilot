@@ -9,8 +9,9 @@ import { today } from '../engine/date';
 import { fmt, toMinor } from '../engine/money';
 import { splitCalls } from '../engine/commerce';
 import { alreadyNoted, nothingMore, parseDay, type DayItem } from '../engine/evening';
-import { modeWanted, readControl } from '../engine/modes';
-import { extractAmount, parseConfirm } from '../engine/voice';
+import { daySheet } from '../engine/sheet';
+import { readControl } from '../engine/modes';
+import { extractAmount } from '../engine/voice';
 import { plain } from '../engine/spoken';
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { useAttentive } from '../voice/useAttentive';
@@ -59,27 +60,33 @@ export default function BilanSoir() {
   const steps: Step[] = ['in', 'out', 'more', ...(goals.length ? ['save' as const] : []), 'end'];
   const go = (x: Step | null) => { sref.current = x; setStep(x); };
   const timer = useRef<number>();
-  const a = useAttentive(hear, () => a.enqueue(() => ask('in')));
+  const a = useAttentive(hear, {
+    onStart: () => a.enqueue(() => ask('in')),
+    onEnd: async () => {
+      clearTimeout(timer.current); go('end');
+      const l = lref.current, side = asideRef.current;
+      if (!l.length && !side) { go(null); return { empty: true, say: 'Rien à noter aujourd\'hui. Bonne nuit !' }; }
+      const said = `Reçu, ${fmt(total(l, 'income'), main)}. Dépensé, ${fmt(total(l, 'expense'), main)}.${side ? ` Mis de côté, ${fmt(side, main)}.` : ''}${l.some((x) => !x.keep) ? ' Certaines lignes étaient déjà notées, je ne les ai pas comptées.' : ''}`;
+      // « Seulement ma voix » : rien n'entre dans les comptes sans un geste.
+      if (a.locked() || !account) return { done: false, say: `Voici ta journée. ${said} Touche Enregistrer.` };
+      await store(); go(null);
+      return { say: `Ta journée est enregistrée. ${said} Bonne nuit !` };
+    },
+  });
   useEffect(() => () => clearTimeout(timer.current), []);
   const wait = (ms: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(() => a.enqueue(() => (a.isOn() && sref.current && sref.current !== 'end' ? next() : undefined)), ms); };
   async function ask(x: Step, before = '') {
     clearTimeout(timer.current); go(x);
-    if (x === 'end') return recap(before);
+    if (x === 'end') { if (before) await a.say(before); a.finish(); return; }
     await a.say(`${before} ${ASK[x]}`.trim());
     if (sref.current === x) wait(SILENCE_MS);
   }
   const next = (before = '') => ask(steps[Math.min(steps.length - 1, steps.indexOf(sref.current ?? 'in') + 1)], before);
-  async function recap(before = '') {
-    const l = lref.current, i = total(l, 'income'), e = total(l, 'expense');
-    if (!l.length && !asideRef.current) { await a.say(`${before} Rien à noter aujourd'hui. Bonne nuit !`.trim()); stop(); return; }
-    await a.say(`Voici ta journée. Reçu, ${fmt(i, main)}. Dépensé, ${fmt(e, main)}.${asideRef.current ? ` Mis de côté, ${fmt(asideRef.current, main)}.` : ''}${l.some((x) => !x.keep) ? ' Certaines lignes étaient déjà notées, je ne les compte pas.' : ''} ${a.locked() ? 'Touche Enregistrer.' : 'J\'enregistre ?'}`);
-  }
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
     if (before) await talk(before);
     for (const c of calls) {
-      const mode = modeWanted(c), ctl = readControl(c);
-      if (mode) { if (mode.id !== 'soir') a.goMode(mode.id); continue; }
+      const ctl = readControl(c);
       if (ctl === 'pause') { stop(); continue; }
       if (ctl === 'cancel') { put(lref.current.slice(0, -1)); ui.toast('Dernière ligne retirée', 'info'); continue; }
       await talk(c);
@@ -87,11 +94,7 @@ export default function BilanSoir() {
   }
   async function talk(text: string) {
     const x = sref.current; if (!x || !text) return;
-    if (x === 'end') {
-      const c = parseConfirm(text);
-      if (c === true) { if (a.locked()) await a.say('Seule ta voix peut confirmer. Touche Enregistrer à l\'écran.'); else await store(true); } else if (c === false) await a.say('D\'accord. Corrige à l\'écran, puis touche Enregistrer.');
-      return;
-    }
+    if (x === 'end') return;
     if (x === 'save') {
       const n = extractAmount(plain(text), main);
       if (n) { putAside(toMinor(n.value, main)); haptic('ok'); return next('C\'est noté.'); }
@@ -108,7 +111,7 @@ export default function BilanSoir() {
   }
   function stop() { clearTimeout(timer.current); a.stop(); go(null); }
 
-  async function store(spoken = false) {
+  async function store() {
     if (busy || !account) return;
     setBusy(true);
     try {
@@ -122,23 +125,22 @@ export default function BilanSoir() {
       const g = goals.find((x) => x.id === goalId);
       if (asideRef.current && g) { await goalMovement(g, await convertBetween(asideRef.current, main, g.currency), day, 'Bilan du soir', account); putAside(null); }
       put([]);
-      if (spoken) await a.say('C\'est enregistré. Bonne nuit !'); else ui.toast('Ta journée est enregistrée');
-      stop();
-    } catch (e) { ui.toast((e as Error).message || 'Enregistrement impossible. Réessaie.', 'err'); } finally { setBusy(false); }
+    } catch (e) { ui.toast((e as Error).message || 'Enregistrement impossible. Réessaie.', 'err'); throw e; } finally { setBusy(false); }
   }
+  const sheet = daySheet(day, noted.map((t) => ({ kind: t.kind as 'income' | 'expense', label: t.label, category: s.categories.find((c) => c.id === t.categoryId)?.name, account: s.accounts.find((x) => x.id === t.accountId)?.name, amount: t.amount, currency: L.accCur(t.accountId), main: L.txMain(t) })), main);
   const i = total(lines, 'income'), e = total(lines, 'expense');
   const has = lines.some((l) => l.keep) || !!aside;
 
   return (
     <div>
       <PageHeader title="Bilan du soir" subtitle={`${ASSISTANT_NAME} te pose quelques questions, et ta journée est notée.`} />
-      <ModeCard id="soir" a={a} onStop={stop} startLabel="Commencer le bilan"
+      <ModeCard id="soir" a={a} sheet={sheet} onStop={stop} startLabel="Commencer le bilan"
         tips={<>
           <li>{ASSISTANT_NAME} pose une question, tu réponds : <b>« taxi 500, manger 1 000 »</b>.</li>
           <li>Rien à dire ? Réponds <b>« rien »</b>.</li>
-          <li>À la fin, il redit tout et te demande avant d'enregistrer.</li>
+          <li>À la fin, ou quand tu dis <b>« c'est tout bon »</b>, il enregistre et redit tout.</li>
         </>}>
-        <p className="text-base font-bold">{step === 'end' ? 'J\'enregistre ?' : step ? ASK[step] : 'Un instant…'}</p>
+        <p className="text-base font-bold">{step === 'end' ? 'Voici ta journée.' : step ? ASK[step] : 'Un instant…'}</p>
         {step && step !== 'end' && <Button className="mt-3 w-full" onClick={() => a.enqueue(() => next())}>Question suivante</Button>}
       </ModeCard>
       {noted.length > 0 && <p className="mb-4 rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-600 dark:bg-white/5 dark:text-slate-300">Déjà noté aujourd'hui : {noted.slice(0, 4).map((t) => `${t.label} ${fmt(t.amount, L.accCur(t.accountId))}`).join(', ')}{noted.length > 4 ? ` et ${noted.length - 4} autres` : ''}.</p>}
@@ -155,7 +157,7 @@ export default function BilanSoir() {
             <div className="mt-4 space-y-3">
               {o.accounts.length ? <Field label="Compte utilisé" hint="Ce que tu dis payé par MoMo va sur ton compte Mobile Money."><Select value={account} options={o.accounts} onChange={(x) => setAcc(x.target.value)} /></Field> : <p className="text-sm">Crée d'abord un compte dans « Mon argent ».</p>}
               {goals.length > 0 && <div className="grid grid-cols-2 gap-3"><Field label="Mis de côté"><MoneyInput value={aside} currency={main} fixedCurrency onChange={putAside} /></Field><Field label="Pour"><Select value={goalId} options={goals.map((g) => ({ value: g.id, label: g.name }))} onChange={(x) => setGoalId(x.target.value)} /></Field></div>}
-              <Button variant="primary" className="h-14 w-full text-base" icon={<Check size={18} />} disabled={!has || busy || !account} onClick={() => a.enqueue(() => store())}>Enregistrer ma journée</Button>
+              <Button variant="primary" className="h-14 w-full text-base" icon={<Check size={18} />} disabled={!has || busy || !account} onClick={() => a.enqueue(async () => { await store(); ui.toast('Ta journée est enregistrée'); stop(); })}>Enregistrer ma journée</Button>
             </div>
           </div>
         )}

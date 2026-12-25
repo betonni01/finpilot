@@ -1,6 +1,5 @@
 /**
- * Mode Crédit client de Pito : « Pito, Awa a pris 1 500 à crédit ». Pito redit, attend « oui », puis note dans le carnet.
- * Sans réponse, la note est gardée « à confirmer » et ne compte pas.
+ * Mode Crédit client de Pito : « Pito, Awa a pris 1 500 à crédit ». Pito note dans le carnet et redit ; « non, 2 000 » corrige.
  */
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -17,7 +16,9 @@ import { deName } from '../engine/spoken';
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { useAttentive } from '../voice/useAttentive';
 import { useDraft } from '../voice/useDraft';
-import { ModeCard } from '../ui/ModeCard';
+import { creditSheet } from '../engine/sheet';
+import { SheetButton } from '../ui/SheetExport';
+import { LastNote, ModeCard } from '../ui/ModeCard';
 import { Badge, Button, Card, cx, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 
 const KINDS: { value: CreditKind; label: string }[] = [{ value: 'take', label: 'A pris à crédit' }, { value: 'pay', label: 'A remboursé' }];
@@ -44,10 +45,14 @@ export default function CreditClient() {
   const owedBy = (b: BookClient[], who?: string) => (who ? b.find((c) => c.key === `${personKey(who)}|${main}`)?.owed ?? 0 : 0);
   const ready = (t: CreditTalk) => !!t.kind && !!t.who && !!(t.amount || t.all);
 
-  const a = useAttentive(hear);
+  const a = useAttentive(hear, { onEnd: async () => {
+    await d.flush();
+    const b = (await fresh()).filter((c) => c.owed > 0), sum = b.reduce((s, c) => s + (c.currency === main ? c.owed : 0), 0);
+    return { say: b.length ? `Carnet enregistré. ${b.length} client${b.length > 1 ? 's te doivent' : ' te doit'} ${fmt(sum, main)}.` : 'Carnet enregistré. Personne ne te doit rien.' };
+  } });
   const d = useDraft<CreditTalk>(a, {
     parse: async (words) => hearCredit(words, { main, ref: today(), people: names(await fresh()) }),
-    ready, fix: (t, v) => ({ ...t, amount: v, all: undefined }), main,
+    ready, extra: ['dueDate'], fix: (t, v) => ({ ...t, amount: v, all: undefined }), main,
     missing: ({ kind, who, amount, all }) => (!kind && !who ? 'Dis par exemple : Awa a pris mille cinq cents à crédit.' : !who ? 'C\'est pour qui ?' : !kind ? `${who} a pris à crédit, ou a remboursé ?` : !amount && !all ? 'Quel montant ?' : 'Redis, s\'il te plaît.'),
     recap, store,
   });
@@ -71,8 +76,10 @@ export default function CreditClient() {
       : `${who} a remboursé ${fmt(r.amount, main)}.`;
     return { say: first + (after > 0 ? ` ${who} te devra ${fmt(after, main)} en tout.` : after === 0 ? ` ${who} ne te devra plus rien.` : ` Attention : c'est ${fmt(-after, main)} de plus que son crédit.`) };
   }
-  async function store(t: CreditTalk, pending: boolean) {
-    for (const r of await build(t)) await save('shopCredits', pending ? { ...r, pending: true } : r, `${r.kind === 'take' ? 'Crédit' : 'Remboursement'} : ${r.who}`);
+  async function store(t: CreditTalk) {
+    const list = await build(t);
+    for (const r of list) await save('shopCredits', r, `${r.kind === 'take' ? 'Crédit' : 'Remboursement'} : ${r.who}`);
+    return async () => { for (const r of list) await remove('shopCredits', r.id, 'Annulé à la voix'); };
   }
   async function answer(q: NonNullable<ReturnType<typeof creditQuestion>>) {
     const b = (await fresh()).filter((c) => c.owed > 0);
@@ -88,10 +95,10 @@ export default function CreditClient() {
     const { before, calls } = splitCalls(heard, WAKE);
     if (before) await d.hear(before);
     for (const c of calls) {
-      if (await d.control(c, 'credit')) continue;
+      if (await d.control(c)) continue;
       const q = creditQuestion(c, names(await fresh()));
-      if (q) { await d.park(); await answer(q); continue; }
-      await d.begin(c);
+      if (q) { await d.flush(); await answer(q); continue; }
+      if (!(await d.begin(c))) return false;
     }
   }
 
@@ -103,11 +110,11 @@ export default function CreditClient() {
   return (
     <div>
       <PageHeader title="Crédit client" subtitle={`${ASSISTANT_NAME} garde la liste de qui te doit quoi.`} />
-      <ModeCard id="credit" a={a} onStop={() => { a.enqueue(d.park); a.stop(); }}
+      <ModeCard id="credit" a={a} onStop={() => { a.enqueue(d.flush); a.stop(); }} sheet={creditSheet(book, ref, main)}
         tips={<>
           <li>Un client prend à crédit : <b>« {ASSISTANT_NAME}, Awa a pris 1 500 à crédit »</b>.</li>
           <li>Il te paie : <b>« {ASSISTANT_NAME}, Awa a payé 500 »</b>.</li>
-          <li>Pour savoir : <b>« {ASSISTANT_NAME}, qui me doit ? »</b></li>
+          <li>Une erreur : <b>« non, 2 000 »</b> ou <b>« {ASSISTANT_NAME}, annule »</b>. Pour savoir : <b>« {ASSISTANT_NAME}, qui me doit ? »</b></li>
         </>}>
         {talk ? (
           <>
@@ -115,11 +122,11 @@ export default function CreditClient() {
             <div className="mt-1 flex justify-between gap-3 text-lg font-extrabold"><span>{talk.kind === 'pay' ? 'A remboursé' : talk.kind === 'take' ? 'A pris à crédit' : 'Je t\'écoute…'}</span>{talk.amount ? <Money v={talk.amount} cur={main} /> : talk.all ? <span>Tout</span> : talk.kind && <span className="text-amber-700 dark:text-amber-400">montant ?</span>}</div>
             {(talk.what || talk.advance || talk.dueDate) && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{[talk.what, talk.advance && `avance ${fmt(talk.advance, main)}`, talk.dueDate && `à payer le ${fmtDate(talk.dueDate, 'long')}`].filter(Boolean).join(' · ')}</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <Button variant="primary" icon={<Check size={16} />} disabled={!ready(talk)} onClick={() => a.enqueue(() => d.yes(false))}>Confirmer</Button>
+              <Button variant="primary" icon={<Check size={16} />} disabled={!ready(talk)} onClick={() => a.enqueue(d.note)}>Noter</Button>
               <Button onClick={() => a.enqueue(d.cancel)}>Annuler</Button>
             </div>
           </>
-        ) : <p className="text-base font-bold">Dis « {ASSISTANT_NAME}, Awa a pris 1 500 à crédit ».</p>}
+        ) : d.last ? <LastNote text={d.last} onCancel={() => a.enqueue(d.cancel)} /> : <p className="text-base font-bold">Dis « {ASSISTANT_NAME}, Awa a pris 1 500 à crédit ».</p>}
       </ModeCard>
 
       {waiting.length > 0 && (
@@ -169,6 +176,7 @@ function ClientSheet({ c, rows, onEdit, onAdd, onClose }: { c: BookClient; rows:
             {(e.shop || e.twice) && <span className="mt-1 flex flex-wrap gap-1">{e.shop && <Badge>Vente du mode Commerce</Badge>}{e.twice && <Badge tone="amber"><AlertTriangle size={12} />Noté deux fois ?</Badge>}</span>}</span>
           <span className={cx('num whitespace-nowrap font-bold', e.kind === 'pay' && 'text-emerald-700 dark:text-emerald-400')}>{e.kind === 'take' ? '+' : '−'} {fmt(e.amount, c.currency)}</span>
         </button></li>))}</ul>
+      <SheetButton doc={creditSheet([c], today(), c.currency)!} className="mt-3 w-full" />
     </Modal>
   );
 }

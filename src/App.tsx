@@ -19,6 +19,8 @@ import { WakeInvite } from './voice/WakeInvite';
 import { ExpiryBanner } from './pages/Abonnement';
 import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
+import { ModeHost, ModePill } from './voice/ModeHost';
+import { MODES } from './engine/modes';
 import { activeProfile, showPicker } from './db/profiles';
 import { scrubAudit } from './db/repo';
 import { Sparkles, Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
@@ -51,14 +53,6 @@ const Journal = lazy(() => import('./pages/Journal'));
 const Aide = lazy(() => import('./pages/Aide'));
 const Suivi = lazy(() => import('./pages/Suivi'));
 const Abonnement = lazy(() => import('./pages/Abonnement'));
-const Commerce = lazy(() => import('./pages/Commerce'));
-const CreditClient = lazy(() => import('./pages/CreditClient'));
-const Reunion = lazy(() => import('./pages/Reunion'));
-const Trajet = lazy(() => import('./pages/Trajet'));
-const Artisan = lazy(() => import('./pages/Artisan'));
-const Marche = lazy(() => import('./pages/Marche'));
-const Evenement = lazy(() => import('./pages/Evenement'));
-const BilanSoir = lazy(() => import('./pages/BilanSoir'));
 const Modes = lazy(() => import('./pages/Modes'));
 const Famille = lazy(() => import('./pages/Famille'));
 
@@ -255,14 +249,7 @@ function Shell() {
               <Route path="/aide" element={<Aide />} />
               <Route path="/parametres" element={<SettingsPage />} />
               <Route path="/abonnement" element={<Abonnement />} />
-              <Route path="/commerce" element={<Commerce />} />
-              <Route path="/credit-client" element={<CreditClient />} />
-              <Route path="/reunion" element={<Reunion />} />
-              <Route path="/trajet" element={<Trajet />} />
-              <Route path="/artisan" element={<Artisan />} />
-              <Route path="/marche" element={<Marche />} />
-              <Route path="/evenement" element={<Evenement />} />
-              <Route path="/bilan-du-soir" element={<BilanSoir />} />
+              {MODES.map((m) => <Route key={m.id} path={m.to} element={null} />)}
               <Route path="/modes" element={<Modes />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
@@ -271,7 +258,9 @@ function Shell() {
             </Routes>
             </div>
           </Suspense>
+          <ModeHost />
         </main>
+        <ModePill />
         <MicButton className="no-print fixed bottom-24 right-7 z-30 hidden h-12 w-12 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg ring-1 ring-slate-200 hover:bg-slate-50 lg:flex dark:bg-slate-800 dark:text-white dark:ring-slate-700" />
         <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/20 hover:bg-brand-700 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
         <div className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">

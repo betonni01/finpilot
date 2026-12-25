@@ -13,9 +13,10 @@ import { addDays, fmtDate, today } from '../engine/date';
 import { fmt } from '../engine/money';
 import { changeDue, defaultWho, findProduct, lineIssues, lineTotal, nextNumber, parseTalk, readCall, splitCalls, sumDay, type ShopItem, type ShopKind, type ShopLine, type ShopPay, type ShopProduct } from '../engine/commerce';
 import { creditCashIn } from '../engine/credit';
-import { modeWanted } from '../engine/modes';
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { beep, useAttentive } from '../voice/useAttentive';
+import { endWanted } from '../engine/modes';
+import { commerceSheet } from '../engine/sheet';
 import { ModeCard, Row } from '../ui/ModeCard';
 import { Badge, Button, Card, cx, Empty, Field, haptic, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 
@@ -47,7 +48,17 @@ export default function Commerce() {
   prodRef.current = products ?? [];
   const show = (l: ShopLine | null) => { curRef.current = l; setCur(l); };
 
-  const a = useAttentive(hear, () => setDay(today()));
+  const a = useAttentive(hear, {
+    onStart: () => setDay(today()),
+    // Des clients parlent autour : sans dire « Pito », seule une fin nommée (« c'est fini pour cette fiche ») ferme la journée.
+    ends: (e, named) => e === 'sure' || (named && !curRef.current),
+    onEnd: async () => {
+      await finish(false);
+      const d = today(), s = sumDay((await db.shopLines.toArray()).filter((l) => l.day === d), await db.shopDays.get(d), creditCashIn(await db.shopCredits.toArray(), d));
+      setDay(d); if (a.visible()) setCount(true);
+      return { say: `Fiche du jour enregistrée. ${s.count} vente${s.count > 1 ? 's' : ''}, ${fmt(s.sales, main)}.${s.purchases ? ` Achats, ${fmt(s.purchases, main)}.` : ''} Compte ta caisse pour voir s'il manque quelque chose.` };
+    },
+  });
   const { say, stop, enqueue } = a;
 
   function arm() {
@@ -93,16 +104,14 @@ export default function Commerce() {
   }
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
-    await add(before);
+    { const e = endWanted(before); if (e && curRef.current) await finish(true); else await add(before); }
     for (const c of calls) {
-      const mode = modeWanted(c);
-      if (mode) { await finish(false); if (mode.id !== 'commerce') a.goMode(mode.id); continue; }
       const call = readCall(c);
       if (call.type === 'open') { await open(call.kind); await add(call.rest); }
       else if (call.type === 'done') await finish(true);
       else if (call.type === 'cancel') await cancel();
       else if (call.type === 'pause') { await finish(false); stop(); ui.toast(`${ASSISTANT_NAME} n'écoute plus`, 'info'); }
-      else { await finish(false); stop(); setCount(true); }
+      else a.finish();
     }
   }
   const finishRef = useRef(finish); finishRef.current = finish;
@@ -123,12 +132,12 @@ export default function Commerce() {
       <PageHeader title="Commerce" subtitle={`${ASSISTANT_NAME} note tes ventes et tes achats pendant que tu parles avec tes clients.`}
         actions={<Button size="sm" icon={<Package size={15} />} onClick={() => setProds(true)}>Mes produits</Button>} />
 
-      <ModeCard id="commerce" a={a} onStop={() => { enqueue(() => finish(false)); stop(); }}
+      <ModeCard id="commerce" a={a} onStop={() => { enqueue(() => finish(false)); stop(); }} sheet={commerceSheet(day, list, sum, main, dayRow?.counted, dayRow?.float ?? 0)}
         note={<>Préviens tes clients que {ASSISTANT_NAME} note la commande.</>}
         tips={<>
           <li>Un acheteur arrive : dis <b>« {ASSISTANT_NAME} »</b>, puis parle avec lui.</li>
           <li>Tu achètes de la marchandise : dis <b>« {ASSISTANT_NAME}, achat »</b>.</li>
-          <li>C'est fini : dis <b>« {ASSISTANT_NAME}, c'est bon »</b>. Le soir : <b>« {ASSISTANT_NAME}, fin de journée »</b>.</li>
+          <li>C'est fini : dis <b>« {ASSISTANT_NAME}, c'est bon »</b>. Le soir : <b>« c'est fini pour aujourd'hui »</b>.</li>
         </>}>
             {cur ? (
               <>

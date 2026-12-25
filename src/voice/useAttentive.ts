@@ -1,12 +1,16 @@
 /**
  * Écoute attentive, commune à tous les modes de Pito : écran allumé, micro coupé pendant que Pito parle,
- * « Pito » en veille ailleurs dans l'app, arrêt seul après 2 h sans un mot ou en quittant l'écran.
+ * arrêt seul après 2 h sans un mot. L'écoute continue quand on change de page (voir ModeHost) et cède le micro
+ * à la conversation avec Pito quand sa feuille est ouverte.
+ * Comprises ici pour tous les modes : changer de mode, Discret, phrase de fin, et ce qui s'adresse à Pito lui-même.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { splitCalls } from '../engine/commerce';
-import { discreetWanted, MODES, type ModeId } from '../engine/modes';
-import { getVoicePrefs, listenAlways, setVoicePrefs, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs, WAKE } from './speech';
+import { discreetWanted, endWanted, forPito, MODES, modeWanted, type End, type ModeId } from '../engine/modes';
+import { ASSISTANT_NAME, getVoicePrefs, listenAlways, setVoicePrefs, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs, WAKE } from './speech';
+import { ModeCtx, release, setEnded, setLiveMode, takeOver } from './running';
+import { useVoice } from './VoiceAssistant';
 import { voiceLockOn } from './voiceprint';
 import { haptic, useUI } from '../ui/ui';
 
@@ -26,12 +30,27 @@ export interface Attentive {
   /** Pito parle, puis réécoute ; la promesse finit quand il a fini de parler */ say: (text: string) => Promise<void>;
   /** Traite les phrases l'une après l'autre, dans l'ordre où elles ont été dites. */ enqueue: (f: () => Promise<void> | void) => void;
   /** écoute en cours (à lire dans une fonction différée) */ isOn: () => boolean;
-  /** « Seulement ma voix » est activé : la voix seule ne suffit pas pour enregistrer */ locked: () => boolean;
+  /** « Seulement ma voix » est activé : une fiche qui change les comptes se termine en touchant l'écran */ locked: () => boolean;
   goMode: (id: ModeId) => void;
+  /** l'écran du mode est affiché */ visible: () => boolean;
+  /** Termine la fiche, comme à la voix. */ finish: () => void;
 }
+/** Fin d'une fiche : ce que Pito dit ; done faux si la fiche n'est pas terminée (il manque un geste) ; empty : rien à enregistrer. */
+export interface Close { say: string; done?: boolean; empty?: boolean }
+export interface AttentiveDef {
+  onStart?: () => void;
+  /** Enregistre et ferme la fiche. */ onEnd: () => Promise<Close>;
+  /** La phrase de fin compte-t-elle maintenant ? named : dite après « Pito ». */ ends?: (e: End, named: boolean) => boolean;
+}
+/** « C'est fini » tout court ne compte qu'après « Pito » : autour du téléphone, tout le monde le dit. */
+const ENDS = (e: End, named: boolean) => named || e !== 'short';
 
-/** onHeard est toujours la dernière version donnée. */
-export function useAttentive(onHeard: (t: string) => Promise<void> | void, onStart?: () => void): Attentive {
+/** onHeard est toujours la dernière version donnée ; il répond faux quand la phrase n'est pas pour ce mode. */
+export function useAttentive(onHeard: (t: string) => Promise<boolean | void>, def: AttentiveDef): Attentive {
+  const { id: self, visible } = useContext(ModeCtx);
+  const pito = useVoice();
+  const seen = useRef(visible); seen.current = visible;
+  const busy = useRef(pito.opened); busy.current = pito.opened;
   const ui = useUI();
   const nav = useNavigate();
   const loc = useLocation();
@@ -44,28 +63,30 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
   const onRef = useRef(false);
   const run = useRef(0);
   const starts = useRef(0);
-  const discreetRef = useRef<(t: string) => Promise<boolean>>(async () => false);
+  const hearAll = useRef<(t: string) => Promise<void>>(async () => {});
   const talking = useRef(false);
   const lastHeard = useRef(Date.now());
   const chain = useRef<Promise<void>>(Promise.resolve());
   const hearRef = useRef(onHeard); hearRef.current = onHeard;
-  const startRef = useRef(onStart); startRef.current = onStart;
+  const defRef = useRef(def); defRef.current = def;
 
   const mute = useCallback(() => { run.current++; listener.current?.abort(); listener.current = null; setLive(false); setPartial(''); }, []);
+  const stopRef = useRef<() => void>(() => {});
   const stop = useCallback(() => {
     if (!onRef.current) return;
-    onRef.current = false; setOn(false); mute(); stopSpeaking();
+    onRef.current = false; setOn(false); mute(); stopSpeaking(); release(stopRef.current);
     window.dispatchEvent(new CustomEvent('finpilot-wake-pause', { detail: false }));
   }, [mute]);
+  stopRef.current = stop;
   const enqueue = useCallback((f: () => Promise<void> | void) => { chain.current = chain.current.then(f).catch(() => ui.toast('Cette phrase n\'a pas pu être notée.', 'err')); }, [ui]);
   const listenNow = useCallback(() => {
-    if (!onRef.current || talking.current || !prefs.current || document.visibilityState !== 'visible') return;
+    if (!onRef.current || talking.current || busy.current || !prefs.current || document.visibilityState !== 'visible') return;
     listener.current?.abort();
     const mine = ++run.current;
     listener.current = listenAlways(prefs.current, {
-      onText: (t) => { if (mine !== run.current) return; lastHeard.current = Date.now(); setPartial(''); enqueue(async () => { if (!(await discreetRef.current(t))) await hearRef.current(t); }); },
+      onText: (t) => { if (mine !== run.current) return; lastHeard.current = Date.now(); setPartial(''); enqueue(() => hearAll.current(t)); },
       onPartial: (t) => { if (mine === run.current) setPartial(t); },
-      onLive: (v) => { if (mine === run.current) setLive(v); },
+      onLive: (v) => { if (mine === run.current) { setLive(v); setLiveMode(stopRef.current, v); } },
       onFatal: (why) => {
         if (mine !== run.current) return;
         stop();
@@ -75,7 +96,7 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
   }, [enqueue, stop, ui]);
 
   const say = useCallback(async (text: string) => {
-    if (!prefs.current?.speak || !onRef.current) return;
+    if (!prefs.current?.speak || !onRef.current || busy.current) return;
     mute(); // Pito ne doit pas s'entendre lui-même
     const mine = run.current; talking.current = true;
     await speak(toSpoken([text]), prefs.current).catch(() => {});
@@ -84,13 +105,32 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
     if (onRef.current) setTimeout(() => { if (mine === run.current) listenNow(); }, 250);
   }, [listenNow, mute]);
 
-  /** « Pito, mode discret » marche dans tous les modes. */
-  discreetRef.current = async (t) => {
-    const want = splitCalls(t, WAKE).calls.map(discreetWanted).find((v) => v !== null);
-    if (want === undefined) return false;
-    await setVoicePrefs({ discreet: want });
-    await say(want ? 'D\'accord. Je ne dis plus tes montants à voix haute.' : 'Je dis de nouveau les montants.');
-    return true;
+  /** La fiche est enregistrée, Pito le dit, puis l'écoute s'arrête. */
+  async function finish() {
+    const r = await defRef.current.onEnd();
+    if (r.done === false) { await say(r.say); return; }
+    const name = MODES.find((m) => m.id === self)!.label;
+    if (!r.empty) ui.toast(`${name} : fiche enregistrée`);
+    await say(r.say);
+    const away = !seen.current;
+    stop();
+    if (away && !r.empty) setEnded({ id: self, text: `${name} : fiche enregistrée`, at: Date.now() });
+  }
+  hearAll.current = async (t) => {
+    const { before, calls } = splitCalls(t, WAKE);
+    const ends = (said: string, named: boolean) => { const e = endWanted(said); return !!e && (defRef.current.ends ?? ENDS)(e, named); };
+    if (before) { if (ends(before, false)) return finish(); await hearRef.current(before); }
+    for (const c of calls) {
+      if (!onRef.current) return;
+      const quiet = discreetWanted(c), mode = modeWanted(c);
+      if (quiet !== null) {
+        await setVoicePrefs({ discreet: quiet });
+        await say(quiet ? 'D\'accord. Je ne dis plus tes montants à voix haute.' : 'Je dis de nouveau les montants.');
+      } else if (mode) { goMode(mode.id); if (mode.id !== self) return; }
+      else if (ends(c, true)) return finish();
+      else if (forPito(c, !seen.current)) { pito.open(c); return; }
+      else if ((await hearRef.current(`${ASSISTANT_NAME}, ${c}`)) === false && c && !seen.current) { pito.open(c); return; }
+    }
   };
 
   const start = useCallback(async () => {
@@ -99,20 +139,21 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
     onRef.current = true; talking.current = false;
     [prefs.current, lock.current] = await Promise.all([getVoicePrefs(), voiceLockOn().catch(() => false)]);
     if (!onRef.current || mine !== starts.current) return;
+    takeOver({ id: self, live: false, stop: stopRef.current });
     setOn(true); lastHeard.current = Date.now();
     window.dispatchEvent(new CustomEvent('finpilot-wake-pause', { detail: true }));
     haptic('ok'); beep();
-    startRef.current?.();
+    defRef.current.onStart?.();
     setTimeout(listenNow, 350);
-  }, [listenNow]);
+  }, [listenNow, self]);
 
-  const goMode = useCallback((id: ModeId) => { nav(MODES.find((m) => m.id === id)!.to, { state: { listen: onRef.current } }); }, [nav]);
+  const goMode = useCallback((id: ModeId) => { nav(MODES.find((m) => m.id === id)!.to, id === self ? undefined : { state: { listen: onRef.current } }); }, [nav, self]);
   // Changement de mode à la voix : le nouvel écran reprend l'écoute.
   useEffect(() => {
-    if (!(loc.state as { listen?: boolean } | null)?.listen) return;
+    if (!(loc.state as { listen?: boolean } | null)?.listen || loc.pathname !== MODES.find((m) => m.id === self)!.to) return;
     nav(loc.pathname, { replace: true, state: null });
     void start();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loc.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!on) return;
@@ -128,8 +169,14 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
     return () => { gone = true; wl?.release().catch(() => {}); document.removeEventListener('visibilitychange', vis); clearInterval(t); };
   }, [on, listenNow, mute, stop]);
   useEffect(() => () => stop(), [stop]);
+  // La feuille de Pito est ouverte : il a le micro. À la fermeture, le mode reprend.
+  useEffect(() => {
+    if (!on) return;
+    if (pito.opened) { mute(); talking.current = false; return; }
+    const t = setTimeout(listenNow, 400); return () => clearTimeout(t);
+  }, [pito.opened]); // eslint-disable-line react-hooks/exhaustive-deps
   // Bouton « Arrêter » de la notification dans l'appli Android
   useEffect(() => { window.addEventListener('finpilot-listen-stop', stop); return () => window.removeEventListener('finpilot-listen-stop', stop); }, [stop]);
 
-  return { on, live, partial, start, stop, say, enqueue, isOn: () => onRef.current, locked: () => lock.current, goMode };
+  return { on, live, partial, start, stop, say, enqueue, isOn: () => onRef.current, locked: () => lock.current, goMode, visible: () => seen.current, finish: () => enqueue(finish) };
 }

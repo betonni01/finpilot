@@ -52,6 +52,8 @@ export function parseCredit(said: string, ctx: { main: string; ref: DStr; people
   if (past && /\bhier\b|il y a/.test(past.text)) { out.day = past.date; t = t.replace(past.text, ' '); }
   const date = findDate(t, ctx.ref);
   if (date) { if (date.date > ctx.ref) out.dueDate = date.date; t = t.replace(date.text, ' '); }
+  // « à payer vendredi » est une promesse, pas « a payé »
+  if (out.dueDate) t = t.replace(/\ba (?:payer|rembourser|regler|rendre)\b/, ' ');
   t = t.replace(MOMO, ' ').replace(/\s+/g, ' ').trim();
 
   const paidAt = t.search(PAID), tookAt = t.search(TOOK);

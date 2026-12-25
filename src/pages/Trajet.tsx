@@ -12,6 +12,7 @@ import { parseTrips, sumTrips, tripQuestion, type TripRow, type TripTalk } from 
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { useAttentive } from '../voice/useAttentive';
 import { useQuick } from '../voice/useDraft';
+import { tripsSheet } from '../engine/sheet';
 import { ModeCard, Row } from '../ui/ModeCard';
 import { Badge, Button, Card, cx, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 
@@ -31,7 +32,7 @@ export default function Trajet() {
   const isToday = day === today();
 
   // ---------------------------------------------------------------- écoute
-  const a = useAttentive(hear, () => setDay(today()));
+  const a = useAttentive(hear, { onStart: () => setDay(today()), onEnd: async () => { q.close(); return { say: `Fiche enregistrée. ${await totalText()}` }; } });
   const q = useQuick<TripTalk>(a, {
     parse: (words) => parseTrips(words.join(', '), { main }).filter((x) => x.amount !== 0),
     missing: (l) => { const m = l.find((x) => x.amount == null); return m ? `${m.label}, combien ?` : null; },
@@ -39,22 +40,23 @@ export default function Trajet() {
   });
   async function note(l: TripTalk[]) {
     const d = today(); setDay(d);
-    const rows: TripRow[] = l.map((x) => ({ id: uid(), day: d, at: nowIso(), kind: x.kind, label: x.label, qty: x.qty, amount: x.amount!, currency: main, pay: x.pay, ...(a.locked() ? { pending: true } : {}) }));
+    const rows: TripRow[] = l.map((x) => ({ id: uid(), day: d, at: nowIso(), kind: x.kind, label: x.label, qty: x.qty, amount: x.amount!, currency: main, pay: x.pay }));
     for (const r of rows) await save('trips', r, `${r.kind === 'ride' ? 'Course' : 'Dépense'} : ${r.label}`);
     const s = sumTrips(dayRows(await db.trips.toArray(), d));
-    return { ids: rows.map((r) => r.id), say: `${rows.map((r) => `${r.label}, ${fmt(r.amount, main)}`).join('. ')}. ${a.locked() ? 'À confirmer à l\'arrêt.' : `Noté. ${profitText(s.profit, main)}.`}` };
+    return { ids: rows.map((r) => r.id), say: `${rows.map((r) => `${r.label}, ${fmt(r.amount, main)}`).join('. ')}. Noté. ${profitText(s.profit, main)}.` };
   }
-  async function total() {
+  async function totalText() {
     const s = sumTrips(dayRows(await db.trips.toArray(), today()));
-    await a.say(`${s.count} course${s.count > 1 ? 's' : ''}, ${fmt(s.rides, main)}. Dépenses, ${fmt(s.costs, main)}. ${s.profit < 0 ? `Tu perds ${fmt(-s.profit, main)}.` : `Ton vrai bénéfice : ${fmt(s.profit, main)}.`}`);
+    return `${s.count} course${s.count > 1 ? 's' : ''}, ${fmt(s.rides, main)}. Dépenses, ${fmt(s.costs, main)}. ${s.profit < 0 ? `Tu perds ${fmt(-s.profit, main)}.` : `Ton vrai bénéfice : ${fmt(s.profit, main)}.`}`;
   }
+  const total = async () => a.say(await totalText());
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
     if (before) { if (q.isOpen() && tripQuestion(before)) { q.close(); await total(); } else await q.add(before); }
     for (const c of calls) {
-      if (await q.control(c, 'trajet')) continue;
+      if (await q.control(c)) continue;
       if (tripQuestion(c)) { q.close(); await total(); continue; }
-      await q.begin(c);
+      if (!(await q.begin(c))) return false;
     }
   }
 
@@ -64,7 +66,7 @@ export default function Trajet() {
   return (
     <div>
       <PageHeader title="Trajet" subtitle={`Zém ou taxi : dis tes courses et tes dépenses, ${ASSISTANT_NAME} calcule ton vrai bénéfice.`} />
-      <ModeCard id="trajet" a={a} onStop={() => { q.close(); a.stop(); }}
+      <ModeCard id="trajet" a={a} onStop={() => { q.close(); a.stop(); }} sheet={tripsSheet(day, list, main)}
         note="Démarre avant de partir, téléphone fixé. Ne touche pas l'écran en roulant."
         tips={<>
           <li>Après une course : <b>« {ASSISTANT_NAME}, course de 500 »</b>.</li>

@@ -44,7 +44,7 @@ describe('Crédit client : ce que dit le commerçant', () => {
     ["Awa m'a donné 500 francs", 'pay | Awa | 500'],
     ['Awa a pris un pagne 5000 et elle a payé 2000', 'take | Awa | 5000 | Pagne | avance 2000'],
     ['hier Koffi a pris 800 à crédit', 'take | Koffi | 800 | 2026-12-24'],
-    ['Awa a pris 1500 elle va payer demain', 'take | Awa | 1500 | 2026-12-26'],
+    ['Awa a pris 1500 elle va payer demain', 'take | Awa | 1500 | 2026-12-26'], ['Awa a pris 1500 à payer demain', 'take | Awa | 1500 | 2026-12-26'],
     ['mon voisin Serge a pris une bouteille d\'huile 1200 à crédit', 'take | Serge | 1200 | Huile (bouteille)'],
     ['a pris 1500 à crédit', 'take | ? | 1500'],
     ['Awa a pris du savon à crédit', 'take | Awa | ? | Savon'],

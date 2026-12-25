@@ -204,14 +204,17 @@ export function MoneyInput({ value, onChange, currency, placeholder, autoFocus, 
 export const currencyOptions = Object.entries(CURRENCIES).map(([k, v]) => ({ value: k, label: `${k} · ${v.name}` }));
 
 // ---------------------------------------------------------------- Modale
+/** Vrai dans un écran gardé vivant mais pas affiché : ses fiches ne doivent pas s'ouvrir par-dessus un autre. */
+export const ScreenHidden = createContext(false);
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const hidden = useContext(ScreenHidden);
   useEffect(() => {
-    if (!open) return;
+    if (!open || hidden) return;
     const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [open, onClose]);
-  if (!open) return null;
+  }, [open, onClose, hidden]);
+  if (!open || hidden) return null;
   // Rendue au niveau de la page : un écran animé (.anim-page) ne doit pas enfermer la fiche sous la barre du bas.
   return createPortal(
     <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">

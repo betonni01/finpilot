@@ -1,6 +1,6 @@
 /**
  * Mode Réunion de tontine : Pito appelle chaque membre, note qui est là et qui a payé, puis lit le résumé à tous.
- * Rien n'entre dans la tontine avant que l'organisateur touche « Enregistrer » : dans une réunion, n'importe qui peut dire « oui ».
+ * Les versements entrent dans la tontine à la fin (« Pito, c'est fini » ou « Enregistrer »), pas au fil des réponses.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -14,11 +14,13 @@ import { fmtDate, today } from '../engine/date';
 import { fmt } from '../engine/money';
 import { pendingOccurrences } from '../engine/recurrence';
 import { splitCalls } from '../engine/commerce';
-import { modeWanted, readControl } from '../engine/modes';
+import { meetingSheet } from '../engine/sheet';
+import { readControl } from '../engine/modes';
 import { beneficiary, findMember, meetingLines, paidFor, parseAnswer, rollOrder, rounds, sumMeeting, type Mark, type Meeting } from '../engine/meeting';
 import { norm } from '../engine/voice';
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
 import { useAttentive } from '../voice/useAttentive';
+import { SheetModal } from '../ui/SheetExport';
 import { ModeCard } from '../ui/ModeCard';
 import { Badge, Button, Card, cx, Empty, Field, haptic, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 import type { Cotisation, CotisPayment, Participant } from '../engine/types';
@@ -57,6 +59,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   const [part, setPart] = useState<Participant | null>(null);
   const [saving, setSaving] = useState(false);
   const [readOut, setReadOut] = useState(false);
+  const [out, setOut] = useState<Meeting | null>(null);
   const isMe = (p: Participant) => p.id === c.myParticipantId || norm(p.name) === 'moi';
   const left = (pid: string) => Math.max(0, c.amount - paidFor(pays, c, pid, period));
 
@@ -77,7 +80,20 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   const timer = useRef<number>();
   const [roll, setRoll] = useState(false);
   const setWho = (id: string | null) => { who.current = id; setCalling(id); };
-  const a = useAttentive(hear, () => { passed.current = new Set(); setRoll(true); });
+  const a = useAttentive(hear, {
+    onStart: () => { passed.current = new Set(); setRoll(true); },
+    // Pendant l'appel, tout le monde parle : une fin sans « Pito » doit être nommée.
+    ends: (e, named) => named || e === 'sure',
+    onEnd: async () => {
+      clearTimeout(timer.current); turnNo.current++; setWho(null);
+      const m = await openMeeting();
+      if (!m) return { empty: true, say: 'Rien n\'est noté pour cette réunion.' };
+      const lines = meetingLines(m, c, pays, s.settings.userName).join(' ');
+      if (a.locked()) return { done: false, say: `${lines} Pour garder ces versements, touche Enregistrer.` };
+      await store();
+      return { say: `Réunion enregistrée. ${lines}` };
+    },
+  });
   // L'appel commence quand l'écoute est lancée et que les notes sont chargées.
   useEffect(() => { if (roll && a.on && meetings) { setRoll(false); a.enqueue(() => next('')); } }, [roll, a.on, meetings]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -111,7 +127,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   async function summary(before = '') {
     const m = { marks: (await openMeeting())?.marks ?? {}, period };
     setReadOut(true);
-    await a.say([before, ...meetingLines(m, c, pays, s.settings.userName), 'Pour garder ces versements, touche Enregistrer.'].filter(Boolean).join(' '));
+    await a.say([before, ...meetingLines(m, c, pays, s.settings.userName), a.locked() ? 'Pour garder ces versements, touche Enregistrer.' : 'Pour enregistrer, dis : Pito, c\'est fini.'].filter(Boolean).join(' '));
   }
   async function answer(text: string, pid: string, called: boolean): Promise<boolean> {
     const p = c.participants.find((x) => x.id === pid)!;
@@ -130,12 +146,12 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
     for (const c1 of calls) {
-      const mode = modeWanted(c1), ctl = readControl(c1);
-      if (mode) { if (mode.id !== 'reunion') a.goMode(mode.id); return; }
+      const ctl = readControl(c1);
       if (ctl === 'pause') { stop(); return; }
-      if (/\b(?:resume|bilan|total|fini)\b/.test(norm(c1))) { clearTimeout(timer.current); setWho(null); await summary(); return; }
+      if (/\b(?:resume|bilan|total)\b/.test(norm(c1))) { clearTimeout(timer.current); setWho(null); await summary(); return; }
       if (/\b(?:appel|reprends|continue)\b/.test(norm(c1))) { passed.current = new Set(); await next(''); return; }
       if (await talk(c1)) return;
+      if (c1) return false;
     }
     if (before) await talk(before);
   }
@@ -154,7 +170,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   async function store() {
     if (saving) return;
     const m = await openMeeting(); if (!m) return;
-    stop(); setSaving(true);
+    setSaving(true);
     try {
       const day = today();
       for (const p of order) {
@@ -177,8 +193,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
       await save('meetings', { ...m, status: 'saved' as const }, `Réunion : ${c.name}`);
       if (c.shareId) await publishCotisation(c, { notify: true }).catch(() => ui.toast('Versements enregistrés. Le suivi en ligne n\'a pas pu être mis à jour.', 'err'));
       setChosen(null); setReadOut(false);
-      ui.toast('Réunion enregistrée. Les versements sont dans la tontine.');
-    } catch (e) { ui.toast((e as Error).message || 'La réunion n\'a pas pu être enregistrée. Réessaie.', 'err'); } finally { setSaving(false); }
+    } catch (e) { ui.toast((e as Error).message || 'La réunion n\'a pas pu être enregistrée. Réessaie.', 'err'); throw e; } finally { setSaving(false); }
   }
   async function drop() {
     if (!meeting || !(await ui.confirm({ title: 'Effacer cette réunion ?', text: 'Les réponses notées aujourd\'hui seront perdues. Les versements déjà dans la tontine ne changent pas.', danger: true, confirmLabel: 'Effacer' }))) return;
@@ -189,12 +204,12 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   return (
     <div>
       <PageHeader title="Réunion de tontine" subtitle={`${ASSISTANT_NAME} fait l'appel, note qui a payé, puis lit le résumé à tous.`} />
-      <ModeCard id="reunion" a={a} onStop={stop} startLabel={meeting ? 'Reprendre l\'appel' : 'Commencer l\'appel'}
+      <ModeCard id="reunion" a={a} onStop={stop} sheet={meetingSheet(meeting, c, pays)} startLabel={meeting ? 'Reprendre l\'appel' : 'Commencer l\'appel'}
         note={`Pose le téléphone au milieu. Préviens les membres que ${ASSISTANT_NAME} écoute.`}
         tips={<>
           <li>{ASSISTANT_NAME} appelle chaque membre. On répond <b>« oui »</b>, <b>« 2 000 »</b>, <b>« pas encore »</b> ou <b>« absent »</b>.</li>
           <li>À tout moment : <b>« Koffi a payé 5 000 »</b>.</li>
-          <li>Pour finir : <b>« {ASSISTANT_NAME}, le résumé »</b>, puis touche <b>Enregistrer</b>.</li>
+          <li>Pour entendre le résumé : <b>« {ASSISTANT_NAME}, le résumé »</b>. Pour enregistrer : <b>« {ASSISTANT_NAME}, c'est fini »</b>.</li>
         </>}>
         {now ? (
           <>
@@ -242,12 +257,13 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
       {meeting && (
         <Card title="Résumé" className="mb-4">
           <div className="space-y-1 text-sm">{meetingLines({ marks, period }, c, pays, s.settings.userName).map((l) => <p key={l}>{l}</p>)}</div>
-          <Button variant="primary" className="mt-4 h-14 w-full text-base" icon={<Check size={18} />} disabled={saving} onClick={() => void store()}>{saving ? 'Enregistrement…' : 'Enregistrer la réunion'}</Button>
+          <Button variant="primary" className="mt-4 h-14 w-full text-base" icon={<Check size={18} />} disabled={saving} onClick={() => { stop(); void store().then(() => ui.toast('Réunion enregistrée. Les versements sont dans la tontine.')).catch(() => {}); }}>{saving ? 'Enregistrement…' : 'Enregistrer la réunion'}</Button>
           <div className="mt-2 grid grid-cols-2 gap-2">{a.on && <Button icon={<Volume2 size={16} />} onClick={() => a.enqueue(() => { clearTimeout(timer.current); setWho(null); return summary(); })}>Lire à tous</Button>}<Button variant="ghost" onClick={() => void drop()}>Effacer</Button></div>
-          <p className="mt-2 text-xs text-slate-500">Les versements entrent dans la tontine seulement quand tu touches Enregistrer.{c.shareId ? ' Les membres qui suivent la tontine seront prévenus.' : ''}</p>
+          <p className="mt-2 text-xs text-slate-500">Les versements entrent dans la tontine quand tu enregistres la réunion.{c.shareId ? ' Les membres qui suivent la tontine seront prévenus.' : ''}</p>
         </Card>
       )}
-      {past.length > 0 && <Card title="Réunions passées"><ul className="space-y-2 text-sm">{past.slice(0, 6).map((m) => { const v = Object.values(m.marks); return <li key={m.id} className="flex justify-between gap-3"><span className="flex items-center gap-2"><Megaphone size={15} className="text-slate-500" />{fmtDate(m.day, 'long')}<span className="text-slate-500">{v.filter((k) => k.here).length} présents</span></span><Money v={v.reduce((t, k) => t + (k.amount ?? 0), 0)} cur={c.currency} /></li>; })}</ul></Card>}
+      {past.length > 0 && <Card title="Réunions passées" subtitle="Touche une réunion pour l'exporter."><ul className="space-y-2 text-sm">{past.slice(0, 6).map((m) => { const v = Object.values(m.marks); return <li key={m.id}><button className="flex w-full justify-between gap-3 py-1 text-left" onClick={() => setOut(m)}><span className="flex items-center gap-2"><Megaphone size={15} className="text-slate-500" />{fmtDate(m.day, 'long')}<span className="text-slate-500">{v.filter((k) => k.here).length} présents</span></span><Money v={v.reduce((t, k) => t + (k.amount ?? 0), 0)} cur={c.currency} /></button></li>; })}</ul></Card>}
+      {out && <SheetModal doc={meetingSheet(out, c, pays.filter((x) => !x.id.startsWith(`${out.id}|`) && !(out.booked && x.participantId === c.myParticipantId && x.period === out.period && x.date === out.day)))!} onClose={() => setOut(null)} />}
       {part && <PartForm p={part} due={left(part.id)} currency={c.currency} was={marks[part.id]?.amount ?? null} onClose={() => setPart(null)} onOk={(v) => { void mark(part.id, { here: marks[part.id]?.here ?? true, amount: v }); setPart(null); }} />}
     </div>
   );

@@ -481,6 +481,7 @@ export type Routed = { flow?: FlowState; intent?: VoiceIntent; /** fait tout de 
 
 /** Ce qui touche au code, à l'argent réel ou à l'effacement total reste à faire de ses mains : Pito ouvre la bonne page. */
 const HAND: [RegExp, string, string][] = [
+  [/^(?:(?:passe|mets? toi|active[rz]?|lance[rz]?|ouvre|demarre)(?: toi)? (?:en |le |au )?)?(?:mode|option) (?:commerce|vente|marche)\b/, '/commerce', 'Voici le mode Commerce. Touche « Démarrer », puis dis mon nom à chaque acheteur.'],
   [/^(?:supprime[rz]?|efface[rz]?|ferme[rz]? definitivement)(?: moi)? (?:tout\b|toutes? (?:mes |les )?donnees|mes donnees|mon compte$|le compte finpilot|mon compte (?:finpilot|en ligne))/, '/parametres?tab=securite', 'Effacer ton compte ou toutes tes données est définitif. Je t\'ouvre la page, mais c\'est à toi de le faire à la main, avec ton code.'],
   [/^(?:change[rz]?|modifie[rz]?)\b.*\b(?:code|mot de passe|empreinte)\b/, '/parametres?tab=securite', 'Ton code et ton mot de passe ne se disent pas à voix haute. Je t\'ouvre la page pour le changer.'],
   [/^(?:active[rz]?|prends|prendre|achete[rz]?|paye[rz]?|passe[rz]?|change[rz]?|renouvelle|renouveler)\b.*\b(?:formule|abonnement finpilot|mon abonnement|essentiel|premium|pro)\b/, '/abonnement', 'Le paiement d\'une formule se fait à la main. Je t\'ouvre la page.'],

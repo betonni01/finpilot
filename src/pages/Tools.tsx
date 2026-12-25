@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Scale, ChevronRight, Users, House, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, Cloud, History } from 'lucide-react';
+import { Scale, ChevronRight, Users, House, Target, LineChart, HandCoins, Mic, CalendarDays, PieChart, FileText, Calculator, FolderKanban, Cloud, History, Store } from 'lucide-react';
 import { cx } from '../ui/ui';
 import { AffordSheet } from '../ui/Afford';
 import { upgradeFor, usePlan, type Feature } from '../plan';
@@ -8,6 +8,7 @@ import { upgradeFor, usePlan, type Feature } from '../plan';
 type Tool = { to: string; icon: ReactNode; title: string; text: string; tone: 'gold' | 'green' | 'grey'; need?: Feature };
 // Chaque outil est présenté par ce qu'il apporte : c'est la vitrine des fonctions de FINPILOT.
 const TOOLS: Tool[] = [
+  { to: '/commerce', icon: <Store size={20} />, title: 'Commerce', text: 'Pito note tes ventes', tone: 'gold' },
   { to: '/famille', icon: <House size={20} />, title: 'Famille', text: 'Le budget de la maison', tone: 'gold', need: 'family' },
   { to: '/cotisations', icon: <Users size={20} />, title: 'Tontines', text: 'Qui a payé, à qui le tour', tone: 'gold' },
   { to: '/epargne', icon: <Target size={20} />, title: 'Épargne', text: 'Mettre de côté pas à pas', tone: 'gold' },

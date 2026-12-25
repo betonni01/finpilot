@@ -126,7 +126,7 @@ function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
 
 // ------------------------------------------------------------------ réveil par le nom
 /** Façons dont la dictée écrit « Pito ». */
-const WAKE = /\b(?:pito|pitot|pitto|pitau|pitaud|piteau|pitos|pitou|pitho|pithot|bito|bitot|petto)\b/;
+export const WAKE = /\b(?:pito|pitot|pitto|pitau|pitaud|piteau|pitos|pitou|pitho|pithot|bito|bitot|petto)\b/;
 const normW = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}' ]/gu, ' ').replace(/\s+/g, ' ').trim();
 /** Si la phrase contient le nom de l'assistant : ce qui est dit après (« Pito, ouvre mon argent » → « ouvre mon argent »), sinon null. */
 export function wakeAfter(heard: string): string | null {
@@ -193,7 +193,13 @@ export function listenForWake(onWake: (after: string) => void, onFatal: (msg: st
  * et seuls les courts passages de voix (moins de 7 s) sont transcrits sur l'appareil pour y chercher « Pito ».
  */
 export function listenForWakeLocal(prefs: VoicePrefs, onWake: (after: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void): Listener {
-  let stopped = false, busy = false;
+  const l: Listener = hearLocal(prefs, (t) => { const after = wakeAfter(t); if (after !== null) { l.stop(); onWake(cleanTranscript(after)); } }, onFatal, onLive);
+  return l;
+}
+/** Micro ouvert en continu, transcrit sur l'appareil par courts passages. waiting = passages gardés pendant qu'un autre est transcrit. */
+function hearLocal(prefs: VoicePrefs, onText: (t: string) => void, onFatal: (msg: string) => void, onLive?: (live: boolean) => void, waiting = 0): Listener {
+  let stopped = false, busy = 0;
+  let chain: Promise<void> = Promise.resolve();
   let stream: MediaStream | null = null; let ctx: AudioContext | null = null; let node: ScriptProcessorNode | null = null;
   const end = () => { if (stopped) return; stopped = true; onLive?.(false); try { node?.disconnect(); } catch { /* */ } stream?.getTracks().forEach((t) => t.stop()); ctx?.close().catch(() => {}); };
   (async () => {
@@ -226,17 +232,15 @@ export function listenForWakeLocal(prefs: VoicePrefs, onWake: (after: string) =>
         const ms = (segLen / rate) * 1000;
         if (quiet > 700 || ms > 7000) {
           const parts = seg; seg = null;
-          if (ms < 450 || busy) return;
-          busy = true;
+          if (ms < 450 || busy > waiting) return;
+          busy++;
           const all = new Float32Array(segLen); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
           const step = rate / 16000; const out = new Float32Array(Math.floor(all.length / step));
           for (let i = 0; i < out.length; i++) out[i] = all[Math.floor(i * step)];
-          transcribe(out).then((t) => {
-            busy = false;
-            if (stopped) return;
-            const after = wakeAfter(t);
-            if (after !== null) { end(); onWake(cleanTranscript(after)); }
-          }).catch(() => { busy = false; });
+          chain = chain.then(() => (stopped ? '' : transcribe(out))).then((t) => {
+            busy--;
+            if (!stopped && t) onText(t);
+          }).catch(() => { busy--; });
         }
       };
       src.connect(node); node.connect(ctx.destination);
@@ -260,6 +264,60 @@ export function startWake(prefs: VoicePrefs, onWake: (after: string) => void, on
     onFatal(why);
   }, onLive);
   return { stop: () => cur.stop(), abort: () => cur.abort() };
+}
+
+/**
+ * Écoute continue (mode Commerce) : rend chaque phrase entendue jusqu'à l'arrêt. Le silence n'est pas une erreur.
+ * onFatal : 'not-allowed', 'audio-capture', 'network' ou 'local'.
+ */
+export function listenAlways(prefs: VoicePrefs, h: { onText: (t: string) => void; onPartial?: (t: string) => void; onFatal: (msg: string) => void; onLive?: (live: boolean) => void }): Listener {
+  const C = SRClass();
+  const local = prefs.engine !== 'browser' && localSttSupported();
+  const onDevice = () => hearLocal(prefs, (t) => { const c = cleanTranscript(t); if (c) h.onText(c); }, h.onFatal, h.onLive, 3);
+  if (local && (browserBroken || !C || prefs.engine === 'local')) return onDevice();
+  if (!C) { h.onFatal('service-not-allowed'); return { stop: () => {}, abort: () => {} }; }
+  let stopped = false, fails = 0, heardOnce = false;
+  let r: SR = null; let other: Listener | null = null;
+  let restart: ReturnType<typeof setTimeout> | undefined;
+  const run = () => {
+    if (stopped) return;
+    const rec = new C(); r = rec;
+    const settled = track(rec);
+    rec.lang = 'fr-FR'; rec.continuous = !isAndroid(); rec.interimResults = true; rec.maxAlternatives = 3;
+    let interim = '';
+    const give = (t: string) => { const c = cleanTranscript(t); if (c && !stopped) h.onText(c); };
+    rec.onstart = () => { if (!stopped) h.onLive?.(true); };
+    rec.onresult = (e: SR) => {
+      if (stopped) return;
+      fails = 0; heardOnce = true; interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        const alts = Array.from({ length: Math.min(3, res.length ?? 1) }, (_, k) => String(res[k]?.transcript ?? ''));
+        // Le nom de l'assistant compte même s'il n'est que dans la 2e ou la 3e proposition.
+        const best = alts.find((a) => WAKE.test(normW(a))) ?? alts[0];
+        if (res.isFinal) give(best); else interim += best;
+      }
+      h.onPartial?.(interim.trim());
+    };
+    rec.onerror = (e: SR) => {
+      if (stopped) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') { stopped = true; h.onLive?.(false); h.onFatal(e.error); return; }
+      if (e.error === 'network') {
+        fails++;
+        if (!heardOnce && fails >= 3) { stopped = true; h.onLive?.(false); if (local) { markBroken(); other = onDevice(); } else h.onFatal('network'); }
+      }
+    };
+    rec.onend = () => {
+      if (stopped || rec !== r) return;
+      // Une phrase coupée avant sa version finale n'est pas perdue.
+      if (interim.trim()) { give(interim); interim = ''; h.onPartial?.(''); }
+      restart = setTimeout(run, fails > 2 ? 8000 : fails ? 2000 : 120);
+    };
+    startWhenFree(settled, () => { if (stopped || rec !== r) return; try { rec.start(); } catch { if (!stopped) restart = setTimeout(run, 1500); } });
+  };
+  run();
+  const end = () => { if (other) { other.stop(); other = null; } stopped = true; clearTimeout(restart); h.onLive?.(false); try { r?.abort(); } catch { /* déjà arrêté */ } };
+  return { stop: end, abort: end };
 }
 
 function transcribe(audio: Float32Array): Promise<string> {

@@ -20,7 +20,7 @@ import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
 import { scrubAudit } from './db/repo';
-import { Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
+import { Store, Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
@@ -50,6 +50,7 @@ const Journal = lazy(() => import('./pages/Journal'));
 const Aide = lazy(() => import('./pages/Aide'));
 const Suivi = lazy(() => import('./pages/Suivi'));
 const Abonnement = lazy(() => import('./pages/Abonnement'));
+const Commerce = lazy(() => import('./pages/Commerce'));
 const Famille = lazy(() => import('./pages/Famille'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
@@ -65,6 +66,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/budgets', label: 'Budgets', icon: <Target size={18} /> },
     { to: '/cotisations', label: 'Tontines', icon: <Users size={18} /> },
     { to: '/epargne', label: 'Épargne', icon: <PiggyBank size={18} /> },
+    { to: '/commerce', label: 'Commerce', icon: <Store size={18} /> },
     { to: '/dettes', label: 'Dettes', icon: <HandCoins size={18} /> },
     { to: '/assistant', label: 'Poser une question', icon: <MessageCircle size={18} /> },
   ] },
@@ -244,6 +246,7 @@ function Shell() {
               <Route path="/aide" element={<Aide />} />
               <Route path="/parametres" element={<SettingsPage />} />
               <Route path="/abonnement" element={<Abonnement />} />
+              <Route path="/commerce" element={<Commerce />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="/invitations" element={<Invitations />} />

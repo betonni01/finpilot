@@ -1,0 +1,2 @@
+voix-proprietaire.onnx : modèle CAM++ (zh_en, common advanced) du projet 3D-Speaker, https://github.com/modelscope/3D-Speaker,
+licence Apache 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Modifié : converti en ONNX puis réduit à 8 bits.

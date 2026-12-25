@@ -7,6 +7,7 @@ import { standingOf, prettyPhone } from './standing';
 import { cannot, unclear } from './unclear';
 import { noDebt, priced } from './deals';
 import { choose } from './deals';
+import { guard } from './guard';
 import { askCalc } from './calc';
 import { rephrase } from './rephrase';
 import { ACTION, detectMore, moreDefs, objectOf, paidOcc, periodSaid, splitOps } from './flowsMore';
@@ -454,7 +455,7 @@ export function detect(said: string, e: FlowEnv): FlowState | null {
   // Épargne
   const goalNamed = goalsLive(e).some((g) => t.includes(norm(g.name)));
   if (/^(?:verse[rz]?|mets|mettre|ajoute[rz]?|depose[rz]?|j'ai (?:mis|verse|epargne|economise)|epargne[rz]?|economise[rz]?)\b/.test(t) && /\b(?:de cote|epargne[rz]?|economise[rz]?|objectif)\b/.test(t) && !/\bpour (?:une?|des)\b/.test(t) && (goalNamed || !/\bpour\b/.test(t)) && !act(t, MAKE, '(?:objectif|budget)') && goalsLive(e).length && !/\bcompte\b/.test(t)) return go('goalMove', { dir: 1 });
-  if (/^(?:retire[rz]?|prends|prendre|enleve[rz]?|sors|j'ai (?:retire|pris))\b/.test(t) && (goalNamed || /\b(?:epargne|objectif)\b/.test(t)) && !/\b(?:vers|compte)\b/.test(t)) return go('goalMove', { dir: -1 });
+  if (/^(?:retire[rz]?|prends|prendre|enleve[rz]?|sors|j'ai (?:retire|pris|sorti|preleve))\b/.test(t) && (goalNamed || /\b(?:epargne|objectif)\b/.test(t)) && !/\b(?:vers|compte)\b/.test(t)) return go('goalMove', { dir: -1 });
   if (act(t, MAKE, 'objectif') || (act(t, MAKE, 'epargne') && !extractAmount(full, e.main))) return go('goal');
 
   // Paiements prévus
@@ -544,18 +545,18 @@ export function route(asked: string, e: FlowEnv): Routed {
   const said = rephrase(asked, e.main);
   // « L'autre jour, Koffi m'a rendu 2 000 » : la période en tête ne fait pas partie du nom.
   const r = routeAny(ASKING.test(plain(said)) ? said : said.replace(/^\s*(?:l['’]autre (?:jour|fois|semaine)|(?:la semaine|le mois|l['’]année) (?:derni[èe]re?|passée?)|récemment)[ ,]+(?=\S)/i, ''), e);
-  return r.flow ? { ...r, flow: byHow(share(askDay(r.flow, said, e), said, e), said, e) } : r;
+  return r.flow ? { ...r, flow: guard(byHow(share(askDay(r.flow, said, e), said, e), said, e), said, e) } : r;
 }
 /** « Augmente le budget transport de 5 000 » : on ajoute 5 000 à ce qui existe, on ne le remplace pas. */
 function byHow(st: FlowState, said: string, e: FlowEnv): FlowState {
-  const m = /^(?:pito )?(augmente|rajoute|ajoute|monte|baisse|diminue|reduis|reduit|enleve|retire)[rz]?\b.*?(?:\bde|\b(?:ajoute|rajoute|enleve|retire)[rz]?) (?:encore |plus )?\d|^(ajoute|rajoute|enleve|retire)[rz]? \d/.exec(plain(said));
+  const m = /^(?:pito |(?:le|la|l'|les|mon|ma) [\p{L}' ]+? (?:a )?)?(augmente|rajoute|ajoute|monte|baisse|diminue|reduis|reduit|enleve|retire)[rz]?\b.*?(?:\bde|\b(?:ajoute|rajoute|enleve|retire)[rz]?) (?:encore |plus )?\d|^(ajoute|rajoute|enleve|retire)[rz]? \d/u.exec(plain(said));
   const d = st.data;
   if (!m || !d.amount || /\ba \d[\d ]*(?:mille|francs?|f\b|$)/.test(plain(said))) return st;
   const old = st.id === 'budget' ? budgetOf(d, e)?.amount : st.id === 'rule' ? e.s.rules.find((r) => r.id === d.editId)?.amount : st.id === 'cotisEdit' ? e.s.cotisations.find((c) => c.id === d.editId)?.amount : st.id === 'goal' ? e.s.goals.find((g) => g.id === d.editId)?.target : undefined;
   // Rien à augmenter : ne pas créer un budget de 5 000 à la place.
   if (!old) return st.id === 'budget' && /^(?:augmente|monte|baisse|diminue|redui)/.test(m[1] ?? '') ? begin('txs', { unknown: 'Tu n\'as pas encore ce budget. Dis par exemple « crée un budget de 20 000 pour le transport ». Je n\'ai rien noté.' }, e) : st;
   const now = /^(?:augmente|rajoute|ajoute|monte)/.test(m[1] ?? m[2]) ? old + d.amount : old - d.amount;
-  return now > 0 ? { ...st, data: { ...d, amount: now } } : begin('txs', { unknown: `C'est à ${fmt(old, d.currency ?? e.main)} aujourd'hui : je ne peux pas enlever ${fmt(d.amount, d.currency ?? e.main)}. Je n'ai rien changé.` }, e);
+  return now > 0 ? { ...st, data: { ...d, amount: now, by: d.amount } } : begin('txs', { unknown: `C'est à ${fmt(old, d.currency ?? e.main)} aujourd'hui : je ne peux pas enlever ${fmt(d.amount, d.currency ?? e.main)}. Je n'ai rien changé.` }, e);
 }
 /** « J'ai payé la moitié du loyer » : la moitié de ce qui reste, pas tout. */
 function share(st: FlowState, said: string, e: FlowEnv): FlowState {
@@ -568,9 +569,9 @@ function share(st: FlowState, said: string, e: FlowEnv): FlowState {
   if (st.id === 'rulePay' && months > 1 && !(st.data.amount >= 25)) { const r = e.s.rules.find((x) => x.id === st.data.ruleId); if (r) return { ...st, data: { ...st.data, amount: r.amount * months, currency: e.L.accCur(r.accountId) } }; }
   if (n === 1 || st.data.amount) return st;
   const o = st.id === 'rulePay' ? occOf(st.data, e) : undefined;
-  if (o) return { ...st, data: { ...st.data, amount: Math.round(o.remaining / n), currency: e.L.accCur(o.rule.accountId) } };
+  if (o) return { ...st, data: { ...st.data, part: true, amount: Math.round(o.remaining / n), currency: e.L.accCur(o.rule.accountId) } };
   const c = st.id === 'cotisMember' || st.id === 'cotisPay' ? e.s.cotisations.find((x) => x.id === st.data.cotisId) : undefined;
-  return c ? { ...st, data: { ...st.data, amount: Math.round(c.amount / n), currency: c.currency } } : st;
+  return c ? { ...st, data: { ...st.data, part: true, amount: Math.round(c.amount / n), currency: c.currency } } : st;
 }
 function routeAny(said: string, e: FlowEnv): Routed {
   const t = plain(said).replace(POLITE, '').trim();

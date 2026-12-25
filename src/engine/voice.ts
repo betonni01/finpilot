@@ -427,6 +427,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
     const fromSeg = t.match(/(?:du|de|depuis) (?:mon |le |la )?((?:(?!vers|sur|au|a\b|en\b).)+)/)?.[1];
     const toSeg = t.match(/(?:vers|sur|au|a|dans) (?:mon |le |la )?(.+)$/)?.[1];
     let fromId = fromSeg && !/^\d/.test(fromSeg) ? find(fromSeg) : undefined;
+    fromId ??= find(t.match(/\bdepuis (?:mon |ma |le |la )?(.+)$/)?.[1]);
     let toId = toSeg ? find(toSeg) : undefined;
     if (putOn) toId = putOn;
     if (/retir|retrait/.test(t)) {
@@ -439,7 +440,6 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
       const op = t.match(/\b(mtn|moov|celtiis|momo)\b/)?.[1];
       const namedMobile = op ? live.find((a) => a.type === 'mobile' && norm(a.name).includes(op === 'momo' ? 'mtn' : op))?.id : undefined;
       if (fromId && live.find((a) => a.id === fromId)?.type === 'mobile' && namedMobile === fromId) fromId = undefined;
-      fromId ??= live.find((a) => a.type === 'banque')?.id;
       toId = namedMobile ?? (toId && live.find((a) => a.id === toId)?.type === 'mobile' ? toId : live.find((a) => a.type === 'mobile')?.id);
     }
     if (fromId === toId) toId = undefined;
@@ -448,7 +448,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
 
   // Opérations : revenu ou dépense
   // « Maman m'a envoyé… », « un client m'a payé… » : de l'argent reçu, même si le verbe est « payer » ou « envoyer ».
-  const givenToMe = /\bm'a (?:envoye|donne|paye|vire|verse|transfere|depose|remis|fait un depot)\b|\bon m'a (?:donne|paye|vire|envoye)\b/.test(t);
+  const givenToMe = /\bm'a (?:envoye|donne|paye|vire|verse|transfere|depose|remis|rendu|fait un depot)\b|\bon m'a (?:donne|paye|vire|envoye)\b/.test(t);
   const income = givenToMe || (/\b(?:recu|recus|recue|touche|gagne|encaisse|vendu(?:e?s?)|empoche|percu|recupere (?:(?:ma|mon|la|le) )?(?:caution|argent|avance|remboursement|paie|sous)|ventes?|recettes?|benefice)\b|salaire|rentree d'argent|\bbourse\b|\bcaf\b|\bapl\b/.test(t) && !/\b(?:paye|achete|depense)\b/.test(t));
   const expense = /\b(?:depense|depenses|paye|payee|achete|achetee|commande|regle|claque|pris|mis|envoye|cotise|donne|mange|bu|achat|facture|frais|perdu|vole|egare)\b|^(?:ajoute|ajouter|note|noter|enregistre|enregistrer)\b/.test(t);
   // Sans verbe (« zém 300 », « facture SONEB 4 000 ») : une dépense si le mot dit clairement ce que c'est.

@@ -124,6 +124,7 @@ export interface Turn { st: FlowState; /** ce que Pito dit */ say: string; stage
 
 const listOf = (o: Opt[]) => o.slice(0, 5).map((x) => x.label);
 export function askText(x: Slot, st: FlowState, e: FlowEnv): string {
+  if (st.data.doubt && x.kind === 'amount' && st.redo === x.key) return st.data.doubt;
   const q = say(x.ask, st.data, e) || `${x.label} : que dois-je mettre ?`;
   const o = x.kind === 'choice' ? x.options?.(st.data, e) ?? [] : [];
   return o.length > 1 && o.length <= 6 && !/ou /.test(q) ? `${q} ${listOf(o).slice(0, -1).join(', ')} ou ${listOf(o).slice(-1)[0]} ?`.replace(/\?\s+(.)/, (_, c) => `? ${c}`) : q;

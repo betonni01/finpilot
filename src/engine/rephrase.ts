@@ -15,6 +15,15 @@ export function rephrase(said: string, main: string): string {
   s = s.replace(/\bfait (?:(?:un|une|le|la|mon|ma) )?(?:petite? |gros(?:se)? )?(d[ée]p[ôo]t|retrait|transfert|envoi|versement|achat|paiement|virement)\b(?: de| d['’])?/gi, (_x, w: string) =>
     ({ dep: 'déposé', ret: 'retiré', tra: 'transféré', env: 'envoyé', ver: 'versé', ach: 'acheté', pai: 'payé', vir: 'viré' } as Record<string, string>)[plain(w).slice(0, 3)] ?? w);
   s = s.replace(/\bje dois encore (?=\d)/gi, 'je dois ').replace(/^(\s*(?:pito[ ,]+)?)(?:note|marque|enregistre)[rz]? que (?:le |la |l['’])(\S+) (?:est|a été) (?:bien )?(?:pay|r[ée]gl)[ée]+e?(?=\s|[.,!]|$)/i, "$1j'ai payé le $2");
+  s = s.replace(/^(\s*(?:pito[ ,]+)?j['’]ai) encore (?=\p{L})/iu, '$1 ').replace(/^(\s*(?:pito[ ,]+)?)on passe (?=la |le |les |l['’])/i, '$1passe ');
+  const val = (x: string) => extractAmount(plain(x), main)?.value ?? 0;
+  // « la moitié de 10 000 », « trois fois 2 000 » : le compte est fait
+  s = s.replace(new RegExp(`(?:la )?(moiti[ée]|tiers|quart) (?:de |des |d['’])(${SUM})`, 'gi'), (all, w: string, x: string) => (big(x, main) ? String(Math.round(val(x) / ({ m: 2, t: 3, q: 4 }[w[0].toLowerCase()] ?? 1))) : all)).replace(/\b(?:le|un) (?=\d+(?: |$))/gi, (x, i: number) => (/moiti|tiers|quart/i.test(said) && i > 0 ? '' : x));
+  const digits = plain(s);
+  const times = new RegExp(`\\b(\\d{1,2}) fois (${SUM})`).exec(digits);
+  if (times && big(times[2], main) && Number(times[1]) > 1) s = digits.replace(times[0], String(Number(times[1]) * val(times[2])));
+  // « sur les 50 000 j'ai dépensé 18 000 »
+  s = s.replace(new RegExp(`^\\s*sur (?:les |mes |un total de )?(${SUM})[ ,]*(?=j['’]ai|on a)`, 'i'), '');
   if (PAST.test(s)) {
     const cut = (re: RegExp) => { s = s.replace(re, (all, a: string, b: string) => (big(a, main) && big(b, main) ? a : all)); };
     cut(new RegExp(`(${SUM}) sur (?:les |un total de |une dette de |ses |mes )?(${SUM})(?! ?(?:mois|jours?|ans?|semaines?|%|pour ?cent))`, 'gi'));

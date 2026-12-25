@@ -76,6 +76,11 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     return go('cotisExpense', { ...money, cotisId: one?.id, date: when, label: why ? cleanText(why, said) : undefined }, null);
   }
 
+  // « j'ai soldé Rodrigue », « j'ai fini de payer Rodrigue »
+  const done = !amount && /^(?:j'ai|on a) (?:deja |bien )?(?:solde|fini (?:de )?(?:payer|rembourser|regler)|tout (?:paye|rembourse|rendu|regle)(?: a)?) (?:a )?([\p{L}'-]+)$/u.exec(s);
+  const all$ = done && debtOf(name(done[1]), 'dette');
+  if (all$) return go('debtPay', { dir: 'dette', debtId: all$.id, amount: e.L.debtRemaining(all$), currency: all$.currency, date: when, accountId: known }, null);
+
   // ---- « efface ce que Koffi me doit, il a tout payé », « j'ai réglé la moitié de ce que je dois à Rodrigue »
   const owe = /\bce que (.+?) me (?:doit|devait)\b/.exec(s) ?? /\b(?:la )?dette d(?:e |')([\p{L}'-]+)/u.exec(s);
   if (owe && /^(?:efface|supprime|annule|enleve|solde|ferme)[rz]?\b/.test(s) && /\b(?:paye|rembourse|rendu|solde|fini)\b/.test(s.slice(owe.index)) && debtOf(name(owe[1]), 'creance')) { const d = debtOf(name(owe[1]), 'creance')!; return go('debtPay', { dir: 'creance', debtId: d.id, amount: e.L.debtRemaining(d), currency: d.currency, date: when, accountId: known }, null); }
@@ -84,7 +89,7 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     const dir = part[3] ? 'creance' : 'dette', who = part[3] ?? part[2];
     const d = who ? debtOf(name(who), dir) : undefined;
     if (who && !d) return noDebt(name(who), dir, e);
-    if (d) return go('debtPay', { dir, debtId: d.id, amount: Math.round(e.L.debtRemaining(d) / ({ 'la moitie': 2, 'le tiers': 3, 'le quart': 4 }[part[1]] ?? 1)), currency: d.currency, date: when, accountId: known }, null);
+    if (d) return go('debtPay', { dir, part: true, debtId: d.id, amount: Math.round(e.L.debtRemaining(d) / ({ 'la moitie': 2, 'le tiers': 3, 'le quart': 4 }[part[1]] ?? 1)), currency: d.currency, date: when, accountId: known }, null);
   }
 
   // « j'ai donné 3 000 que je devais à Rodrigue »
@@ -132,6 +137,11 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
     const p = /\b(?:chez|a|aupres de) (?!credit\b|\d)((?:(?:la|le|mon|ma) )?[\p{L}'-]+)(?= |$)/u.exec(s.replace(/\ba credit\b/, ' '))?.[1];
     return loan('dette', p ? name(p) : (undefined as unknown as string));
   }
+  // « le gérant de MoMo m'a donné 50 000 en cash » : un retrait, ou de l'argent reçu ?
+  if (amount && /\b(?:gerant|agent|cabine|point|marchand|vendeur) (?:de |du |d')?(?:momo|mtn|moov|celtiis|mobile money)\b.*\bm'a (?:donne|remis|sorti)\b/.test(s)) {
+    const cash = e.s.accounts.find((a) => !a.archived && a.type === 'especes')?.id, mob = guessAccountStrict(s.replace(/\b(?:cash|especes|liquide)\b/g, ' '), e.s.accounts);
+    return choose(e, 'C\'est un retrait de ton compte, ou de l\'argent qu\'on t\'a donné ?', [{ label: 'Un retrait', words: ['retrait', 'retire', 'mon compte'], st: begin('transfer', { ...money, fromId: mob, toId: cash, date: when, label: 'Retrait d\'espèces' }, e) }, { label: 'Argent reçu', words: ['recu', 'donne'], st: begin('tx', { kind: 'income', ...money, accountId: cash, date: when }, e) }]);
+  }
   if (amount && /^(?:retire|prends|sors|enleve)[rz]? .*\b(?:de|dans) la caisse\b/.test(s)) return go('tx', { kind: 'expense', ...money, accountId: e.s.accounts.find((a) => !a.archived && a.type === 'especes')?.id ?? known, date: when }, null);
   if ((m = /^(?:j'ai |je viens d')(?:recupere|recu|encaisse)\b.*\b(?:de|chez|par|aupres de) ([\p{L}'-]+)\b(.*)$/u.exec(s)) && (/\b(?:dette|credit|devait|doit|remboursement|pret)\b/.test(s))) return repaid(name(m[1]));
 
@@ -159,7 +169,7 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
   // « le client a payé 5 000, il reste 2 000 » : deux montants, l'un payé et l'autre dû
   if (client && amount && /\b(?:reste|doit encore|manque)\b.*\d{3}/.test(tail)) return begin('txs', { unknown: 'Il y a deux montants : ce qui est payé et ce qui reste. Dis-les un par un, par exemple « un client a payé 5 000 », puis « Awa me doit 2 000 ». Je n\'ai rien noté.' }, e);
   const half = !amount && did(GAVE) && /\b(moitie|tiers|quart)\b/.exec(tail)?.[1];
-  if (half && !inTontine) { const d = debtOf(person, 'creance'); if (d) return repaid(person, { amount: Math.round(e.L.debtRemaining(d) / ({ moitie: 2, tiers: 3 }[half] ?? 4)), currency: d.currency }); }
+  if (half && !inTontine) { const d = debtOf(person, 'creance'); if (d) return repaid(person, { part: true, amount: Math.round(e.L.debtRemaining(d) / ({ moitie: 2, tiers: 3 }[half] ?? 4)), currency: d.currency }); }
   // « Awa a payé 3 tours »
   if (mem.length && did(GAVE) && !amount && /\b\d{1,2} (?:tours?|mises?|parts?)\b/.test(tail)) return null;
   if (did(BACK) || (/^(?:deja |bien )?(?:tout |fini de )(?:me )?(?:payer?|regler?|donner?)|^solde/.test(tail) && !inTontine) || (did(GAVE) && onDebt && !/\ba credit\b/.test(tail))) {

@@ -4,7 +4,7 @@
  */
 import { applyFix, begin, pickOption, type Data, type FlowDef, type FlowEnv, type FlowState, type Opt, type Slot } from './flow';
 import { bits, cleanPerson, cleanText, findDate, findPhone, plain } from './spoken';
-import { detectDeal, priced } from './deals';
+import { choose, detectDeal, priced } from './deals';
 import { extractAmount, guessAccountStrict, guessCategory, nice, norm, parseVoice } from './voice';
 import { addDays, addMonths, endOfMonth, fmtDate, startOfMonth, weekday, type DStr } from './date';
 import { CURRENCIES, fmt } from './money';
@@ -280,6 +280,8 @@ function changeRule(st: FlowState, tail: string, onlyDate: boolean, e: FlowEnv):
 export function splitOps(said: string, e: FlowEnv): FlowState | null {
   const parts = said.split(/\s*(?:[,;](?=\s)|\b(?:et puis|puis|ensuite|et)\b)\s*/i).filter((x) => x?.trim());
   if (parts.length < 2 || parts.length > 8) return null;
+  // « 60 000, il a donné 20 000 », « 45 000, reste 15 000 », « entre 3 000 et 4 000 » : pas une liste d'achats.
+  if (/\b(?:entre \d|remise|annulee?|moins)\b/.test(plain(said)) || parts.slice(1).some((p) => /^(?:il|elle|ils|on|le |la |un |une |mais|reste|dont)\b.*\b(?:a|ont|reste|dont|donne|paye)\b|^(?:reste|dont)\b/.test(plain(p)))) return null;
   // « deux savons, 1 200 francs » : une seule opération, pas « 2 francs » puis 1 200.
   const real = (x: string) => { const a = extractAmount(plain(x), e.main); return !!a && (a.value >= 25 || /\b(?:francs?|f|fcfa|cfa|euros?)\b/.test(plain(x))); };
   if (parts.filter(real).length !== parts.length) return null;
@@ -311,6 +313,7 @@ function severalOps(said: string, e: FlowEnv): FlowState | null {
   if (many) return many;
   const parts = said.split(/\s*(?:[,;](?=\s)|\b(?:et puis|puis|ensuite|et)\b)\s*/i).filter((x) => x?.trim());
   const sums = parts.filter((x) => { const a = extractAmount(plain(x), e.main); return a && a.value >= 25; });
+  if (/\breste|\bentre \d|\bil a\b|\belle a\b/.test(t)) return null;
   if (sums.length < 2 || !/\b(?:j'ai|on a|je|m'a|a|ont|viens)\b/.test(t)) return null;
   // « 3 pagnes à 5 000, ça fait 15 000 » : le deuxième montant est le total du premier.
   const last = plain(sums[sums.length - 1]);
@@ -320,7 +323,7 @@ function severalOps(said: string, e: FlowEnv): FlowState | null {
 /** Ce qui a été acheté, avec les mots de la personne : « 300 de pain » → « Pain ». */
 export function objectOf(said: string, e: FlowEnv): string | undefined {
   let r = bits(said, e.ref, e.main, true).rest.replace(/\b(?:avec|depuis|par|sur|en)\s+(?:mon |ma |le |la )?(?:compte )?(?:mtn|momo|moov|celtiis|especes?|cash|banque|ecobank|money|mobile)\b.*$/, ' ');
-  r = r.replace(/^(?:(?:j'ai|je|on|a|viens|de|d'avoir|me|coute|ca|m'a|mets|met|note|ajoute|enregistre|une?|depense|depenses|oublie|noter|frais|paye|payer|achete|acheter|regle|donne|pris|mange|bu|fait|mis|sorti|claque|perdu|pour|du|des|la|le|les|au|aux|en|chez|dans|aussi)(?= |$) ?|(?:l|d)')+/, '').replace(/\s+(?:a|de|pour|et|m'a coute|a coute|coute|m'ont coute|ont coute)$/, '').replace(/\s+(?:a|de)$/, '').trim();
+  r = r.replace(/\b(?:et |mais )?(?:le |il )?reste\b.*$/, ' ').replace(/[, ]*\bc'etait\b.*$/, ' ').replace(/^(?:(?:encaisse|recupere|commande|j'ai|je|on|a|viens|de|d'avoir|me|coute|ca|m'a|mets|met|note|ajoute|enregistre|une?|depense|depenses|oublie|noter|frais|paye|payer|achete|acheter|regle|donne|pris|mange|bu|fait|mis|sorti|claque|perdu|pour|du|des|la|le|les|au|aux|en|chez|dans|aussi)(?= |$) ?|(?:l|d)')+/, '').replace(/\s+(?:a|de|pour|et|m'a coute|a coute|coute|m'ont coute|ont coute)$/, '').replace(/ d[eu]? (?:mes|mon|ma|ses|nos|les?|la)$/, '').replace(/\s+(?:a|de)$/, '').trim();
   return r && r.split(' ').length <= 3 && !/\b(?:je|tu|il|elle|que|qui|m'a|ai|est)\b/.test(r) ? cleanText(r, said) : undefined;
 }
 
@@ -360,6 +363,15 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   }
   const several = severalOps(said, e);
   if (several) return several;
+  // « j'ai mis 5 000 pour la moto » : la moto est un objectif d'épargne. Mis de côté, ou dépensé ?
+  const forGoal = amount && /^(?:j'ai|on a) mis\b/.test(full) && !/\bde cote\b/.test(full) && named(full, e.s.goals.filter((g) => !g.archived), (g) => g.name);
+  const b0 = amount ? bits(full, e.ref, e.main) : null;
+  if (forGoal) return choose(e, `C'est mis de côté pour ${forGoal.name}, ou dépensé ?`, [{ label: 'Mis de côté', words: ['cote', 'epargne', 'objectif', 'oui'], st: begin('goalMove', { dir: 1, goalId: forGoal.id, amount: b0!.amount, currency: b0!.currency }, e) }, { label: 'Dépensé', words: ['depense', 'paye'], st: begin('tx', { kind: 'expense', amount: b0!.amount, currency: b0!.currency, label: objectOf(said, e) ?? forGoal.name, accountId: acc(), date: b0!.date && b0!.date <= e.ref ? b0!.date : e.ref }, e) }]);
+  // « prépare 25 000 pour le loyer » : pas encore payé
+  if (amount && /^(?:prepare|garde|reserve|prevois|prevoir|preparer|garder|reserver)[rz]?\b/.test(full) && !/\b(?:tontine|budget)\b/.test(full)) {
+    const label = objectOf(said.replace(/^\s*\S+/, ''), e);
+    return choose(e, `C'est un paiement à prévoir, ou c'est déjà payé ?`, [{ label: 'À prévoir', words: ['prevoir', 'plus tard', 'pas encore'], st: begin('rule', { kind: 'expense', label, amount: b0!.amount, currency: b0!.currency, freq: 'once', startDate: b0!.date }, e) }, { label: 'Déjà payé', words: ['paye', 'deja', 'fait'], st: begin('tx', { kind: 'expense', amount: b0!.amount, currency: b0!.currency, label, accountId: acc(), date: e.ref }, e) }]);
+  }
   const deal = detectDeal({ t, full, said, e, go, acc });
   if (deal) return deal;
   // « Mon salaire est tombé »
@@ -452,7 +464,7 @@ export function detectMore({ t, full, said, e, go, acc }: Heard): FlowState | nu
   if (v(V.del) && (mem.memberId ? tontine || !amount : /\bmembre\b/.test(t)) && !/\b(?:dette|famille|compte|objectif)\b/.test(t)) return go('cotisKick', mem, mem.memberId ? null : said);
   if (/\b(?:numero|telephone|contact)\b/.test(t) && mem.memberId && (findPhone(t) || v(`(?:${V.edit}|ajoute[rz]?|mets|note[rz]?)`))) return go('cotisPhone', mem);
   // « mets 5 000 de la vente dans la tontine » : ma part versée, pas la part de tout le monde qui change
-  if (amount && v('(?:mets|mettre|depose[rz]?|verse[rz]?|ajoute[rz]?)') && /\b(?:dans|pour|sur) (?:la |ma |l'|notre )?(?:tontine|cotisation|association)\b/.test(t) && !/\b(?:part de chacun|montant|par membre|chacun)\b/.test(t)) { const list = cotisLive(e); const c = named(t, list, (x) => x.name) ?? (list.length === 1 ? list[0] : undefined); return go('cotisPay', { cotisId: c?.id, amount: bits(full, e.ref, e.main).amount, currency: amount.currency, accountId: acc() }, null); }
+  if (amount && !/\b(?:tontine|cotisation|association)\b.*\b(?:a|passe a) \d/.test(t) && v('(?:mets|mettre|depose[rz]?|verse[rz]?|ajoute[rz]?)') && /\b(?:dans|pour|sur) (?:la |ma |l'|notre )?(?:tontine|cotisation|association)\b/.test(t) && !/\b(?:part de chacun|montant|par membre|chacun)\b/.test(t)) { const list = cotisLive(e); const c = named(t, list, (x) => x.name) ?? (list.length === 1 ? list[0] : undefined); return go('cotisPay', { cotisId: c?.id, amount: bits(full, e.ref, e.main).amount, currency: amount.currency, accountId: acc() }, null); }
   // « non, en fait c'était 3 500 » : on corrige la dernière opération, et Pito relit laquelle
   if ((m = /^(?:non|mais|pardon|attends?|ah|oups|je me suis trompee?)?[ ,]*(?:en fait|finalement|plutot|non|pardon|en realite)?[ ,]*c'(?:etait|est) (?:plutot )?(\d[\d ]*(?:mille)?)(?: ?(?:francs?|f|fcfa))?(?:[ ,]*(?:et )?(?:non )?(?:pas|au lieu de) (\d[\d ]*(?:mille)?).*)?$/.exec(t)) && /^(?:non|mais|pardon|attend|ah|oups|je me|en fait|finalement|plutot|en realite)|\bpas \d/.test(t)) {
     const old = m[2] ? extractAmount(m[2], e.main) : null, now = bits(m[1], e.ref, e.main);

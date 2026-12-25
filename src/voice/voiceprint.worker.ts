@@ -12,10 +12,13 @@ async function file(url: string): Promise<ArrayBuffer> {
   const hit = await box?.match(url);
   if (hit) return hit.arrayBuffer();
   const r = await fetch(url);
-  // Fichier absent : l'hébergement répond avec la page d'accueil.
-  if (!r.ok || /html/.test(r.headers.get('content-type') ?? '')) throw new Error('Could not locate voice model');
-  await box?.put(url, r.clone()).catch(() => {});
-  return r.arrayBuffer();
+  if (!r.ok) throw new Error('Could not locate voice model');
+  const data = await r.arrayBuffer();
+  // Fichier absent : l'hébergement répond avec la page d'accueil. On regarde le contenu, car Firebase
+  // annonce aussi « text/html » pour le vrai modèle quand il le compresse.
+  if (new Uint8Array(data, 0, Math.min(1, data.byteLength))[0] === 0x3c) throw new Error('Could not locate voice model');
+  await box?.put(url, new Response(data.slice(0))).catch(() => {});
+  return data;
 }
 async function load(base: string) {
   const [wasm, model] = await Promise.all([file(new URL('ort/ort-wasm-simd-threaded.wasm', base).href), file(new URL('voix/voix-proprietaire.onnx', base).href)]);

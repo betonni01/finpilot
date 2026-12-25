@@ -1,3 +1,4 @@
+import { WakeCard } from '../voice/WakeInvite';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bell, ChevronRight, Plus, ArrowDownLeft, Scale, Users, CalendarClock, CheckCircle2, UserRound } from 'lucide-react';
@@ -79,6 +80,7 @@ export default function Home() {
             <button onClick={() => add('income')} className="soft flex h-14 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold transition active:scale-[.98] dark:bg-panel"><ArrowDownLeft size={18} />Revenu</button>
             <button onClick={() => setAfford(true)} className="soft flex h-14 items-center justify-center gap-1.5 rounded-2xl bg-white text-sm font-bold transition active:scale-[.98] dark:bg-panel"><Scale size={18} />Acheter ?</button>
           </div>
+          <WakeCard />
         </div>
 
         <div className="space-y-4 lg:pt-4">

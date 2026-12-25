@@ -17,10 +17,11 @@ import { getConfig, syncNow } from '../sync/sync';
 import { ASSISTANT_NAME, getVoicePrefs, setVoicePrefs, listen, startWake, micSupported, prepareLocalOnPhone, speak, stopSpeaking, toSpoken, wakeSupported, type Listener, type Tone, type VoicePrefs } from './speech';
 import { checkVoice, loadVoiceModel, PHRASE, record, voiceLockOn, type Recording } from './voiceprint';
 import { runFlow } from './actions';
+import { enableWake } from './WakeInvite';
 import { activeProfile } from '../db/profiles';
 import type { Tx } from '../engine/types';
 
-const Ctx = createContext<{ open: (text?: string) => void; supported: boolean; awake: boolean }>({ open: () => {}, supported: false, awake: false });
+const Ctx = createContext<{ open: (text?: string) => void; supported: boolean; awake: boolean; /** la feuille de Pito est ouverte */ opened: boolean }>({ open: () => {}, supported: false, awake: false, opened: false });
 export const useVoice = () => useContext(Ctx);
 
 type Phase = 'idle' | 'listening' | 'processing' | 'answer' | 'error';
@@ -46,7 +47,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, []);
   // Sur téléphone, le navigateur n'ouvre le micro qu'après un geste : on attend le premier toucher sur l'app.
-  const [armed, setArmed] = useState(false);
+  // Le code tapé à l'ouverture compte comme ce geste.
+  const [armed, setArmed] = useState(() => typeof navigator !== 'undefined' && !!navigator.userActivation?.hasBeenActive);
   const [awake, setAwake] = useState(false);
   // Le test du micro (Paramètres › Voix) met l'écoute du nom en pause : une seule écoute à la fois.
   const [paused, setPaused] = useState(false);
@@ -57,11 +59,11 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, []);
   const ui = useUI();
   useEffect(() => {
-    if (armed || !wake) return;
+    if (armed) return;
     const go = () => setArmed(true);
     window.addEventListener('pointerdown', go, { once: true });
     return () => window.removeEventListener('pointerdown', go);
-  }, [armed, wake]);
+  }, [armed]);
   useEffect(() => {
     if (!wake || !armed || !visible || openState || paused) return;
     if (!prefsRef.current) return;
@@ -81,7 +83,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', h);
   }, [open]);
   return (
-    <Ctx.Provider value={{ open, supported: micSupported(), awake }}>
+    <Ctx.Provider value={{ open, supported: micSupported(), awake, opened: !!openState }}>
       {children}
       {openState && <VoiceSheet key={openState.n} initialText={openState.text} woke={openState.woke} onClose={() => setOpen(null)} />}
     </Ctx.Provider>
@@ -504,7 +506,7 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
           {phase === 'error' && micSupported() && <div className="flex justify-center"><Button size="sm" variant="soft" icon={<RotateCcw size={14} />} onClick={() => start()}>Réessayer</Button></div>}
           {!flow && !answer && !finished && !handOff && <Examples onPick={(t) => { setText(t); handle(t); }} />}
           {prefs && !prefs.wake && wakeSupported() && !flow && !answer && !finished && !handOff && (
-            <button type="button" onClick={async () => { await setVoicePrefs({ wake: true }); setPrefs({ ...prefs, wake: true }); ui.toast(`C'est activé : dis « ${ASSISTANT_NAME} » quand l'app est ouverte.`); }} className="w-full rounded-xl bg-brand-50 px-3 py-2.5 text-left text-xs font-semibold text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
+            <button type="button" onClick={async () => { try { await enableWake(); setPrefs({ ...prefs, wake: true }); ui.toast(`C'est activé : dis « ${ASSISTANT_NAME} » quand l'app est ouverte.`); } catch (e) { ui.toast((e as Error).message, 'err'); } }} className="w-full rounded-xl bg-brand-50 px-3 py-2.5 text-left text-xs font-semibold text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
               Astuce : appelle-moi par mon nom, « {ASSISTANT_NAME} », sans toucher l'écran. Touche ici pour l'activer.
             </button>
           )}

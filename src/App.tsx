@@ -15,6 +15,7 @@ import Onboarding from './pages/Onboarding';
 import { SyncBadge, SyncManager } from './sync/SyncManager';
 import { refreshMe } from './sync/sync';
 import { NoticeBell } from './pages/Notices';
+import { WakeInvite } from './voice/WakeInvite';
 import { ExpiryBanner } from './pages/Abonnement';
 import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
@@ -269,6 +270,7 @@ function Shell() {
       </div>
       <TxForm key={addInit?.kind ?? 'new'} open={add} onClose={() => setAdd(false)} initial={addInit} />
       <SyncManager />
+      <WakeInvite />
     </div>
   );
 }

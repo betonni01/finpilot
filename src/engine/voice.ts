@@ -223,7 +223,8 @@ function findPerson(t: string, debts: VoiceContext['debts'], dir?: 'dette' | 'cr
 // ------------------------------------------------------------------ pages
 const PAGES: [RegExp, string, string][] = [
   [/commerce|\bcaisse\b|mes ventes|fiche (?:du jour|de vente)/, '/commerce', 'le mode Commerce'], [/credits? clients?|carnet (?:de )?credits?/, '/credit-client', 'le mode Crédit client'],
-  [/reunion/, '/reunion', 'le mode Réunion de tontine'], [/mode trajet|mes courses|mes trajets/, '/trajet', 'le mode Trajet'],
+  [/reunion/, '/reunion', 'le mode Réunion de tontine'], [/mode trajet|mes courses|mes trajets/, '/trajet', 'le mode Trajet'], [/bilan du soir/, '/bilan-du-soir', 'le Bilan du soir'], [/mes commandes|mode artisan/, '/artisan', 'le mode Artisan'],
+  [/liste du marche|mode marche/, '/marche', 'le mode Marché'], [/evenements?/, '/evenement', 'le mode Événement'], [/modes\b/, '/modes', 'les modes'],
   [/mon argent|mes comptes et|argent/, '/argent', 'Mon argent'], [/outils?|fonctions?/, '/outils', 'les outils'],
   [/famille/, '/famille', 'Famille'], [/abonnement|formule|forfait/, '/abonnement', 'ta formule'],
   [/puis je|me le permettre|permettre/, '/outils?afford=1', 'Puis-je me le permettre'],

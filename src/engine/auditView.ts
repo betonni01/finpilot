@@ -39,7 +39,7 @@ const REFS: Record<string, string> = {
 const DATES = new Set(['day', 'date', 'period', 'startDate', 'endDate', 'dueDate', 'deadline', 'openedAt', 'occurrenceDate', 'actualDate']);
 const MONEY = new Set(['said', 'given', 'back', 'float', 'counted', 'price', 'amount', 'origAmount', 'toAmount', 'initialBalance', 'initialAmount', 'target', 'paidAmount', 'budget', 'safetyThreshold']);
 const WORDS: Record<string, string> = {
-  sale: 'Vente', take: 'Pris à crédit', pay: 'Remboursement', ride: 'Course', cost: 'Dépense', open: 'En cours', saved: 'Enregistrée', purchase: 'Achat', cash: 'Espèces', momo: 'Mobile Money', credit: 'À crédit',
+  sale: 'Vente', take: 'Pris à crédit', pay: 'Remboursement', gift: 'Don', todo: 'À faire', ready: 'Prête', done: 'Terminé', ride: 'Course', cost: 'Dépense', open: 'En cours', saved: 'Enregistrée', purchase: 'Achat', cash: 'Espèces', momo: 'Mobile Money', credit: 'À crédit',
   income: 'Revenu', expense: 'Dépense', transfer: 'Transfert', saving: 'Épargne', debt_borrow: 'Emprunt', debt_repay: 'Remboursement',
   loan_out: 'Prêt accordé', loan_back: 'Prêt remboursé', once: 'Une fois', daily: 'Chaque jour', weekly: 'Chaque semaine',
   monthly: 'Chaque mois', quarterly: 'Chaque trimestre', yearly: 'Chaque année', paid: 'Payé', partial: 'Payé en partie', cancelled: 'Annulé',

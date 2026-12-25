@@ -95,7 +95,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
   async function question(p: Participant, before: string) {
     setWho(p.id);
     const due = left(p.id), some = due < c.amount;
-    await a.say(`${before} ${isMe(p) ? `Et toi, as-tu payé ta part${some ? `, reste ${fmt(due, c.currency)}` : ''} ?` : `${p.name}. As-tu payé${some ? ` le reste, ${fmt(due, c.currency)}` : ''} ?`}`.trim());
+    await a.say(`${before} ${isMe(p) ? `Et toi, as-tu payé ta part ?${some ? ` Reste ${fmt(due, c.currency)}.` : ''}` : `${p.name}. As-tu payé${some ? ` le reste ? ${fmt(due, c.currency)}.` : ' ?'}`}`.trim());
     if (who.current === p.id && a.isOn()) wait();
   }
   /** Membre suivant sans réponse ; à la fin, le résumé. */
@@ -190,7 +190,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
     <div>
       <PageHeader title="Réunion de tontine" subtitle={`${ASSISTANT_NAME} fait l'appel, note qui a payé, puis lit le résumé à tous.`} />
       <ModeCard id="reunion" a={a} onStop={stop} startLabel={meeting ? 'Reprendre l\'appel' : 'Commencer l\'appel'}
-        note={`Pose le téléphone au milieu, écran allumé. Préviens les membres que ${ASSISTANT_NAME} écoute.`}
+        note={`Pose le téléphone au milieu. Préviens les membres que ${ASSISTANT_NAME} écoute.`}
         tips={<>
           <li>{ASSISTANT_NAME} appelle chaque membre. On répond <b>« oui »</b>, <b>« 2 000 »</b>, <b>« pas encore »</b> ou <b>« absent »</b>.</li>
           <li>À tout moment : <b>« Koffi a payé 5 000 »</b>.</li>
@@ -210,7 +210,7 @@ function Room({ c, list, onPick, refDay }: { c: Cotisation; list: Cotisation[]; 
         ) : <p className="text-base font-bold">{readOut ? 'L\'appel est fini.' : 'Un instant…'}</p>}
       </ModeCard>
 
-      <div className="mb-4 grid grid-cols-2 gap-3">
+      <div className="mb-4 grid sm:grid-cols-2 gap-3">
         <Field label="Tontine"><Select value={c.id} disabled={a.on} options={list.map((x) => ({ value: x.id, label: x.name }))} onChange={(e) => onPick(e.target.value)} /></Field>
         <Field label="Tour"><Select value={period} disabled={a.on} options={[...new Set([...turn.list, period])].map((d) => ({ value: d, label: fmtDate(d, 'long') }))} onChange={(e) => setChosen(e.target.value)} /></Field>
       </div>

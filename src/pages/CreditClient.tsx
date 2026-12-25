@@ -2,7 +2,7 @@
  * Mode Crédit client de Pito : « Pito, Awa a pris 1 500 à crédit ». Pito redit, attend « oui », puis note dans le carnet.
  * Sans réponse, la note est gardée « à confirmer » et ne compte pas.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BookUser, Check, Plus, Trash2, Users } from 'lucide-react';
@@ -10,21 +10,16 @@ import { db, nowIso, uid } from '../db/db';
 import { remove, save } from '../db/repo';
 import { useData } from '../state';
 import { fmtDate, today } from '../engine/date';
-import { fmt, toMinor } from '../engine/money';
+import { fmt } from '../engine/money';
 import { creditBook, creditQuestion, findClient, hearCredit, personKey, type BookClient, type CreditKind, type CreditRow, type CreditTalk } from '../engine/credit';
 import { splitCalls } from '../engine/commerce';
-import { modeWanted, readControl } from '../engine/modes';
-import { extractAmount, parseConfirm } from '../engine/voice';
-import { deName, plain } from '../engine/spoken';
+import { deName } from '../engine/spoken';
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
-import { beep, useAttentive } from '../voice/useAttentive';
+import { useAttentive } from '../voice/useAttentive';
+import { useDraft } from '../voice/useDraft';
 import { ModeCard } from '../ui/ModeCard';
-import { Badge, Button, Card, cx, Empty, Field, haptic, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
+import { Badge, Button, Card, cx, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 
-interface Draft { words: string[]; talk: CreditTalk; /** montant corrigé : « non, 2 000 » */ fix?: number; stage: 'hear' | 'confirm'; asked: boolean }
-/** Petite pause avant de redire la note, puis temps laissé pour répondre. */
-const RECAP_MS = 1300, ASK_MS = 7000, ANSWER_MS = 15000;
-const EMPTY: CreditTalk = { kind: null, pay: 'cash' };
 const KINDS: { value: CreditKind; label: string }[] = [{ value: 'take', label: 'A pris à crédit' }, { value: 'pay', label: 'A remboursé' }];
 
 export default function CreditClient() {
@@ -43,82 +38,41 @@ export default function CreditClient() {
   const client = book.find((c) => c.key === sel);
 
   // ---------------------------------------------------------------- écoute
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const dref = useRef<Draft | null>(null);
-  const timer = useRef<number>();
-  const show = (d: Draft | null) => { dref.current = d; setDraft(d); };
   /** Toujours l'état réel de la base : une note vient peut-être d'être ajoutée. */
   const fresh = async () => creditBook(await db.shopCredits.toArray(), await db.shopLines.toArray(), today());
   const names = (b: BookClient[]) => [...new Set(b.map((c) => c.who))];
   const owedBy = (b: BookClient[], who?: string) => (who ? b.find((c) => c.key === `${personKey(who)}|${main}`)?.owed ?? 0 : 0);
-  const ready = (d: Draft) => !!d.talk.kind && !!d.talk.who && !!(d.fix ?? d.talk.amount ?? d.talk.all);
+  const ready = (t: CreditTalk) => !!t.kind && !!t.who && !!(t.amount || t.all);
 
   const a = useAttentive(hear);
-  const wait = (ms: number, f: () => Promise<void>) => { clearTimeout(timer.current); timer.current = window.setTimeout(() => a.enqueue(f), ms); };
-
-  async function begin(rest: string) {
-    await park();
-    show({ words: [], talk: EMPTY, stage: 'hear', asked: false }); haptic('ok'); beep();
-    if (rest) await add(rest); else wait(ASK_MS, ask);
-  }
-  async function add(text: string) {
-    const d = dref.current; if (!d || !text.trim()) return;
-    const people = names(await fresh());
-    const words = [...d.words, text];
-    const talk = hearCredit(words, { main, ref: today(), people });
-    if (JSON.stringify(talk) === JSON.stringify(d.talk)) return; // un bruit, rien de nouveau
-    const next: Draft = { ...d, words, talk, stage: 'hear' };
-    show(next); wait(ready(next) ? RECAP_MS : ASK_MS, ready(next) ? recap : ask);
-  }
-  /** Il manque quelque chose : Pito le demande une fois. */
-  async function ask() {
-    const d = dref.current; if (!d || d.asked || ready(d)) return;
-    show({ ...d, asked: true });
-    const { kind, who, amount, all } = d.talk;
-    await a.say(!kind && !who ? 'Dis par exemple : Awa a pris mille cinq cents à crédit.' : !who ? 'C\'est pour qui ?' : !kind ? `${who} a pris à crédit, ou a remboursé ?` : !amount && !all ? 'Quel montant ?' : 'Redis, s\'il te plaît.');
-  }
-  async function build(d: Draft): Promise<CreditRow[]> {
-    const { kind, who, all, advance, what, dueDate, day, pay } = d.talk;
-    const amount = d.fix ?? d.talk.amount ?? (all ? owedBy(await fresh(), who) : 0);
+  const d = useDraft<CreditTalk>(a, {
+    parse: async (words) => hearCredit(words, { main, ref: today(), people: names(await fresh()) }),
+    ready, fix: (t, v) => ({ ...t, amount: v, all: undefined }), main,
+    missing: ({ kind, who, amount, all }) => (!kind && !who ? 'Dis par exemple : Awa a pris mille cinq cents à crédit.' : !who ? 'C\'est pour qui ?' : !kind ? `${who} a pris à crédit, ou a remboursé ?` : !amount && !all ? 'Quel montant ?' : 'Redis, s\'il te plaît.'),
+    recap, store,
+  });
+  async function build(t: CreditTalk): Promise<CreditRow[]> {
+    const { kind, who, all, advance, what, dueDate, day, pay } = t;
+    const amount = t.amount ?? (all ? owedBy(await fresh(), who) : 0);
     if (!who || !kind || amount <= 0) return [];
     const base = { day: day ?? today(), who, currency: main };
     const out: CreditRow[] = [{ ...base, id: uid(), at: nowIso(), kind, amount, what, ...(kind === 'take' ? { dueDate: dueDate ?? null } : { pay }) }];
     if (kind === 'take' && advance) out.push({ ...base, id: uid(), at: nowIso(), kind: 'pay', amount: advance, pay });
     return out;
   }
-  async function recap() {
-    const d = dref.current; if (!d || !ready(d) || d.stage === 'confirm') return;
-    const b = await fresh(), list = await build(d), who = d.talk.who!, before = owedBy(b, who);
-    if (!list.length) { show(null); await a.say(`${who} ne te doit rien.`); return; }
-    show({ ...d, stage: 'confirm' });
+  async function recap(t: CreditTalk): Promise<{ say: string; stop?: boolean }> {
+    const b = await fresh(), list = await build(t), who = t.who!, before = owedBy(b, who);
+    if (!list.length) return { say: `${who} ne te doit rien.`, stop: true };
     const after = list.reduce((s, r) => s + (r.kind === 'take' ? r.amount : -r.amount), before);
     const [r, adv] = list;
     const known = !!findClient(who, names(b));
     const first = r.kind === 'take'
       ? `${known ? '' : 'Nouveau client. '}${who} a pris ${r.what ? `${r.what}, ` : ''}${fmt(r.amount, main)} à crédit.${adv ? ` Avance : ${fmt(adv.amount, main)}.` : ''}${r.dueDate ? ` À payer le ${fmtDate(r.dueDate, 'long')}.` : ''}`
       : `${who} a remboursé ${fmt(r.amount, main)}.`;
-    const then = after > 0 ? ` ${who} te devra ${fmt(after, main)} en tout.` : after === 0 ? ` ${who} ne te devra plus rien.` : ` Attention : c'est ${fmt(-after, main)} de plus que son crédit.`;
-    await a.say(first + then + (a.locked() ? ' Touche Confirmer.' : ' Je note ?'));
-    if (dref.current?.stage === 'confirm') wait(ANSWER_MS, park);
+    return { say: first + (after > 0 ? ` ${who} te devra ${fmt(after, main)} en tout.` : after === 0 ? ` ${who} ne te devra plus rien.` : ` Attention : c'est ${fmt(-after, main)} de plus que son crédit.`) };
   }
-  async function store(pending: boolean) {
-    clearTimeout(timer.current);
-    const d = dref.current; if (!d) return;
-    const list = ready(d) ? await build(d) : [];
-    show(null);
-    for (const r of list) await save('shopCredits', pending ? { ...r, pending: true } : r, `${r.kind === 'take' ? 'Crédit' : 'Remboursement'} : ${r.who}`);
-    if (!list.length) return;
-    if (pending) ui.toast('Gardé dans « À confirmer »', 'info'); else { haptic('ok'); ui.toast('Noté'); }
-  }
-  /** Pas de réponse : la note est gardée, mais ne compte pas encore. */
-  const park = () => store(true);
-  async function cancel() { clearTimeout(timer.current); if (!dref.current) { ui.toast('Rien en cours. Pour supprimer une note, touche le client.', 'info'); return; } show(null); ui.toast('Annulé', 'info'); }
-  async function yes(spoken: boolean) {
-    const d = dref.current; if (!d) return;
-    if (!ready(d)) return ask();
-    if (spoken && a.locked()) { await a.say('Seule ta voix peut confirmer. Touche Confirmer à l\'écran.'); return; }
-    await store(false);
-    if (spoken) await a.say('C\'est noté.');
+  async function store(t: CreditTalk, pending: boolean) {
+    for (const r of await build(t)) await save('shopCredits', pending ? { ...r, pending: true } : r, `${r.kind === 'take' ? 'Crédit' : 'Remboursement'} : ${r.who}`);
   }
   async function answer(q: NonNullable<ReturnType<typeof creditQuestion>>) {
     const b = (await fresh()).filter((c) => c.owed > 0);
@@ -132,52 +86,37 @@ export default function CreditClient() {
   }
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
-    const d = dref.current;
-    if (before && d) {
-      const c = parseConfirm(before);
-      const n = d.stage === 'confirm' ? extractAmount(plain(before), main) : null;
-      if (d.stage === 'confirm' && c === false && n) { show({ ...d, fix: toMinor(n.value, main), stage: 'hear' }); wait(RECAP_MS, recap); }
-      else if (d.stage === 'confirm' && c === true) await yes(true);
-      else if (d.stage === 'confirm' && c === false) await cancel();
-      else await add(before);
-    }
+    if (before) await d.hear(before);
     for (const c of calls) {
-      const mode = modeWanted(c), ctl = readControl(c);
-      if (mode) { await park(); if (mode.id !== 'credit') a.goMode(mode.id); continue; }
-      if (ctl === 'yes') { await yes(true); continue; }
-      if (ctl === 'cancel') { await cancel(); continue; }
-      if (ctl === 'pause') { await park(); a.stop(); ui.toast(`${ASSISTANT_NAME} n'écoute plus`, 'info'); continue; }
+      if (await d.control(c, 'credit')) continue;
       const q = creditQuestion(c, names(await fresh()));
-      if (q) { await park(); await answer(q); continue; }
-      await begin(c);
+      if (q) { await d.park(); await answer(q); continue; }
+      await d.begin(c);
     }
   }
-  const parkRef = useRef(park); parkRef.current = park;
-  useEffect(() => () => { void parkRef.current(); }, []);
 
   const byHand = (kind: CreditKind, who = '') => setEdit({ id: uid(), day: today(), at: nowIso(), who, kind, amount: 0, currency: main, dueDate: null, pay: 'cash' });
   const confirm = (r: CreditRow) => save('shopCredits', { ...r, pending: false }, `${r.kind === 'take' ? 'Crédit' : 'Remboursement'} confirmé : ${r.who}`);
-  const amountOf = draft ? draft.fix ?? draft.talk.amount : undefined;
+  const talk = d.draft?.talk;
   const shown = showPaid ? book : open;
 
   return (
     <div>
       <PageHeader title="Crédit client" subtitle={`${ASSISTANT_NAME} garde la liste de qui te doit quoi.`} />
-      <ModeCard id="credit" a={a} onStop={() => { a.enqueue(park); a.stop(); }}
-        note="Garde l'écran allumé et FinPilot ouvert."
+      <ModeCard id="credit" a={a} onStop={() => { a.enqueue(d.park); a.stop(); }}
         tips={<>
           <li>Un client prend à crédit : <b>« {ASSISTANT_NAME}, Awa a pris 1 500 à crédit »</b>.</li>
           <li>Il te paie : <b>« {ASSISTANT_NAME}, Awa a payé 500 »</b>.</li>
           <li>Pour savoir : <b>« {ASSISTANT_NAME}, qui me doit ? »</b></li>
         </>}>
-        {draft ? (
+        {talk ? (
           <>
-            <div className="text-base font-extrabold">{draft.talk.who ?? 'Qui ?'}</div>
-            <div className="mt-1 flex justify-between gap-3 text-lg font-extrabold"><span>{draft.talk.kind === 'pay' ? 'A remboursé' : draft.talk.kind === 'take' ? 'A pris à crédit' : 'Je t\'écoute…'}</span>{amountOf ? <Money v={amountOf} cur={main} /> : draft.talk.all ? <span>Tout</span> : draft.talk.kind && <span className="text-amber-700 dark:text-amber-400">montant ?</span>}</div>
-            {(draft.talk.what || draft.talk.advance || draft.talk.dueDate) && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{[draft.talk.what, draft.talk.advance && `avance ${fmt(draft.talk.advance, main)}`, draft.talk.dueDate && `à payer le ${fmtDate(draft.talk.dueDate, 'long')}`].filter(Boolean).join(' · ')}</p>}
+            <div className="text-base font-extrabold">{talk.who ?? 'Qui ?'}</div>
+            <div className="mt-1 flex justify-between gap-3 text-lg font-extrabold"><span>{talk.kind === 'pay' ? 'A remboursé' : talk.kind === 'take' ? 'A pris à crédit' : 'Je t\'écoute…'}</span>{talk.amount ? <Money v={talk.amount} cur={main} /> : talk.all ? <span>Tout</span> : talk.kind && <span className="text-amber-700 dark:text-amber-400">montant ?</span>}</div>
+            {(talk.what || talk.advance || talk.dueDate) && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{[talk.what, talk.advance && `avance ${fmt(talk.advance, main)}`, talk.dueDate && `à payer le ${fmtDate(talk.dueDate, 'long')}`].filter(Boolean).join(' · ')}</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <Button variant="primary" icon={<Check size={16} />} disabled={!ready(draft)} onClick={() => a.enqueue(() => yes(false))}>Confirmer</Button>
-              <Button onClick={() => a.enqueue(cancel)}>Annuler</Button>
+              <Button variant="primary" icon={<Check size={16} />} disabled={!ready(talk)} onClick={() => a.enqueue(() => d.yes(false))}>Confirmer</Button>
+              <Button onClick={() => a.enqueue(d.cancel)}>Annuler</Button>
             </div>
           </>
         ) : <p className="text-base font-bold">Dis « {ASSISTANT_NAME}, Awa a pris 1 500 à crédit ».</p>}

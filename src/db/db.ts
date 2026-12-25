@@ -10,6 +10,9 @@ import type { ShopDay, ShopLine, ShopProduct } from '../engine/commerce';
 import type { CreditRow } from '../engine/credit';
 import type { TripRow } from '../engine/trips';
 import type { Meeting } from '../engine/meeting';
+import type { Order } from '../engine/orders';
+import type { Errand } from '../engine/errand';
+import type { Party, PartyMove } from '../engine/party';
 
 export class FinDB extends Dexie {
   accounts!: Table<Account, string>;
@@ -36,6 +39,10 @@ export class FinDB extends Dexie {
   shopCredits!: Table<CreditRow, string>;
   trips!: Table<TripRow, string>;
   meetings!: Table<Meeting, string>;
+  orders!: Table<Order, string>;
+  errands!: Table<Errand, string>;
+  parties!: Table<Party, string>;
+  partyMoves!: Table<PartyMove, string>;
   audit!: Table<AuditEntry, number>;
   meta!: Table<MetaRow, string>;
   outbox!: Table<OutboxRow, string>;
@@ -52,8 +59,8 @@ export class FinDB extends Dexie {
     this.version(2).stores({ meta: 'id', outbox: 'k, table, ts' });
     // v3 : mode Commerce (lignes de vente et d'achat, caisse du jour, produits et prix habituels)
     this.version(3).stores({ shopLines: 'id', shopDays: 'id', shopProducts: 'id' });
-    // v4 : modes Crédit client, Trajet et Réunion de tontine
-    this.version(4).stores({ shopCredits: 'id', trips: 'id', meetings: 'id' });
+    // v4 : autres modes de Pito (crédit client, trajet, réunion de tontine, artisan, marché, événement)
+    this.version(4).stores({ shopCredits: 'id', trips: 'id', meetings: 'id', orders: 'id', errands: 'id', parties: 'id', partyMoves: 'id' });
     this.use(secureMiddleware);
   }
 }
@@ -62,7 +69,7 @@ export type MetaRow = { id: string } & Record<string, any>;
 export interface OutboxRow { k: string; table: string; key: string; deleted: boolean; ts: number }
 /** base du profil actif (chaque profil a la sienne) */
 export const db = new FinDB(typeof indexedDB !== 'undefined' && typeof localStorage !== 'undefined' ? activeProfile().dbName : 'finpilot');
-export const DATA_TABLES = ['accounts', 'txs', 'rules', 'occurrences', 'debts', 'goals', 'goalMoves', 'cotisations', 'cotisPayments', 'cotisExpenses', 'projects', 'categories', 'budgets', 'wishes', 'scenarios', 'settings', 'rates', 'shopLines', 'shopDays', 'shopProducts', 'shopCredits', 'trips', 'meetings'] as const;
+export const DATA_TABLES = ['accounts', 'txs', 'rules', 'occurrences', 'debts', 'goals', 'goalMoves', 'cotisations', 'cotisPayments', 'cotisExpenses', 'projects', 'categories', 'budgets', 'wishes', 'scenarios', 'settings', 'rates', 'shopLines', 'shopDays', 'shopProducts', 'shopCredits', 'trips', 'meetings', 'orders', 'errands', 'parties', 'partyMoves'] as const;
 export type DataTable = (typeof DATA_TABLES)[number];
 /** tables chiffrées par le coffre (tout sauf meta et outbox) */
 export const VAULT_TABLES = [...DATA_TABLES, 'docs', 'audit'] as const;

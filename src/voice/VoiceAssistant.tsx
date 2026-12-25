@@ -8,7 +8,7 @@ import { TxForm } from '../ui/forms';
 import { ask, linesToSpeak, type Answer } from '../engine/assistant';
 import { pickHeard, stripEcho, YES } from '../engine/voice';
 import { answer as answerFlow, askText, confirm, defOf, pickAnswer, rows, say as sayOf, turn, type FlowEnv, type FlowState, type Turn } from '../engine/flow';
-import { route } from '../engine/flows';
+import { route, type Routed } from '../engine/flows';
 import { plain } from '../engine/spoken';
 import { fmt } from '../engine/money';
 import { updateSettings } from '../db/repo';
@@ -284,9 +284,10 @@ function VoiceSheet({ onClose, initialText, woke }: { onClose: () => void; initi
     later.current = setTimeout(() => { later.current = null; if (epoch.current === mine) startRef.current(); }, 280);
   }
 
-  async function command(c: 'lock' | 'sync' | 'mute' | 'unmute') {
+  async function command(c: NonNullable<Routed['cmd']>) {
     setPhase('idle');
     if (c === 'lock') { await say('Je verrouille l\'application.'); onClose(); lockVault(); return; }
+    if (c === 'discreet' || c === 'aloud') { await setVoicePrefs({ discreet: c === 'discreet' }); await say(c === 'discreet' ? 'D\'accord. Je ne dis plus tes montants à voix haute.' : 'Je dis de nouveau les montants.'); onClose(); return; }
     if (c === 'mute' || c === 'unmute') {
       const on = c === 'unmute';
       await setVoicePrefs({ speak: on });

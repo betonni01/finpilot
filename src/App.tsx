@@ -21,7 +21,7 @@ import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { activeProfile, showPicker } from './db/profiles';
 import { scrubAudit } from './db/repo';
-import { Store, Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
+import { Sparkles, Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
@@ -55,6 +55,11 @@ const Commerce = lazy(() => import('./pages/Commerce'));
 const CreditClient = lazy(() => import('./pages/CreditClient'));
 const Reunion = lazy(() => import('./pages/Reunion'));
 const Trajet = lazy(() => import('./pages/Trajet'));
+const Artisan = lazy(() => import('./pages/Artisan'));
+const Marche = lazy(() => import('./pages/Marche'));
+const Evenement = lazy(() => import('./pages/Evenement'));
+const BilanSoir = lazy(() => import('./pages/BilanSoir'));
+const Modes = lazy(() => import('./pages/Modes'));
 const Famille = lazy(() => import('./pages/Famille'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
@@ -70,7 +75,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/budgets', label: 'Budgets', icon: <Target size={18} /> },
     { to: '/cotisations', label: 'Tontines', icon: <Users size={18} /> },
     { to: '/epargne', label: 'Épargne', icon: <PiggyBank size={18} /> },
-    { to: '/commerce', label: 'Commerce', icon: <Store size={18} /> },
+    { to: '/modes', label: 'Modes de Pito', icon: <Sparkles size={18} /> },
     { to: '/dettes', label: 'Dettes', icon: <HandCoins size={18} /> },
     { to: '/assistant', label: 'Poser une question', icon: <MessageCircle size={18} /> },
   ] },
@@ -254,6 +259,11 @@ function Shell() {
               <Route path="/credit-client" element={<CreditClient />} />
               <Route path="/reunion" element={<Reunion />} />
               <Route path="/trajet" element={<Trajet />} />
+              <Route path="/artisan" element={<Artisan />} />
+              <Route path="/marche" element={<Marche />} />
+              <Route path="/evenement" element={<Evenement />} />
+              <Route path="/bilan-du-soir" element={<BilanSoir />} />
+              <Route path="/modes" element={<Modes />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="/invitations" element={<Invitations />} />

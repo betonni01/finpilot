@@ -143,3 +143,9 @@ export function cleanNames(said: string): string[] | undefined {
 }
 /** « de » devant un nom : « d'Awa », « de Koffi ». */
 export const deName = (s: string) => (/^[aeiouyhéèêâîôû]/i.test(s) ? `d'${s}` : `de ${s}`);
+/** Objet avec son nombre : « deux casiers de bière » → « 2 casiers de bière ». rest : mots sans accents, chiffres compris. */
+export function countedText(rest: string, said: string): string | undefined {
+  const n = rest.match(/^(\d+) (.+)$/);
+  const o = cleanText(n ? n[2] : rest, said);
+  return n && o ? `${n[1]} ${o.charAt(0).toLowerCase()}${o.slice(1)}` : o;
+}

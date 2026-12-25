@@ -124,7 +124,7 @@ export default function Commerce() {
         actions={<Button size="sm" icon={<Package size={15} />} onClick={() => setProds(true)}>Mes produits</Button>} />
 
       <ModeCard id="commerce" a={a} onStop={() => { enqueue(() => finish(false)); stop(); }}
-        note={<>Garde l'écran allumé et FinPilot ouvert. Préviens tes clients que {ASSISTANT_NAME} note la commande.</>}
+        note={<>Préviens tes clients que {ASSISTANT_NAME} note la commande.</>}
         tips={<>
           <li>Un acheteur arrive : dis <b>« {ASSISTANT_NAME} »</b>, puis parle avec lui.</li>
           <li>Tu achètes de la marchandise : dis <b>« {ASSISTANT_NAME}, achat »</b>.</li>

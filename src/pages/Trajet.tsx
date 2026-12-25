@@ -1,5 +1,5 @@
 /** Mode Trajet de Pito, pour zémidjans et taxis : « Pito, course de 500 », « Pito, essence 2 000 ». Le soir, le vrai bénéfice. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Bike, Check, ChevronLeft, ChevronRight, Fuel, Plus, Trash2 } from 'lucide-react';
 import { db, nowIso, uid } from '../db/db';
@@ -8,15 +8,13 @@ import { useData } from '../state';
 import { addDays, fmtDate, today } from '../engine/date';
 import { fmt } from '../engine/money';
 import { splitCalls } from '../engine/commerce';
-import { modeWanted, readControl } from '../engine/modes';
 import { parseTrips, sumTrips, tripQuestion, type TripRow, type TripTalk } from '../engine/trips';
 import { ASSISTANT_NAME, WAKE } from '../voice/speech';
-import { beep, useAttentive } from '../voice/useAttentive';
+import { useAttentive } from '../voice/useAttentive';
+import { useQuick } from '../voice/useDraft';
 import { ModeCard, Row } from '../ui/ModeCard';
-import { Badge, Button, Card, cx, Empty, Field, haptic, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
+import { Badge, Button, Card, cx, Empty, Field, Input, Modal, Money, MoneyInput, PageHeader, Select, Stat, useUI } from '../ui/ui';
 
-/** Temps laissé pour finir la phrase après « Pito ». */
-const OPEN_MS = 12000;
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const dayRows = (rows: TripRow[], day: string) => rows.filter((r) => r.day === day);
 const profitText = (v: number, cur: string) => (v < 0 ? `Pour l'instant, tu perds ${fmt(-v, cur)}` : `Bénéfice : ${fmt(v, cur)}`);
@@ -33,38 +31,18 @@ export default function Trajet() {
   const isToday = day === today();
 
   // ---------------------------------------------------------------- écoute
-  /** phrases entendues depuis « Pito », tant qu'il manque un montant ; null = Pito attend son nom */
-  const words = useRef<string[] | null>(null);
-  const [open, setOpen] = useState(false);
-  const timer = useRef<number>();
-  const mine = useRef<string[]>([]);
   const a = useAttentive(hear, () => setDay(today()));
-  const listenOpen = (on: boolean) => { clearTimeout(timer.current); words.current = on ? words.current ?? [] : null; setOpen(on); if (on) timer.current = window.setTimeout(() => listenOpen(false), OPEN_MS); };
-
-  async function note(list: TripTalk[]) {
+  const q = useQuick<TripTalk>(a, {
+    parse: (words) => parseTrips(words.join(', '), { main }).filter((x) => x.amount !== 0),
+    missing: (l) => { const m = l.find((x) => x.amount == null); return m ? `${m.label}, combien ?` : null; },
+    note, undo: async (ids) => { for (const id of ids) await remove('trips', id, 'Annulé à la voix'); },
+  });
+  async function note(l: TripTalk[]) {
     const d = today(); setDay(d);
-    const rows: TripRow[] = list.map((x) => ({ id: uid(), day: d, at: nowIso(), kind: x.kind, label: x.label, qty: x.qty, amount: x.amount!, currency: main, pay: x.pay, ...(a.locked() ? { pending: true } : {}) }));
+    const rows: TripRow[] = l.map((x) => ({ id: uid(), day: d, at: nowIso(), kind: x.kind, label: x.label, qty: x.qty, amount: x.amount!, currency: main, pay: x.pay, ...(a.locked() ? { pending: true } : {}) }));
     for (const r of rows) await save('trips', r, `${r.kind === 'ride' ? 'Course' : 'Dépense'} : ${r.label}`);
-    mine.current = rows.map((r) => r.id); haptic('ok');
     const s = sumTrips(dayRows(await db.trips.toArray(), d));
-    await a.say(`${rows.map((r) => `${r.label}, ${fmt(r.amount, main)}`).join('. ')}. ${a.locked() ? 'À confirmer à l\'arrêt.' : `Noté. ${profitText(s.profit, main)}.`}`);
-  }
-  async function add(text: string) {
-    if (!words.current || !text.trim()) return;
-    words.current.push(text);
-    const t = parseTrips(words.current.join(', '), { main }).filter((x) => x.amount !== 0);
-    if (!t.length) { words.current.pop(); return; }
-    const missing = t.find((x) => x.amount == null);
-    if (!missing) { listenOpen(false); await note(t); return; }
-    await a.say(`${missing.label}, combien ?`);
-    if (words.current) listenOpen(true);
-  }
-  async function cancel() {
-    if (words.current?.length) { listenOpen(false); ui.toast('Annulé', 'info'); return; }
-    const ids = mine.current; mine.current = []; listenOpen(false);
-    if (!ids.length) { ui.toast('Rien à annuler. Pour supprimer une ligne, touche-la.', 'info'); return; }
-    for (const id of ids) await remove('trips', id, 'Annulé à la voix');
-    await a.say('C\'est annulé.');
+    return { ids: rows.map((r) => r.id), say: `${rows.map((r) => `${r.label}, ${fmt(r.amount, main)}`).join('. ')}. ${a.locked() ? 'À confirmer à l\'arrêt.' : `Noté. ${profitText(s.profit, main)}.`}` };
   }
   async function total() {
     const s = sumTrips(dayRows(await db.trips.toArray(), today()));
@@ -72,19 +50,13 @@ export default function Trajet() {
   }
   async function hear(heard: string) {
     const { before, calls } = splitCalls(heard, WAKE);
-    if (before) { if (words.current && tripQuestion(before)) { listenOpen(false); await total(); } else await add(before); }
+    if (before) { if (q.isOpen() && tripQuestion(before)) { q.close(); await total(); } else await q.add(before); }
     for (const c of calls) {
-      const mode = modeWanted(c), ctl = readControl(c);
-      if (mode) { listenOpen(false); if (mode.id !== 'trajet') a.goMode(mode.id); continue; }
-      if (ctl === 'pause') { listenOpen(false); a.stop(); ui.toast(`${ASSISTANT_NAME} n'écoute plus`, 'info'); continue; }
-      if (ctl === 'cancel') { await cancel(); continue; }
-      if (ctl === 'yes') continue;
-      if (tripQuestion(c)) { listenOpen(false); await total(); continue; }
-      words.current = null; listenOpen(true); beep();
-      await add(c);
+      if (await q.control(c, 'trajet')) continue;
+      if (tripQuestion(c)) { q.close(); await total(); continue; }
+      await q.begin(c);
     }
   }
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const byHand = (kind: TripRow['kind']) => setEdit({ id: uid(), day, at: nowIso(), kind, label: kind === 'ride' ? 'Course' : 'Essence', qty: 1, amount: 0, currency: main, pay: 'cash' });
   const confirmAll = async () => { for (const r of waiting) await save('trips', { ...r, pending: false }, `Confirmé : ${r.label}`); ui.toast('Confirmé'); };
@@ -92,14 +64,14 @@ export default function Trajet() {
   return (
     <div>
       <PageHeader title="Trajet" subtitle={`Zém ou taxi : dis tes courses et tes dépenses, ${ASSISTANT_NAME} calcule ton vrai bénéfice.`} />
-      <ModeCard id="trajet" a={a} onStop={() => { listenOpen(false); a.stop(); }}
-        note="Démarre avant de partir, téléphone fixé et écran allumé. Ne touche pas l'écran en roulant."
+      <ModeCard id="trajet" a={a} onStop={() => { q.close(); a.stop(); }}
+        note="Démarre avant de partir, téléphone fixé. Ne touche pas l'écran en roulant."
         tips={<>
           <li>Après une course : <b>« {ASSISTANT_NAME}, course de 500 »</b>.</li>
           <li>Une dépense : <b>« {ASSISTANT_NAME}, essence 2 000 »</b>.</li>
           <li>Une erreur : <b>« {ASSISTANT_NAME}, annule »</b>. Le soir : <b>« {ASSISTANT_NAME}, le bilan »</b>.</li>
         </>}>
-        <p className="text-base font-bold">{open ? 'Je t\'écoute…' : `Dis « ${ASSISTANT_NAME}, course de 500 ».`}</p>
+        <p className="text-base font-bold">{q.open ? 'Je t\'écoute…' : `Dis « ${ASSISTANT_NAME}, course de 500 ».`}</p>
         {isToday && list[0] && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">Dernière note : {list[0].label}, {fmt(list[0].amount, list[0].currency)}</p>}
       </ModeCard>
 

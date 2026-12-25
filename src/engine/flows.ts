@@ -1,5 +1,5 @@
 /** Toutes les actions que Pito sait faire de bout en bout : ce qu'il lui faut, ses questions et son récapitulatif. */
-import { modeWanted } from './modes';
+import { discreetWanted, modeWanted } from './modes';
 import { addDays, fmtDate } from './date';
 import { fmt, toMinor, CURRENCIES } from './money';
 import { pendingOccurrences } from './recurrence';
@@ -478,7 +478,7 @@ function edit(id: string, said: string, t: string, e: FlowEnv): FlowState {
 const backOn = (said: string, e: FlowEnv) => { const m = plain(said).match(/\b(?:rendre|rend|rendra|rembourser|remboursera|remettre|avant|d'ici|echeance|jusqu'au)\b.*$/); return m ? findDate(m[0], e.ref)?.date : undefined; };
 
 /** Ce que Pito doit faire de la phrase : une action à mener jusqu'au bout, ou le reste (question, page, thème…). */
-export type Routed = { flow?: FlowState; intent?: VoiceIntent; /** fait tout de suite, sans risque */ cmd?: 'lock' | 'sync' | 'mute' | 'unmute'; /** à finir à la main, et pourquoi */ hand?: { page: string; say: string } };
+export type Routed = { flow?: FlowState; intent?: VoiceIntent; /** fait tout de suite, sans risque */ cmd?: 'lock' | 'sync' | 'mute' | 'unmute' | 'discreet' | 'aloud'; /** à finir à la main, et pourquoi */ hand?: { page: string; say: string } };
 
 /** Ce qui touche au code, à l'argent réel ou à l'effacement total reste à faire de ses mains : Pito ouvre la bonne page. */
 const HAND: [RegExp, string, string][] = [
@@ -495,6 +495,8 @@ export function route(said: string, e: FlowEnv): Routed {
   if (/^(?:tais toi|arrete de parler|ne parle plus|chut|silence|coupe (?:le son|ta voix))\b/.test(t)) return { cmd: 'mute' };
   if (/^(?:parle(?: moi)?(?: a haute voix| a voix haute)?|remets? (?:le son|ta voix)|lis a voix haute)$/.test(t)) return { cmd: 'unmute' };
   // « Pito, passe en mode commerce » : la page s'ouvre, l'utilisateur démarre l'écoute lui-même.
+  const quiet = discreetWanted(t);
+  if (quiet !== null) return { cmd: quiet ? 'discreet' : 'aloud' };
   const mode = modeWanted(t);
   if (mode) return { intent: { type: 'nav', to: mode.to, label: mode.name } };
   const by = HAND.find(([re]) => re.test(t));

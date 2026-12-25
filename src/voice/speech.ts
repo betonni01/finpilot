@@ -3,14 +3,28 @@ import { db } from '../db/db';
 import { cleanTranscript } from '../engine/voice';
 
 export type Engine = 'auto' | 'browser' | 'local';
-export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean;
+export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean; /** mode Discret : aucun montant dit à haute voix */ discreet?: boolean;
   /** l'app écoute son nom (« Pito ») tant qu'elle est ouverte à l'écran */ wake: boolean }
 export const DEFAULT_VOICE: VoicePrefs = { id: 'voice', enabled: true, engine: 'auto', model: 'onnx-community/whisper-tiny', allowRemoteModel: true, speak: true, rate: 1, vocalConfirm: true, continuous: false, wake: false };
 /** Nom de l'assistant. */
 export const ASSISTANT_NAME = 'Pito';
-export async function getVoicePrefs(): Promise<VoicePrefs> { return { ...DEFAULT_VOICE, ...((await db.meta.get('voice')) as Partial<VoicePrefs> | undefined) }; }
+/** Gardé ici pour que rien ne puisse être lu à haute voix en l'oubliant : speak() le vérifie toujours. */
+let discreet = false;
+export async function getVoicePrefs(): Promise<VoicePrefs> { const p: VoicePrefs = { ...DEFAULT_VOICE, ...((await db.meta.get('voice')) as Partial<VoicePrefs> | undefined) }; discreet = !!p.discreet; return p; }
+const SEEN = 'Le détail est à l\'écran.';
+/** Mode Discret : les phrases qui portent un montant ne sont pas dites. */
+export function hush(text: string): string {
+  const money = /\d[\d\s\u00a0\u202f.,]*(?:f\b|fcfa|cfa|francs?|euros?|€|dollars?|\$|£|livres|mille|millions?|pour ?cent|%)|\d{3,}|\d[\s\u00a0\u202f.]\d{3}/i;
+  const parts = text.match(/[^.!?…]+(?:[.!?…]+(?=\s|$)|$|[.](?=\d))/g) ?? [text];
+  // « 1.500 F » ou « 2.5 » : un point entre deux chiffres ne finit pas la phrase.
+  const whole: string[] = [];
+  for (const p of parts) { const prev = whole[whole.length - 1]; if (prev && /\d\.$/.test(prev) && /^\d/.test(p)) whole[whole.length - 1] = prev + p; else whole.push(p); }
+  let told = false;
+  return whole.map((p) => p.trim()).filter(Boolean).map((p) => { if (!money.test(p)) return p; if (told) return ''; told = true; return SEEN; }).filter(Boolean).join(' ');
+}
 export async function setVoicePrefs(p: Partial<VoicePrefs>) {
   await db.meta.put({ ...(await getVoicePrefs()), ...p });
+  if (p.discreet !== undefined) discreet = p.discreet;
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('finpilot-voice-prefs'));
 }
 
@@ -625,6 +639,7 @@ function sayOne(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'> & { p
 }
 export function speak(text: string, prefs: Pick<VoicePrefs, 'rate' | 'voiceURI'>, tone: Tone = 'normal'): Promise<void> {
   if (!ttsSupported() || !text) return Promise.resolve();
+  if (discreet) text = hush(text);
   const run = ++speakRun;
   const ready = speechSynthesis.getVoices().length ? Promise.resolve() : new Promise<void>((r) => {
     const on = () => { speechSynthesis.removeEventListener('voiceschanged', on); r(); };

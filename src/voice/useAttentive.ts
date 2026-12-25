@@ -4,8 +4,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { MODES, type ModeId } from '../engine/modes';
-import { getVoicePrefs, listenAlways, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs } from './speech';
+import { splitCalls } from '../engine/commerce';
+import { discreetWanted, MODES, type ModeId } from '../engine/modes';
+import { getVoicePrefs, listenAlways, setVoicePrefs, speak, stopSpeaking, toSpoken, type Listener, type VoicePrefs, WAKE } from './speech';
 import { voiceLockOn } from './voiceprint';
 import { haptic, useUI } from '../ui/ui';
 
@@ -42,6 +43,8 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
   const lock = useRef(false);
   const onRef = useRef(false);
   const run = useRef(0);
+  const starts = useRef(0);
+  const discreetRef = useRef<(t: string) => Promise<boolean>>(async () => false);
   const talking = useRef(false);
   const lastHeard = useRef(Date.now());
   const chain = useRef<Promise<void>>(Promise.resolve());
@@ -60,7 +63,7 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
     listener.current?.abort();
     const mine = ++run.current;
     listener.current = listenAlways(prefs.current, {
-      onText: (t) => { if (mine !== run.current) return; lastHeard.current = Date.now(); setPartial(''); enqueue(() => hearRef.current(t)); },
+      onText: (t) => { if (mine !== run.current) return; lastHeard.current = Date.now(); setPartial(''); enqueue(async () => { if (!(await discreetRef.current(t))) await hearRef.current(t); }); },
       onPartial: (t) => { if (mine === run.current) setPartial(t); },
       onLive: (v) => { if (mine === run.current) setLive(v); },
       onFatal: (why) => {
@@ -81,11 +84,21 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
     if (onRef.current) setTimeout(() => { if (mine === run.current) listenNow(); }, 250);
   }, [listenNow, mute]);
 
+  /** « Pito, mode discret » marche dans tous les modes. */
+  discreetRef.current = async (t) => {
+    const want = splitCalls(t, WAKE).calls.map(discreetWanted).find((v) => v !== null);
+    if (want === undefined) return false;
+    await setVoicePrefs({ discreet: want });
+    await say(want ? 'D\'accord. Je ne dis plus tes montants à voix haute.' : 'Je dis de nouveau les montants.');
+    return true;
+  };
+
   const start = useCallback(async () => {
     if (onRef.current) return;
+    const mine = ++starts.current;
     onRef.current = true; talking.current = false;
     [prefs.current, lock.current] = await Promise.all([getVoicePrefs(), voiceLockOn().catch(() => false)]);
-    if (!onRef.current) return;
+    if (!onRef.current || mine !== starts.current) return;
     setOn(true); lastHeard.current = Date.now();
     window.dispatchEvent(new CustomEvent('finpilot-wake-pause', { detail: true }));
     haptic('ok'); beep();
@@ -115,6 +128,8 @@ export function useAttentive(onHeard: (t: string) => Promise<void> | void, onSta
     return () => { gone = true; wl?.release().catch(() => {}); document.removeEventListener('visibilitychange', vis); clearInterval(t); };
   }, [on, listenNow, mute, stop]);
   useEffect(() => () => stop(), [stop]);
+  // Bouton « Arrêter » de la notification dans l'appli Android
+  useEffect(() => { window.addEventListener('finpilot-listen-stop', stop); return () => window.removeEventListener('finpilot-listen-stop', stop); }, [stop]);
 
   return { on, live, partial, start, stop, say, enqueue, isOn: () => onRef.current, locked: () => lock.current, goMode };
 }

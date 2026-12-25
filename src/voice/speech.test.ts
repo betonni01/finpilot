@@ -55,3 +55,16 @@ describe('rythme, pauses et intonation', () => {
     expect(splitSpoken('Oui. Ton solde est bon.')).toEqual(['Oui. Ton solde est bon.']);
   });
 });
+
+describe('mode Discret', () => {
+  it('ne dit jamais un montant', async () => {
+    const { hush } = await import('./speech');
+    expect(hush('Awa a pris 1500 francs CFA à crédit. Je note ?')).toBe('Le détail est à l\'écran. Je note ?');
+    expect(hush('2 clients te doivent 3200 francs CFA. Koffi, 2500 francs CFA. Awa, 700 francs CFA.')).toBe('Le détail est à l\'écran.');
+    expect(hush('Tu as 1.500 F. C\'est noté.')).toBe('Le détail est à l\'écran. C\'est noté.');
+    expect(hush('Il reste 2,50 euros ! Bravo.')).toBe('Le détail est à l\'écran. Bravo.');
+    expect(hush('Course, 50 F. Noté.')).toBe('Le détail est à l\'écran. Noté.');
+    expect(hush('Koffi. As-tu payé ta part ?')).toBe('Koffi. As-tu payé ta part ?');
+    for (const t of ['Solde : 12 000 F', '85 %', 'moins 300 francs', '2 mille', '1 million']) expect(hush(t)).not.toMatch(/\d/);
+  });
+});

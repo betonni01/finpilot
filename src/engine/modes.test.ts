@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { modeWanted, readControl } from './modes';
+import { discreetWanted, modeWanted, readControl } from './modes';
 import { creditBook, creditCashIn, creditQuestion, hearCredit, parseCredit, type CreditRow } from './credit';
 import { parseTrips, sumTrips, type TripRow } from './trips';
 import { beneficiary, findMember, meetingLines, parseAnswer, rounds, sumMeeting } from './meeting';
 import { sumDay, type ShopLine } from './commerce';
+import { budgetCheck, parseErrand } from './errand';
+import { alreadyNoted, nothingMore, parseDay } from './evening';
+import { hearOrder, openOrder, orderLeft, orderQuestion, parseOrder, sumOrders, type Order } from './orders';
+import { parseParty, sumParty, type PartyMove } from './party';
+import { DEFAULT_CATEGORIES } from '../db/db';
+import type { Tx } from './types';
 import type { Cotisation, CotisPayment } from './types';
 
 const ref = '2026-12-25'; // vendredi
@@ -138,5 +144,73 @@ describe('Réunion de tontine', () => {
     const s = sumMeeting(m, c, pays);
     expect([s.now, s.before, s.full.length, s.missing.map((x) => `${x.p.name} ${x.left}`), s.toCall.map((p) => p.name)]).toEqual([5000, 5000, 2, ['Koffi 5000'], ['Moi']]);
     expect(meetingLines(m, c, pays).join(' ')).toMatch(/2 membres sur 3.*Il manque Koffi.*Absent : Koffi.*tour d'Awa/);
+  });
+});
+
+describe('nouveaux modes : choix', () => {
+  it.each([['mode artisan', 'artisan'], ['passe en mode marché', 'marche'], ['mode événement', 'evenement'], ['mode mariage', 'evenement'], ['bilan du soir', 'soir'], ['fais le bilan du soir', 'soir'], ['le bilan', null], ['tomate au marché 500', null]] as [string, string | null][])('%s', (said, id) => expect(modeWanted(said)?.id ?? null).toBe(id));
+  it('discret', () => expect(['mode discret', 'sois discret', 'arrête le mode discret', 'quitte le mode discret', 'Awa est discrète'].map(discreetWanted)).toEqual([true, true, false, false, null]));
+});
+
+describe('Artisan', () => {
+  const c = { main: 'XOF', ref, people: ['Awa', 'Maman Chantal'] };
+  const show = (t: string) => { const o = parseOrder(t, c); return o && [o.type, o.who ?? '?', o.status, o.what, o.price, o.advance && `avance ${o.advance}`, o.all && 'tout', o.dueDate, o.pay === 'momo' && 'momo'].filter(Boolean).join(' | '); };
+  it.each([
+    ['commande pour Awa, une robe à 15000, avance 5000, livraison vendredi prochain', 'new | Awa | Robe | 15000 | avance 5000 | 2027-01-01'],
+    ['Maman Chantal veut un boubou à 20 000 francs pour mercredi', 'new | Maman Chantal | Boubou | 20000 | 2026-12-30'],
+    ['Rodrigue veut deux chemises 8000, il a donné 3000', 'new | Rodrigue | 2 chemises | 8000 | avance 3000'],
+    ['nouvelle commande de Serge réparation moteur 12000 à livrer demain', 'new | Serge | Réparation moteur | 12000 | 2026-12-26'],
+    ['Awa a donné 3000', 'pay | Awa | avance 3000'], ['Awa a payé 2000 par momo', 'pay | Awa | avance 2000 | momo'], ['Awa a tout payé', 'pay | Awa | tout'],
+    ['la commande de Awa est prête', 'status | Awa | ready'], ['Awa a récupéré sa robe', 'status | Awa | done'], ['la robe de Awa est livrée', 'status | Awa | done'],
+    ['commande de Mireille tresses 5000 samedi', 'new | Mireille | Tresses | 5000 | 2026-12-26'],
+    ['commande pour Ulrich, un pantalon à dix mille francs, il a payé quatre mille, pour le 5 janvier', 'new | Ulrich | Pantalon | 10000 | avance 4000 | 2027-01-05'],
+  ])('%s', (said, want) => expect(show(said)).toBe(want));
+  it('se complète, trouve la bonne commande et calcule le reste', () => {
+    expect(hearOrder(['commande une robe', 'Awa', '15000 francs', 'avance 5000', 'vendredi'], c)).toMatchObject({ who: 'Awa', what: 'Robe', price: 15000, advance: 5000, dueDate: '2027-01-01' });
+    const o = (p: Partial<Order>): Order => ({ id: 'o', day: ref, at: '1', who: 'Awa', what: 'Robe', price: 15000, currency: 'XOF', pays: [{ id: 'p', day: ref, amount: 5000, pay: 'cash' }], status: 'todo', ...p });
+    const l = [o({ id: 'a', status: 'done', pays: [{ id: 'p', day: ref, amount: 15000, pay: 'cash' }] }), o({ id: 'b', dueDate: '2026-12-20' }), o({ id: 'c', dueDate: '2027-01-05' })];
+    expect([openOrder(l, 'awa', true)?.id, openOrder(l, 'Awa', false)?.id, orderLeft(l[1])]).toEqual(['b', 'b', 10000]);
+    expect(sumOrders(l, ref)).toEqual({ open: 2, late: 1, left: 20000 });
+    expect(orderQuestion('qu\'est-ce que je dois livrer demain', c)).toEqual({ type: 'due', date: '2026-12-26' });
+    expect(orderQuestion('combien Awa me doit', c)).toEqual({ type: 'client', who: 'Awa' });
+  });
+});
+
+describe('Marché', () => {
+  const show = (t: string) => { const e = parseErrand(t, { main: 'XOF' }); return !e ? null : e.type === 'budget' ? `budget ${e.amount}` : e.type === 'buy' || e.type === 'can' ? `${e.type} ${e.items.map((i) => `${i.name} x${i.qty}=${i.amount ?? '?'}`).join(' ; ')}` : e.type; };
+  it.each([
+    ['mon budget est de 10 000 francs', 'budget 10000'], ['budget dix mille', 'budget 10000'], ['j\'ai 5000 pour le marché', 'budget 5000'],
+    ['tomate 500', 'buy Tomate x1=500'], ['j\'ai acheté du poisson à 2000 francs', 'buy Poisson x1=2000'], ['tomate 500, oignon 300 et piment 100', 'buy Tomate x1=500 ; Oignon x1=300 ; Piment x1=100'],
+    ['je peux prendre un poulet à 3500', 'can Poulet x1=3500'], ['combien il me reste', 'left'], ['c\'est fini', 'done'], ['j\'ai pris deux kilos de riz à 700', 'buy Riz (kilo) x2=1400'], ['il fait chaud', null],
+  ] as [string, string | null][])('%s', (said, want) => expect(show(said)).toBe(want));
+  it('avertit avant de dépasser', () => expect([budgetCheck(10000, 2000, 1000).level, budgetCheck(10000, 7000, 1500).level, budgetCheck(10000, 9000, 1500), budgetCheck(null, 500).level]).toEqual(['ok', 'near', { left: -500, level: 'over' }, 'none']));
+});
+
+describe('Événement', () => {
+  const show = (t: string) => { const m = parseParty(t, { main: 'XOF' }); return m && [m.kind === 'gift' ? 'don' : 'dépense', m.label, m.what, m.amount ?? '?', m.pay === 'momo' && 'momo'].filter(Boolean).join(' | '); };
+  it.each([
+    ['Tonton Codjo a donné 10 000', 'don | Tonton Codjo | 10000'], ['enveloppe de Awa 5000 francs', 'don | Awa | 5000'], ['Rodrigue 2000', 'don | Rodrigue | 2000'],
+    ['Maman Chantal a offert deux casiers de bière', 'don | Maman Chantal | 2 casiers de bière | ?'], ['Serge a apporté un mouton', 'don | Serge | Mouton | ?'], ['Koffi a envoyé 5000 par momo', 'don | Koffi | 5000 | momo'],
+    ['enveloppe anonyme 1000', 'don | Anonyme | 1000'], ['dépense bâches 25000', 'dépense | Bâches | 25000'], ['j\'ai payé le traiteur 80 000', 'dépense | Traiteur | 80000'], ['location de chaises 15000', 'dépense | Chaises | 15000'],
+    ['bonjour tout le monde', null], ['la famille Dossou a donné vingt mille francs', 'don | Famille Dossou | 20000'],
+  ] as [string, string | null][])('%s', (said, want) => expect(show(said)).toBe(want));
+  it('fait le total', () => {
+    const m = (p: Partial<PartyMove>): PartyMove => ({ id: Math.random().toString(), partyId: 'p', day: ref, at: '', kind: 'gift', label: 'Awa', amount: 0, currency: 'XOF', pay: 'cash', ...p });
+    expect(sumParty([m({ amount: 5000 }), m({ amount: 1000, label: 'awa' }), m({ label: 'Serge', what: 'Un mouton', amount: null }), m({ kind: 'cost', label: 'Bâches', amount: 2000 }), m({ amount: 99, pending: true })])).toMatchObject({ gifts: 6000, costs: 2000, left: 4000, givers: 2, kind: 1 });
+  });
+});
+
+describe('Bilan du soir', () => {
+  const show = (t: string, k: 'income' | 'expense' = 'expense') => parseDay(t, k, { main: 'XOF', categories: DEFAULT_CATEGORIES }).map((i) => `${i.label} ${i.amount} ${i.categoryId}`).join(' ; ');
+  it.each([
+    ['taxi 500, manger 1000 et crédit MTN 200', 'Taxi 500 deplacements ; Manger 1000 restaurants ; Crédit MTN 200 telephone'],
+    ['j\'ai dépensé 2000 pour le poisson et 500 de zém', 'Poisson 2000 courses ; Zém 500 deplacements'],
+    ['essence deux mille francs', 'Essence 2000 carburant'], ['j\'ai payé 1500', 'Dépense du jour 1500 divers'], ['rien', ''],
+  ])('%s', (said, want) => expect(show(said)).toBe(want));
+  it('revenus, « rien » et doublons', () => {
+    expect(show('j\'ai vendu des pagnes pour 15000', 'income')).toBe('Pagnes 15000 commerce');
+    expect(show('15 mille', 'income')).toBe('Revenu du jour 15000 divers');
+    expect(['non', 'rien', 'c\'est tout', 'taxi 500'].map(nothingMore)).toEqual([true, true, true, false]);
+    expect(alreadyNoted({ kind: 'expense', label: 'Taxi', amount: 500, categoryId: 'deplacements' }, [{ date: ref, kind: 'expense', amount: 500, categoryId: 'deplacements', label: 'Zém' } as Tx], ref)).toBe(true);
   });
 });

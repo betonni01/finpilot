@@ -1,6 +1,6 @@
 /** Reconnaissance vocale (navigateur ou Whisper sur l'appareil) et lecture des réponses à voix haute. */
 import { db } from '../db/db';
-import { cleanTranscript } from '../engine/voice';
+import { cleanTranscript, PITO_HEARD } from '../engine/voice';
 
 export type Engine = 'auto' | 'browser' | 'local';
 export interface VoicePrefs { id: 'voice'; enabled: boolean; engine: Engine; model: 'onnx-community/whisper-tiny' | 'onnx-community/whisper-base' | 'onnx-community/whisper-small'; allowRemoteModel: boolean; speak: boolean; rate: number; voiceURI?: string; vocalConfirm: boolean; continuous: boolean; /** mode Discret : aucun montant dit à haute voix */ discreet?: boolean;
@@ -139,8 +139,8 @@ function listenBrowser(h: ListenHandlers, onBroken?: () => boolean): Listener {
 }
 
 // ------------------------------------------------------------------ réveil par le nom
-/** Façons dont la dictée écrit « Pito ». */
-export const WAKE = /\b(?:pito|pitot|pitto|pitau|pitaud|piteau|pitos|pitou|pitho|pithot|bito|bitot|petto)\b/;
+/** Le nom de l'assistant, tel que la dictée l'écrit. */
+export const WAKE = new RegExp(`\\b(?:${PITO_HEARD})\\b`);
 const normW = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}' ]/gu, ' ').replace(/\s+/g, ' ').trim();
 /** Si la phrase contient le nom de l'assistant : ce qui est dit après (« Pito, ouvre mon argent » → « ouvre mon argent »), sinon null. */
 export function wakeAfter(heard: string): string | null {

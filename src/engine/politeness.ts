@@ -4,7 +4,7 @@
  * Tout est local, sans Internet. Une formule de politesse suivie d'une vraie question laisse passer la question :
  * « Bonsoir Pito, combien j'ai dépensé ce mois ? » → « Bonsoir ! » puis la réponse chiffrée.
  */
-import { norm } from './voice';
+import { norm, PITO_HEARD } from './voice';
 import type { Answer } from './assistant';
 
 export interface CourtesyOpts { name?: string; hour?: number; month?: number; day?: number }
@@ -20,7 +20,7 @@ export interface Courtesy {
 const clean = (s: string) => norm(s).replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[?!.,;:…]/g, ' ').replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
 
 // Le nom de l'assistant et ses déformations par la reconnaissance vocale, et les petits mots affectueux.
-const NAME = String.raw`(?:pito|pitot|pitaud|piteau|pitou|bito|pitto|petto)`;
+const NAME = `(?:${PITO_HEARD})`;
 const VOCATIVE = String.raw`(?:${NAME}|mon (?:ami|amie|frere|cher|grand|gars|pote|petit)|ma (?:soeur|chere|grande)|chef|boss|patron|tonton|tata|vieux|l'ami|mon assistant|assistant)`;
 const PLEASE_SOFT = String.raw`(?:s'il te plait|s'il vous plait|sil te plait|stp|svp|s'il te plais)`;
 const PLEASE = String.raw`(?:${PLEASE_SOFT}|je t'en prie|je vous en prie|pardon)`;

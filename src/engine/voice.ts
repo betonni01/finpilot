@@ -268,7 +268,14 @@ const HEARD: [RegExp, string][] = [
   [/\bk[eé]k[eé]non?\b/gi, 'kékéno'], [/\bmaquie\b|\bmakis?\b/gi, 'maquis'],
   [/\bmilles\b/gi, 'mille'], [/\bf\.? ?c\.? ?f\.? ?a\b/gi, 'FCFA'],
 ];
+/** Façons dont la dictée écrit « Pito » (elle connaît mieux « Python » et « piton »). */
+export const PITO_HEARD = 'pito|pitot|pitto|pitau|pitaud|piteau|pitos|pitou|pitho|pithot|bito|bitot|petto|vito|python|pythons|pithon|piton|pitons';
+const NAME_FIRST = new RegExp(`^((?:(?:hé|hey|eh|ok|dis|bonjour|bonsoir|salut|merci|allô|allo)[ ,]+)?)(?:${PITO_HEARD})(?![\\p{L}\\p{N}'-])`, 'iu');
+const NAME_LAST = new RegExp(`((?:merci|bonjour|bonsoir|salut|plaît|plait|oui|non|ok|d'accord|revoir)[ ,]+)(?:${PITO_HEARD})(?=[ .!?]*$)`, 'iu');
+const fixName = (t: string) => t.replace(NAME_FIRST, '$1Pito').replace(NAME_LAST, '$1Pito');
+
 export function fixLocalWords(text: string): string {
+  text = fixName(text);
   let t = text;
   for (const [re, to] of HEARD) t = t.replace(re, to);
   return t;

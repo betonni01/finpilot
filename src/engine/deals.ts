@@ -4,7 +4,7 @@
  */
 import { begin, type Data, type FlowEnv, type FlowState } from './flow';
 import { bits, cleanPerson, cleanText, deName, findDate } from './spoken';
-import { extractAmount, guessAccountStrict, nice, norm } from './voice';
+import { extractAmount, guessAccountStrict, nice, norm, otherShare } from './voice';
 import { fmt } from './money';
 import type { Heard } from './flowsMore';
 import type { Debt } from './types';
@@ -23,7 +23,7 @@ export function priced(t: string, e: FlowEnv): Priced | null {
   const price = a && bits(m[4], e.ref, e.main).amount;
   if (!price || a.value < 5) return null;
   const tail = m[5];
-  const each = /^\s*(?:chacune?s?|l'une?|la piece|piece|l'unite|unite|chaque|(?:par|le|la|les?) (?:kilo|sac|piece|unite|litre|metre|bouteille|sachet|bol|carton|paquet|tas|bassine|barre|paire|casier|bidon|boite))\b/.test(tail) ? true
+  const each = /^\s*(?:chacune?s?|l'une?|la piece|piece|l'unite|unite|chaque|(?:par|le|la|les?) (?:kilo|caisse|cageot|panier|sac|piece|unite|litre|metre|bouteille|sachet|bol|carton|paquet|tas|bassine|barre|paire|casier|bidon|boite))\b/.test(tail) ? true
     : /^\s*(?:en tout|au total|le tout|les \d+|total|tout)\b/.test(tail) || m[3] === 'pour' || m[3] === 'ca fait' || !m[3] ? false
       : m[3] === 'de' ? true : undefined;
   return { qty: Number(m[1]), price, each, what: `${m[1]} ${m[2].replace(/ (?:a|en|dans|sur)$/, '').trim()}` };
@@ -198,7 +198,7 @@ export function detectDeal({ t, full, said, e, go, acc }: Heard): FlowState | nu
   const client = /\b(?:clients?|clientes?|acheteurs?|acheteuses?)\b/.test(rawWho);
   const person = name(rawWho);
   const mem = cotis.flatMap((c) => c.participants.filter((p) => p.id !== c.myParticipantId && norm(p.name) === norm(rawWho)).map((p) => ({ c, p })));
-  const inTontine = /\b(?:tontine|cotisation|association|ma part|sa part|sa cotisation|tour|cotise[rz]?)\b/.test(tail);
+  const inTontine = !otherShare(s, cotis) && /\b(?:tontine|cotisation|association|ma part|sa part|sa cotisation|tour|cotise[rz]?)\b/.test(tail);
   const onDebt = /\b(?:dette|credit|compte|ardoise|emprunt|pret|ce qu'(?:il|elle) (?:me )?(?:doit|devait)|(?:il|elle) me (?:doit|devait)|reste)\b/.test(tail);
   const did = (v: string) => new RegExp(`^(?:(?:deja|tout|bien|enfin|encore|aussi|fini de|me) )*${v}\\b`).test(tail);
 

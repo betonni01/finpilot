@@ -313,6 +313,14 @@ export function stripEcho(heard: string, spoken: string): string | null {
   return rest.length >= 3 ? rest : null;
 }
 
+/** « ma part du repas », « la cotisation du mariage » : une part ou une cotisation qui n'est pas celle d'une tontine suivie. */
+export function otherShare(t: string, list: { name: string }[]): boolean {
+  if (/\b(?:tontine|association|groupe|groupement|cooperative)\b/.test(t) || list.some((c) => t.includes(norm(c.name)))) return false;
+  const x = /\b(?:part|cotisation)s? (?:de |du |des |d'|pour )(?:la |le |les |l'|mon |ma |mes |notre )?([\p{L}'-]+)/u.exec(t)?.[1];
+  if (!x || MONTHS_N.includes(x) || /^(?:mois|semaine|tour|mise|cotisation|caisse|reunion|ce|cette|hier|aujourd'hui|demain|mille|cent|francs?)$/.test(x)) return false;
+  return !list.some((c) => ((c as { participants?: { name: string }[] }).participants ?? []).some((p) => norm(p.name) === x) || norm(c.name).split(' ').includes(x));
+}
+
 // ------------------------------------------------------------------ analyse principale
 export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
   const original = fixLocalWords(raw.trim());
@@ -372,7 +380,7 @@ export function parseVoice(raw: string, ctx: VoiceContext): VoiceIntent {
 
   // Tontine : « j'ai versé ma part de la tontine »
   const cotisList = (ctx.cotisations ?? []).filter((c) => !c.archived);
-  if (cotisList.length && /\b(?:verse|versee|paye|payee|cotise|donne|mis|envoye|regle|reglee)\b/.test(t) && /\b(?:ma part|ma cotisation|tontine|cotisation|association)\b/.test(t) && !/\b(?:cnss|retraite|mutuelle|syndicat|syndicale|assurance|parti)\b/.test(t) && !/\bm'(?:a|ont)\b/.test(t) && (/\b(?:j'ai|je|ma part|ma cotisation)\b/.test(t) || !/\b[\p{L}'-]{3,} (?:a|ont) (?:deja |bien )?(?:verse|paye|cotise|donne|mis|envoye|regle)\b/u.test(t))) {
+  if (cotisList.length && !otherShare(t, cotisList) && /\b(?:verse|versee|paye|payee|cotise|donne|mis|envoye|regle|reglee)\b/.test(t) && /\b(?:ma part|ma cotisation|tontine|cotisation|association)\b/.test(t) && !/\b(?:cnss|retraite|mutuelle|syndicat|syndicale|assurance|parti)\b/.test(t) && !/\bm'(?:a|ont)\b/.test(t) && (/\b(?:j'ai|je|ma part|ma cotisation)\b/.test(t) || !/\b[\p{L}'-]{3,} (?:a|ont) (?:deja |bien )?(?:verse|paye|cotise|donne|mis|envoye|regle)\b/u.test(t))) {
     const named = cotisList.find((c) => t.includes(norm(c.name))) ?? cotisList.find((c) => norm(c.name).split(' ').some((w) => w.length > 3 && t.includes(w)));
     const c = named ?? (cotisList.length === 1 ? cotisList[0] : cotisList.find((x) => x.type === 'tontine' && /tontine/.test(t) && cotisList.filter((y) => y.type === 'tontine').length === 1));
     return { type: 'cotis', cotisationId: c?.id, name: c?.name ?? 'ta tontine', amount: amt ? money(amt.currency, amt.value) : undefined, currency: amt?.currency, date: extractPastDate(t, ctx.ref) };

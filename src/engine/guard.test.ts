@@ -41,6 +41,9 @@ describe.each([['sans part suivie', s], ['part de tontine suivie', sMember]] as 
   it.each(['ma sœur a envoyé 10000 pour la tontine', 'Awa a mis 10000 dans la caisse', 'j\'ai cotisé 10000 pour Bertin dans la tontine'])('jamais noté comme mon argent : %s', (x) => expect(go(x)!.stage).not.toBe('confirm'));
   it('la tontine m\'a donné : un revenu', () => expect(go('la tontine m\'a donné 100000')!.st).toMatchObject({ id: 'tx', data: { kind: 'income', amount: 100000 } }));
   it('la cotisation retraite n\'est pas la tontine', () => expect(go('j\'ai payé 7000 à la CNSS pour la cotisation retraite')!.st).toMatchObject({ id: 'tx', data: { kind: 'expense' } }));
+  it.each([['j\'ai payé ma part du repas 2500', 2500], ['j\'ai donné 5000 francs pour la cotisation du mariage', 5000], ['j\'ai versé 3000 comme cotisation pour les funérailles', 3000]] as const)('une autre part, une autre cotisation : %s', (x, n) => expect(go(x)!.st).toMatchObject({ id: 'tx', data: { kind: 'expense', amount: n } }));
+  it.each(['j\'ai payé ma part de décembre', 'j\'ai versé ma cotisation du mois', 'j\'ai payé ma part de la tontine du marché', 'j\'ai payé ma part'])('ma part de tontine : %s', (x) => expect(go(x)!.st.id).toBe('cotisPay'));
+  it('« la caisse » après le prix veut dire chacune', () => expect(go('j\'ai acheté trois caisses de tomates à 14000 la caisse')!.say).toMatch(/42\s000/));
   it('ma part reste ma part', () => expect(go('j\'ai mis 10000 dans la tontine')!.st.id).toBe('cotisPay'));
   it.each(['j\'ai lavé des habits pour 2500', 'j\'ai cousu trois robes, 27000 en tout', 'j\'ai réparé deux motos, 14000 francs'])('gagné ou payé ? %s', (x) => { const t = go(x)!; expect(t.st.id).toBe('choose'); expect(t.st.data.alts[0].st.data).toMatchObject({ kind: 'income', amount: sumsSaid(x)[0] }); });
   it('faire réparer est une dépense', () => expect(go('j\'ai fait réparer ma moto, 6000 francs')!.st).toMatchObject({ id: 'tx', data: { kind: 'expense', amount: 6000 } }));

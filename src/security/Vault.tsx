@@ -37,7 +37,6 @@ function Screen({ title, text, children, footer }: { title: string; text?: React
         <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{title}</h1>
         <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{text}</p>
       </div>
-      <div className="lisere" />
       <div className="relative flex flex-1 flex-col  bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
         {children}
         {footer && <div className="mt-auto flex flex-col items-center gap-1 pt-6">{footer}</div>}

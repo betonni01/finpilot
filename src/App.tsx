@@ -225,7 +225,6 @@ function Shell() {
             <NoticeBell />
           </div>
         </header>
-        {!isHome && <div className="lisere no-print lg:hidden" />}
         <main className={cx('mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))]', !isHome && 'pt-4', 'sm:px-6 lg:pb-10 lg:pt-8')}>
           <ExpiryBanner />
           <Suspense fallback={<Skeleton />}>

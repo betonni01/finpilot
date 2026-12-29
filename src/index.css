@@ -109,8 +109,6 @@ body { @apply bg-canvas text-slate-900 antialiased dark:bg-night dark:text-slate
 /* Contour fin des cartes, sans ombre. */
 .soft { box-shadow: 0 0 0 1px rgb(10 36 99 / .1); }
 .dark .soft { box-shadow: 0 0 0 1px rgb(255 255 255 / .07); }
-/* Le liseré de la maison : vert, jaune, rouge. */
-.lisere { height: 4px; background: linear-gradient(90deg, #2fa84f 0 33.33%, #fcd116 33.33% 66.66%, #d7263d 66.66%); }
 .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }

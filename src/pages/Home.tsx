@@ -52,7 +52,7 @@ export default function Home() {
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:mt-6 lg:grid-cols-[1.15fr_1fr] lg:gap-6">
         <div className="min-w-0">
-          <section className="-mx-4 bg-brand-700 px-5 pb-5 pt-5 text-white sm:-mx-6 lg:mx-0 lg:rounded-t-2xl lg:px-7 lg:pt-7">
+          <section className="-mx-4 bg-brand-700 px-5 pb-5 pt-5 text-white sm:-mx-6 lg:mx-0 lg:rounded-2xl lg:px-7 lg:pt-7">
             <div className="text-sm font-medium text-white/75">Tu peux dépenser</div>
             <div className="num mt-1 text-[clamp(2.5rem,12vw,3.75rem)] font-extrabold leading-none tracking-tighter">{(() => { const t = M(empty ? 0 : a.value); const m = t.match(/^(.*?\d)\s*([^\d]+)$/u); return m ? <>{m[1]}<span className="ml-2 align-baseline text-[0.38em] font-semibold tracking-normal text-white/70">{m[2].trim()}</span></> : t; })()}</div>
             {empty ? (
@@ -69,7 +69,6 @@ export default function Home() {
               <button onClick={() => setAfford(true)} className={HERO_BTN}><Scale size={17} />Acheter ?</button>
             </div>
           </section>
-          <div className="lisere -mx-4 sm:-mx-6 lg:mx-0" />
           <div className="mt-4"><PitoBar /></div>
         </div>
 

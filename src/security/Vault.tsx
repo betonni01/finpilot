@@ -118,7 +118,7 @@ export function setLoginIntent(v: Intent | null) { try { if (v) localStorage.set
 
 function Welcome({ onPick }: { onPick: (i: Intent) => void }) {
   return (
-    <Screen title="Bienvenue sur FinPilot" text="Ton argent, enfin clair.">
+    <Screen title="Bienvenue sur FinPilot" text="Ton argent, enfin sous contrôle.">
       <div className="space-y-3">
         <button type="button" className={primary} onClick={() => onPick('new')}>Je crée mon compte</button>
         <button type="button" className="h-14 w-full rounded-2xl bg-slate-100 font-bold text-slate-900 transition active:scale-[.99]" onClick={() => onPick('join')}>J'ai déjà un compte</button>

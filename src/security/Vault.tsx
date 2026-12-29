@@ -32,12 +32,12 @@ export function VaultGate({ children }: { children: ReactNode }) {
 function Screen({ title, text, children, footer }: { title: string; text?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col bg-white text-slate-900 lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-3xl lg:shadow-xl">
-      <div className="relative flex flex-col items-start bg-brand-700 px-6 pb-7 pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
-        <img src={logoMark} alt="FinPilot" className="relative h-14 w-14 rounded-xl bg-white p-0.5" />
-        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{title}</h1>
-        <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{text}</p>
+      <div className="flex flex-col items-start px-6 pt-[max(2.5rem,env(safe-area-inset-top))] text-brand-700">
+        <img src={logoMark} alt="FinPilot" className="h-14 w-14" />
+        <h1 className="mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{title}</h1>
+        <p className="mt-1 min-h-6 text-[15px] text-slate-600">{text}</p>
       </div>
-      <div className="relative flex flex-1 flex-col  bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
+      <div className="relative flex flex-1 flex-col px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
         {children}
         {footer && <div className="mt-auto flex flex-col items-center gap-1 pt-6">{footer}</div>}
       </div>
@@ -118,16 +118,21 @@ export function setLoginIntent(v: Intent | null) { try { if (v) localStorage.set
 
 function Welcome({ onPick }: { onPick: (i: Intent) => void }) {
   return (
-    <Screen title="Bienvenue sur FinPilot" text="Ton argent, enfin clair.">
-      <div className="space-y-3">
-        <button type="button" className={primary} onClick={() => onPick('new')}>Je crée mon compte</button>
-        <button type="button" className="h-14 w-full rounded-2xl bg-slate-100 font-bold text-slate-900 transition active:scale-[.99]" onClick={() => onPick('join')}>J'ai déjà un compte</button>
+    <div className="flex min-h-full flex-col bg-brand-700 text-white">
+      <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(4rem,env(safe-area-inset-top))]">
+        <img src={logoMark} alt="" className="h-16 w-16 rounded-xl bg-white p-0.5" />
+        <h1 className="mt-6 text-4xl font-extrabold leading-tight tracking-tight">Bienvenue sur FinPilot</h1>
+        <p className="mt-2 text-lg text-white/85">Ton argent, enfin clair.</p>
+        <ol className="mt-10 space-y-4 text-[15px] text-white/85">
+          <li className="flex gap-3"><b className="w-4 shrink-0 text-gold-300">1</b>Un code à 6 chiffres pour protéger ce téléphone</li>
+          <li className="flex gap-3"><b className="w-4 shrink-0 text-gold-300">2</b>Ton numéro et un mot de passe pour ton compte</li>
+        </ol>
+        <div className="mt-auto space-y-3 pt-10">
+          <button type="button" className="h-14 w-full rounded-2xl bg-white font-bold text-brand-700 active:bg-white/85" onClick={() => onPick('new')}>Je crée mon compte</button>
+          <button type="button" className="h-14 w-full rounded-2xl font-bold ring-1 ring-inset ring-white/40 active:bg-white/10" onClick={() => onPick('join')}>J'ai déjà un compte</button>
+        </div>
       </div>
-      <ol className="mt-8 space-y-3 text-sm text-slate-600">
-        <li className="flex gap-3"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">1</span>Un code à 6 chiffres pour protéger ce téléphone</li>
-        <li className="flex gap-3"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">2</span>Ton numéro et un mot de passe pour ton compte</li>
-      </ol>
-    </Screen>
+    </div>
   );
 }
 

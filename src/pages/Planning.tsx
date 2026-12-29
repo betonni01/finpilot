@@ -61,7 +61,7 @@ export default function Planning() {
         <Stat label="Si ça va mal / si ça va bien" value={<span className="text-base">{M(data.lo.end.free)} → {M(data.hi.end.free)}</span>} />
         <Stat label="Dépenses du quotidien" value={M(data.r.variableDaily) + '/jour'} />
       </div>
-      <Card title="Ton solde dans le temps" subtitle="Vert : ce que tu pourras dépenser · bleu : tout ton argent">
+      <Card title="Ton solde dans le temps" subtitle="Bleu : ce que tu pourras dépenser · gris : tout ton argent">
         <BalanceChart data={data.chart} cur={main} threshold={s.settings.safetyThreshold} height={300} />
       </Card>
       <div className="grid gap-4 lg:grid-cols-2">

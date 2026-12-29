@@ -231,7 +231,7 @@ export default function Famille() {
           <Button size="sm" variant="primary" onClick={toFcfa}>Passer en FCFA</Button>
         </div>
       )}
-      <div className="relative overflow-hidden rounded-[1.75rem] bg-linear-to-br from-brand-700 via-brand-600 to-brand-500 p-5 text-white shadow-xl shadow-brand-900/20 dark:from-brand-900 dark:via-brand-800 dark:to-brand-700">
+      <div className="relative overflow-hidden rounded-3xl bg-brand-700 p-5 text-white">
         <div className="text-sm font-semibold text-white/80">{settings?.budget ? 'Budget de la maison : reste ce mois' : 'Budget de la maison : dépensé ce mois'}</div>
         <div className="num mt-1 text-4xl font-extrabold">{fmt(settings?.budget ? left : spent, cur)}</div>
         {settings?.budget ? <><div className="mt-3"><Progress value={spent / settings.budget} /></div>

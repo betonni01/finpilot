@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Trash2, Wand2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Empty, Field, Modal, Money, MoneyInput, PageHeader, Progress, Select, Stat, Toggle, Table, td, useUI } from '../ui/ui';
 import { BarsChart } from '../ui/charts';
@@ -54,7 +54,7 @@ export default function Budgets() {
   return (
     <div className="space-y-5">
       <PageHeader title="Budgets" subtitle={`Alertes à ${s.settings.budgetAlerts.join(' %, ')} %`}
-        actions={<><Button icon={<Wand2 size={16} />} onClick={() => guard('budget_advanced', suggest)}>Suggérer d'après mes dépenses</Button><Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau budget</Button></>} />
+        actions={<><Button onClick={() => guard('budget_advanced', suggest)}>Suggérer d'après mes dépenses</Button><Button variant="primary" icon={<Plus size={16} />} onClick={() => setForm({})}>Nouveau budget</Button></>} />
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" icon={<ChevronLeft size={16} />} onClick={() => setOffset(offset - 1)} />
         <span className="min-w-36 text-center text-sm font-medium capitalize">{monthLabel(ref.slice(0, 7))}</span>
@@ -105,7 +105,7 @@ export default function Budgets() {
           </div>
         </Card>
       )}
-      <Card title="Prévu et réel sur 6 mois" subtitle="Budgets mensuels par catégorie"><BarsChart data={history} cur={main} bars={[{ key: 'Prévu', name: 'Prévu', color: '#94a3b8' }, { key: 'Réel', name: 'Réel', color: '#0ea5e9' }]} /></Card>
+      <Card title="Prévu et réel sur 6 mois" subtitle="Budgets mensuels par catégorie"><BarsChart data={history} cur={main} bars={[{ key: 'Prévu', name: 'Prévu', color: '#94a3b8' }, { key: 'Réel', name: 'Réel', color: '#33539f' }]} /></Card>
       <BudgetForm initial={form} onClose={() => setForm(null)} />
     </div>
   );

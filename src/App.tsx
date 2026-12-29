@@ -24,7 +24,7 @@ import { ModeHost, ModePill } from './voice/ModeHost';
 import { MODES } from './engine/modes';
 import { activeProfile, showPicker } from './db/profiles';
 import { scrubAudit } from './db/repo';
-import { Sparkles, Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
+import { AudioLines, Users as UsersIcon, CreditCard, LifeBuoy, ChevronDown, UserRound } from 'lucide-react';
 import { pendingOccurrences } from './engine/recurrence';
 import { addDays, fmtDate } from './engine/date';
 import { fmt } from './engine/money';
@@ -73,7 +73,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { to: '/budgets', label: 'Budgets', icon: <Target size={18} /> },
     { to: '/cotisations', label: 'Tontines', icon: <Users size={18} /> },
     { to: '/epargne', label: 'Épargne', icon: <PiggyBank size={18} /> },
-    { to: '/modes', label: 'Modes de Pito', icon: <Sparkles size={18} /> },
+    { to: '/modes', label: 'Modes de Pito', icon: <AudioLines size={18} /> },
     { to: '/dettes', label: 'Dettes', icon: <HandCoins size={18} /> },
     { to: '/assistant', label: 'Poser une question', icon: <MessageCircle size={18} /> },
   ] },
@@ -99,8 +99,8 @@ const FOOT: NavItem[] = [
 function Logo() {
   return (
     <div className="flex items-center gap-2.5">
-      <img src={logoMark} alt="" className="h-9 w-9 rounded-xl shadow-sm" />
-      <div className="leading-tight"><div className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-800 dark:text-brand-200">Fin</span><span className="text-brand-500 dark:text-brand-400">Pilot</span></div><div className="text-[11px] text-slate-500">Ton argent</div></div>
+      <img src={logoMark} alt="" className="h-9 w-9 rounded-lg bg-white p-0.5" />
+      <div className="leading-tight"><div className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-700 dark:text-white">FinPilot</span></div><div className="text-[11px] text-slate-500">Ton argent</div></div>
     </div>
   );
 }
@@ -192,40 +192,41 @@ function Shell() {
     return () => { window.removeEventListener('keydown', h); window.removeEventListener('finpilot:add', q); };
   }, []);
   const tab = (to: string, label: string, icon: ReactNode) => (
-    <NavLink to={to} end={to === '/'} className={({ isActive }) => cx('flex flex-1 flex-col items-center gap-0.5 rounded-full py-1.5 text-[11px] font-semibold transition', isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300' : 'text-slate-500 dark:text-slate-400')}>{icon}{label}</NavLink>
+    <NavLink to={to} end={to === '/'} className={({ isActive }) => cx('flex min-w-0 flex-1 flex-col items-center gap-1 border-t-[3px] pb-1.5 pt-2 text-[11px] font-semibold', isActive ? 'border-rose-600 text-brand-700 dark:text-white' : 'border-transparent text-slate-500 dark:text-slate-400')}>{icon}{label}</NavLink>
   );
   return (
     <div className="flex min-h-full">
       <aside className="no-print fixed inset-y-0 left-0 hidden w-60 bg-canvas lg:block dark:bg-night"><SideNav /></aside>
       {menu && (
         <div className="anim-fade fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-[3px] lg:hidden" onClick={() => setMenu(false)}>
-          <div className="h-full w-72 rounded-r-[1.75rem] bg-canvas shadow-2xl dark:bg-night" onClick={(e) => e.stopPropagation()}>
+          <div className="h-full w-72  bg-canvas shadow-2xl dark:bg-night" onClick={(e) => e.stopPropagation()}>
             <button className="absolute left-[17.5rem] top-4 rounded-full bg-white/90 p-2 text-slate-700 shadow" onClick={() => setMenu(false)} aria-label="Fermer"><X size={20} /></button>
             <SideNav onNavigate={() => setMenu(false)} />
           </div>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-canvas/85 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-xl lg:hidden dark:bg-night/85">
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-3 bg-brand-700 px-4 pb-2.5 pt-[max(0.75rem,env(safe-area-inset-top))] text-white lg:hidden">
           <button onClick={() => setMenu(true)} className="flex min-w-0 items-center gap-3 text-left" aria-label="Ouvrir le menu">
             <span className="relative shrink-0">
               <span className="flex h-11 w-11 items-center justify-center rounded-full text-base font-bold text-white" style={{ background: profile.color }}>{userName ? userName[0].toUpperCase() : <UserRound size={20} />}</span>
-              <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-slate-700 shadow ring-2 ring-canvas dark:bg-slate-800 dark:text-slate-200 dark:ring-night"><Menu size={12} strokeWidth={2.5} /></span>
+              <span className="absolute -bottom-0.5 -right-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-slate-700 shadow ring-2 ring-brand-700 dark:bg-slate-800 dark:text-slate-200"><Menu size={12} strokeWidth={2.5} /></span>
             </span>
             {isHome
-              ? <span className="min-w-0"><span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{fmtDate(L.ref, 'long')}</span><span className="block truncate text-lg font-bold leading-tight">{new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}{userName ? ` ${userName}` : ''}</span></span>
+              ? <span className="min-w-0"><span className="block truncate text-xs font-medium text-white/70">{fmtDate(L.ref, 'long')}</span><span className="block truncate text-lg font-bold leading-tight">{new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}{userName ? ` ${userName}` : ''}</span></span>
               : null}
           </button>
           {!isHome && (
-            <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-center gap-2" aria-hidden="true"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg shadow-sm" /><span className="text-[15px] font-extrabold tracking-tight"><span className="text-brand-800 dark:text-brand-200">Fin</span><span className="text-brand-500 dark:text-brand-400">Pilot</span></span></span>
+            <span className="pointer-events-none flex min-w-0 flex-1 items-center justify-center gap-2" aria-hidden="true"><img src={logoMark} alt="" className="h-8 w-8 rounded-lg bg-white p-0.5" /><span className="text-[15px] font-extrabold tracking-tight">FinPilot</span></span>
           )}
-          <div className="soft flex shrink-0 items-center rounded-full bg-white p-1 text-slate-600 dark:bg-panel dark:text-slate-300">
-            <ThemeToggle className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />
-            {!isHome && <MicButton className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-white/10" size={19} />}
+          <div className="flex shrink-0 items-center text-white">
+            <ThemeToggle className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-white/10" size={19} />
+            {!isHome && <MicButton className="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-white/10" size={19} />}
             <NoticeBell />
           </div>
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:pb-10 lg:pt-8">
+        {!isHome && <div className="lisere no-print lg:hidden" />}
+        <main className={cx('mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))]', !isHome && 'pt-4', 'sm:px-6 lg:pb-10 lg:pt-8')}>
           <ExpiryBanner />
           <Suspense fallback={<Skeleton />}>
             <div key={loc.pathname} className="anim-page">
@@ -270,12 +271,12 @@ function Shell() {
         <ModePill />
         <OutingHost />
         <MicButton className="no-print fixed bottom-24 right-7 z-30 hidden h-12 w-12 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg ring-1 ring-slate-200 hover:bg-slate-50 lg:flex dark:bg-slate-800 dark:text-white dark:ring-slate-700" />
-        <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/20 hover:bg-brand-700 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
-        <div className="no-print pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
-          <nav className="pointer-events-auto mx-auto flex max-w-md items-center rounded-full bg-white/85 p-1.5 shadow-xl ring-1 ring-slate-900/5 backdrop-blur-xl dark:bg-slate-900/85 dark:ring-white/10">
+        <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="no-print fixed bottom-6 right-6 z-30 hidden h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 lg:flex dark:bg-brand-500 dark:text-slate-950" title="Nouvelle opération (N)"><Plus /></button>
+        <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden dark:border-white/10 dark:bg-panel">
+          <nav className="mx-auto flex max-w-md items-stretch px-1">
             {tab('/', 'Accueil', <HomeIcon size={20} />)}
             {tab('/transactions', 'Opérations', <ArrowLeftRight size={20} />)}
-            <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="mx-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg shadow-brand-900/25 transition active:scale-95 dark:bg-brand-500 dark:text-slate-950" aria-label="Nouvelle opération"><Plus /></button>
+            <button onClick={() => { setAddInit(undefined); setAdd(true); }} className="mx-1 my-1.5 flex h-12 w-14 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white active:bg-brand-800 dark:bg-brand-500 dark:text-slate-950" aria-label="Nouvelle opération"><Plus /></button>
             {tab('/argent', 'Mon argent', <Wallet size={20} />)}
             {tab('/outils', 'Outils', <LayoutGrid size={20} />)}
           </nav>

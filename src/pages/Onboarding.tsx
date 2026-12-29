@@ -57,14 +57,14 @@ export default function Onboarding() {
   }
 
   if (step === -1) return (
-    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
-      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-[max(2.5rem,env(safe-area-inset-top))] text-center text-white">
-        <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
-        <img src={logoMark} alt="" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
+    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-3xl lg:shadow-xl">
+      <div className="relative flex flex-col items-start bg-brand-700 px-6 pb-7 pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
+        <img src={logoMark} alt="" className="relative h-14 w-14 rounded-xl bg-white p-0.5" />
         <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{intent === 'new' ? 'Crée ton compte' : intent === 'join' ? 'Connecte-toi' : 'Ton argent, enfin clair.'}</h1>
         <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{intent ? 'Étape 2 sur 2 : ton numéro et ton mot de passe' : 'Budget, tontines et épargne au même endroit.'}</p>
       </div>
-      <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-7 dark:bg-panel">
+      <div className="lisere" />
+      <div className="relative flex flex-1 flex-col  bg-white px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-7 dark:bg-panel">
         <ConnectForm screen join={intent !== 'new'} onSwitch={(c) => setIntent(c ? 'new' : 'join')} onDone={(r) => { setLoginIntent(null); if (r === 'new') setStep(0); else setTimeout(() => setStep(0), 1500); }} />
         <label className="mt-auto flex cursor-pointer items-center justify-center pt-8 gap-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"><Upload size={13} />Restaurer une sauvegarde<input type="file" accept="application/json,.json" className="hidden" onChange={(e) => e.target.files?.[0] && restore(e.target.files[0])} /></label>
       </div>
@@ -83,16 +83,16 @@ export default function Onboarding() {
   const big = 'h-14 rounded-2xl text-base';
 
   return (
-    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
-      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-[max(2.5rem,env(safe-area-inset-top))] text-center text-white">
-        <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
+    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-3xl lg:shadow-xl">
+      <div className="relative flex flex-col items-start bg-brand-700 px-6 pb-7 pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
         {step > 0 && <button onClick={() => setStep(step - 1)} className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] flex h-10 w-10 items-center justify-center rounded-full bg-white/15 transition active:scale-95" aria-label="Retour"><ChevronLeft size={22} /></button>}
-        <img src={logoMark} alt="" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
+        <img src={logoMark} alt="" className="relative h-14 w-14 rounded-xl bg-white p-0.5" />
         <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{steps[step].title}</h1>
         <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{steps[step].text}</p>
         <div className="relative mt-4 flex gap-1.5" aria-label={`Étape ${step + 1} sur 3`}>{[0, 1, 2].map((i) => <span key={i} className={cx('h-1.5 rounded-full transition-all duration-300', i === step ? 'w-6 bg-white' : 'w-1.5 bg-white/45')} />)}</div>
       </div>
-      <div key={step} className="anim-fade relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8 dark:bg-panel">
+      <div className="lisere" />
+      <div key={step} className="anim-fade relative flex flex-1 flex-col  bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8 dark:bg-panel">
         {step === 0 && (
           <div className="space-y-5">
             <label className="block"><span className={label}>Ton prénom</span><Input className={big} value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Aïcha" autoFocus /></label>
@@ -136,7 +136,7 @@ export default function Onboarding() {
           </div>
         )}
         <div className="mt-auto pt-8">
-          <button onClick={() => (step < 2 ? setStep(step + 1) : finish())} disabled={busy} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-linear-to-r from-brand-600 to-emerald-500 text-base font-bold text-white shadow-lg shadow-brand-700/25 transition active:scale-[.98] disabled:opacity-60">
+          <button onClick={() => (step < 2 ? setStep(step + 1) : finish())} disabled={busy} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand-600 text-base font-bold text-white transition active:scale-[.98] disabled:opacity-60">
             {step < 2 ? 'Continuer' : 'Commencer'}<ChevronRight size={18} />
           </button>
         </div>

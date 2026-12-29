@@ -7,7 +7,7 @@ const axis = { fontSize: 11, fill: '#64748b' };
 // Axe : chiffres courts (15 k, 1,2 M) sans la devise, pour que rien ne soit coupé sur un téléphone.
 const nf = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
 const short = (cur: string) => (v: number) => nf.format(toMajor(v, cur));
-const tipStyle = { contentStyle: { borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12, background: 'rgba(255,255,255,.97)', color: '#0f172a' } };
+const tipStyle = { contentStyle: { borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: 'rgba(255,255,255,.97)', color: '#0f172a' } };
 
 export function BalanceChart({ data, cur, threshold, height = 260, splitDate }: { data: { date: string; past?: number | null; free?: number | null; balance?: number | null; low?: number | null; high?: number | null }[]; cur: string; threshold?: number; height?: number; splitDate?: string }) {
   return (
@@ -15,19 +15,19 @@ export function BalanceChart({ data, cur, threshold, height = 260, splitDate }: 
       <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
         <defs>
           <linearGradient id="gPast" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#64748b" stopOpacity={0.18} /><stop offset="100%" stopColor="#64748b" stopOpacity={0} /></linearGradient>
-          <linearGradient id="gFree" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#10b981" stopOpacity={0.25} /><stop offset="100%" stopColor="#10b981" stopOpacity={0} /></linearGradient>
+          <linearGradient id="gFree" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#33539f" stopOpacity={0.18} /><stop offset="100%" stopColor="#33539f" stopOpacity={0} /></linearGradient>
         </defs>
         <CartesianGrid stroke="#94a3b8" strokeOpacity={0.15} vertical={false} />
         <XAxis dataKey="date" tick={axis} tickLine={false} axisLine={false} minTickGap={40} tickFormatter={(d) => fmtDate(d, 'day').replace(/^\S+\s/, '')} />
         <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={short(cur)} />
         <Tooltip {...tipStyle} labelFormatter={(d) => fmtDate(String(d), 'long')} formatter={(v: any, n: any) => [fmt(v, cur), n]} />
-        {data.some((d) => d.high != null) && <Area type="monotone" dataKey="high" name="Optimiste" stroke="#10b981" strokeOpacity={0.35} strokeDasharray="3 3" fill="none" dot={false} isAnimationActive={false} />}
-        {data.some((d) => d.low != null) && <Area type="monotone" dataKey="low" name="Pessimiste" stroke="#f43f5e" strokeOpacity={0.45} strokeDasharray="3 3" fill="none" dot={false} isAnimationActive={false} />}
+        {data.some((d) => d.high != null) && <Area type="monotone" dataKey="high" name="Optimiste" stroke="#2fa84f" strokeOpacity={0.35} strokeDasharray="3 3" fill="none" dot={false} isAnimationActive={false} />}
+        {data.some((d) => d.low != null) && <Area type="monotone" dataKey="low" name="Pessimiste" stroke="#d7263d" strokeOpacity={0.45} strokeDasharray="3 3" fill="none" dot={false} isAnimationActive={false} />}
         <Area type="monotone" dataKey="past" name="Solde réel" stroke="#64748b" strokeWidth={2} fill="url(#gPast)" dot={false} isAnimationActive={false} connectNulls={false} />
-        <Area type="stepAfter" dataKey="free" name="Disponible prévu" stroke="#10b981" strokeWidth={2} fill="url(#gFree)" dot={false} isAnimationActive={false} />
-        {data.some((d) => d.balance != null) && <Line type="stepAfter" dataKey="balance" name="Solde prévu" stroke="#0ea5e9" strokeWidth={1.5} dot={false} isAnimationActive={false} />}
-        {threshold != null && <ReferenceLine y={threshold} stroke="#f59e0b" strokeDasharray="4 4" label={{ value: 'Seuil', fontSize: 10, fill: '#f59e0b', position: 'insideTopLeft' }} />}
-        <ReferenceLine y={0} stroke="#f43f5e" strokeOpacity={0.5} />
+        <Area type="stepAfter" dataKey="free" name="Disponible prévu" stroke="#33539f" strokeWidth={2} fill="url(#gFree)" dot={false} isAnimationActive={false} />
+        {data.some((d) => d.balance != null) && <Line type="stepAfter" dataKey="balance" name="Solde prévu" stroke="#94a3b8" strokeWidth={1.5} dot={false} isAnimationActive={false} />}
+        {threshold != null && <ReferenceLine y={threshold} stroke="#d9ae00" strokeDasharray="4 4" label={{ value: 'Seuil', fontSize: 10, fill: '#d9ae00', position: 'insideTopLeft' }} />}
+        <ReferenceLine y={0} stroke="#d7263d" strokeOpacity={0.5} />
         {splitDate && <ReferenceLine x={splitDate} stroke="#94a3b8" strokeDasharray="2 2" label={{ value: "Aujourd'hui", fontSize: 10, fill: '#94a3b8', position: 'insideTopRight' }} />}
       </ComposedChart>
     </ResponsiveContainer>
@@ -83,14 +83,14 @@ export function LinesChart({ data, cur, lines, height = 240, xKey = 'label', thr
         <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={short(cur)} />
         <Tooltip {...tipStyle} labelFormatter={(d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? fmtDate(String(d), 'long') : String(d))} formatter={(v: any, n: any) => [fmt(v, cur), n]} />
         <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={8} />
-        {threshold != null && <ReferenceLine y={threshold} stroke="#f59e0b" strokeDasharray="4 4" />}
+        {threshold != null && <ReferenceLine y={threshold} stroke="#d9ae00" strokeDasharray="4 4" />}
         {lines.map((l) => <Line key={l.key} type="monotone" dataKey={l.key} name={l.name} stroke={l.color} strokeWidth={2} strokeDasharray={l.dashed ? '5 4' : undefined} dot={false} isAnimationActive={false} />)}
       </LineChart>
     </ResponsiveContainer>
   );
 }
 
-export function MiniArea({ data, color = '#10b981', height = 48 }: { data: { v: number }[]; color?: string; height?: number }) {
+export function MiniArea({ data, color = '#2fa84f', height = 48 }: { data: { v: number }[]; color?: string; height?: number }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
       <AreaChart data={data} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>

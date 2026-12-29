@@ -45,7 +45,7 @@ export function ModeCard({ id, a, tips, note, startLabel = 'Démarrer', onStop, 
     <Card className="mb-4">
       <div className="flex items-center justify-between gap-2">
         <button onClick={() => setPick(true)} className="flex min-w-0 items-center gap-3 text-left" aria-label="Changer de mode">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{MODE_ICON[id]}</span>
+          <span className="shrink-0 text-brand-600 dark:text-brand-400">{MODE_ICON[id]}</span>
           <span className="min-w-0"><span className="block text-xs font-medium text-slate-500">Mode de {ASSISTANT_NAME}</span><span className="flex items-center gap-1 text-sm font-bold">{mode.label}<ChevronDown size={16} className="text-slate-500" /></span></span>
         </button>
         {a.on && <Badge tone={a.live ? 'green' : 'amber'}><Mic size={13} />{a.live ? 'J\'écoute' : 'Un instant…'}</Badge>}
@@ -76,7 +76,7 @@ export function ModeCard({ id, a, tips, note, startLabel = 'Démarrer', onStop, 
         <Modal open onClose={() => setPick(false)} title="Choisir un mode">
           <ul className="space-y-1">{MODES.map((m) => (
             <li key={m.id}><button onClick={() => { setPick(false); if (m.id !== id) a.goMode(m.id); }} className={cx('flex w-full items-center gap-3 rounded-2xl p-3 text-left', m.id === id ? 'bg-brand-50 dark:bg-brand-500/10' : 'hover:bg-slate-50 dark:hover:bg-white/5')}>
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">{MODE_ICON[m.id]}</span>
+              <span className="shrink-0 text-brand-600 dark:text-brand-400">{MODE_ICON[m.id]}</span>
               <span className="min-w-0"><span className="block text-sm font-bold">{m.label}</span><span className="block text-xs text-slate-500">{m.text}</span></span>
             </button></li>))}</ul>
         </Modal>

@@ -31,14 +31,14 @@ export function VaultGate({ children }: { children: ReactNode }) {
 // ---------------------------------------------------------------- présentation commune
 function Screen({ title, text, children, footer }: { title: string; text?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white text-slate-900 lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-[2rem] lg:shadow-xl">
-      <div className="relative flex flex-col items-center overflow-hidden bg-linear-to-br from-brand-700 via-brand-600 to-emerald-400 px-7 pb-14 pt-[max(2.5rem,env(safe-area-inset-top))] text-center text-white">
-        <span className="pointer-events-none absolute -bottom-24 -left-10 h-52 w-52 rounded-full bg-gold-300/25 blur-2xl" />
-        <img src={logoMark} alt="FinPilot" className="relative h-14 w-14 rounded-2xl bg-white p-1.5 shadow-lg" />
+    <div className="mx-auto flex min-h-full max-w-md flex-col bg-white text-slate-900 lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-3xl lg:shadow-xl">
+      <div className="relative flex flex-col items-start bg-brand-700 px-6 pb-7 pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
+        <img src={logoMark} alt="FinPilot" className="relative h-14 w-14 rounded-xl bg-white p-0.5" />
         <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{title}</h1>
         <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{text}</p>
       </div>
-      <div className="relative -mt-8 flex flex-1 flex-col rounded-t-[2rem] bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
+      <div className="lisere" />
+      <div className="relative flex flex-1 flex-col  bg-white px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
         {children}
         {footer && <div className="mt-auto flex flex-col items-center gap-1 pt-6">{footer}</div>}
       </div>
@@ -108,7 +108,7 @@ function SecretField(p: InputHTMLAttributes<HTMLInputElement>) {
     </div>
   );
 }
-const primary = 'h-14 w-full rounded-2xl bg-linear-to-r from-brand-600 to-brand-500 font-bold text-white shadow-lg shadow-brand-600/30 transition active:scale-[.99] disabled:opacity-40';
+const primary = 'h-14 w-full rounded-2xl bg-brand-600 font-bold text-white transition active:scale-[.99] disabled:opacity-40';
 const linkBtn = 'w-full py-2 text-center text-sm font-semibold text-brand-700';
 
 export type Intent = 'new' | 'join';
@@ -249,7 +249,7 @@ function Unlock({ onDone }: { onDone: () => Promise<void> }) {
       <button type="button" className={`${linkBtn} py-1 text-xs text-slate-500`} onClick={freshStart}>Changer de personne</button>
     </>}>
       {kind === 'code'
-        ? <CodePad busy={busy} locked={wait > 0} error={err} shakeKey={shake} onComplete={(c) => void tryOpen(c)} />
+        ? <CodePad mix busy={busy} locked={wait > 0} error={err} shakeKey={shake} onComplete={(c) => void tryOpen(c)} />
         : kind === 'phrase' && (
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (pass) void tryOpen(pass); }}>
             <SecretField autoFocus autoComplete="current-password" value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Phrase secrète" />

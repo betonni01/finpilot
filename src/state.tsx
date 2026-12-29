@@ -35,7 +35,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
       // Barre d'état du téléphone assortie au fond de l'app.
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#090e0c' : '#f5f5f0');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1a3474' : '#0a2463');
     };
     apply();
     const mq = matchMedia('(prefers-color-scheme: dark)');

@@ -17,7 +17,7 @@ const TYPES: { value: AccountType; label: string }[] = [
   { value: 'banque', label: 'Compte bancaire' }, { value: 'epargne', label: 'Compte épargne' }, { value: 'especes', label: 'Espèces' },
   { value: 'mobile', label: 'Mobile money (MTN, Moov, Celtiis…)' }, { value: 'portefeuille', label: 'Portefeuille' }, { value: 'pro', label: 'Compte professionnel' }, { value: 'autre', label: 'Autre' },
 ];
-const COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#eab308', '#8b5cf6', '#ec4899', '#ef4444', '#64748b', '#14b8a6', '#f97316'];
+const COLORS = ['#33539f', '#2fa84f', '#d9ae00', '#eab308', '#8b5cf6', '#ec4899', '#ef4444', '#64748b', '#14b8a6', '#f97316'];
 
 export default function Accounts() {
   const { s, L, main } = useData();

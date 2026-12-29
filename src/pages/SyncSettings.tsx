@@ -166,7 +166,7 @@ export function ConnectForm({ prev, join, onDone, onSwitch, title, screen }: { p
           </div>
         )}
         {screen
-          ? <button type="submit" disabled={busy || closed} className="mt-2 h-14 w-full rounded-2xl bg-linear-to-r from-brand-600 to-brand-500 text-base font-bold text-white shadow-lg shadow-brand-600/30 transition active:scale-[.99] disabled:opacity-40">{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Se connecter'}</button>
+          ? <button type="submit" disabled={busy || closed} className="mt-2 h-14 w-full rounded-2xl bg-brand-600 text-base font-bold text-white transition active:scale-[.99] disabled:opacity-40">{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Se connecter'}</button>
           : <Button variant="primary" className="w-full" disabled={busy || closed} type="submit" icon={<Cloud size={15} />}>{busy ? 'Un instant…' : create ? 'Créer mon compte' : 'Me connecter'}</Button>}
         {create && (
           <p className="text-center text-xs text-slate-500">En créant ton compte, tu acceptes les{' '}

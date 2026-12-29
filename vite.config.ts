@@ -66,7 +66,7 @@ export default defineConfig(({ mode }) => {
                 short_name: 'FINPILOT',
                 description: 'Revenus, dépenses, tontines et objectifs.',
                 lang: 'fr',
-                theme_color: '#047857',
+                theme_color: '#0a2463',
                 background_color: '#0f172a',
                 display: 'standalone',
                 start_url: './',

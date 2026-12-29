@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Pencil, Check, X, RotateCcw, Pause, Play, Trash2, Sparkles, Repeat } from 'lucide-react';
+import { Plus, Pencil, Check, X, RotateCcw, Pause, Play, Trash2, Repeat } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Empty, Money, PageHeader, Select, Stat, Tabs, Table, td, useUI } from '../ui/ui';
 import { ExecuteForm, FREQ_LABEL, RULE_KIND_LABEL, RuleForm } from '../ui/forms';
@@ -80,7 +80,7 @@ export default function Engagements() {
       {tab === 'regles' && (
         <div className="space-y-4">
           {suggestions.length > 0 && (
-            <Card title={<span className="flex items-center gap-2"><Sparkles size={16} className="text-amber-500" />Dépenses récurrentes détectées</span>} subtitle="Opérations qui reviennent chaque mois sans règle : en créer une les intègre aux prévisions.">
+            <Card title={<span className="flex items-center gap-2"><Repeat size={16} className="text-brand-600 dark:text-brand-400" />Dépenses récurrentes détectées</span>} subtitle="Opérations qui reviennent chaque mois sans règle : en créer une les intègre aux prévisions.">
               <ul className="space-y-2">{suggestions.map((x) => (
                 <li key={x.key} className="flex items-center justify-between gap-3 text-sm"><span>{x.label} · {x.months} mois · ≈ {fmt(x.amount, main)}</span>
                   <Button size="sm" variant="soft" onClick={() => setForm({ label: x.label, kind: 'expense', amount: x.amount, categoryId: x.categoryId, accountId: x.accountId, payee: x.label })}>Créer la règle</Button></li>

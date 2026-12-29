@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Download, Upload, ShieldCheck, Trash2, Plus, Lock, Smartphone, Sparkles, Pencil } from 'lucide-react';
+import { Download, Upload, ShieldCheck, Trash2, Plus, Lock, Smartphone, Pencil } from 'lucide-react';
 import { useData } from '../state';
 import { Badge, Button, Card, Field, Input, Modal, MoneyInput, PageHeader, SecretInput, Select, Table, Tabs, Toggle, td, useUI, currencyOptions, download } from '../ui/ui';
 import { changeMainCurrency, exportBackup, hashPin, readBackup, remove, restoreBackup, save, updateSettings, wipeAll } from '../db/repo';
@@ -241,7 +241,7 @@ function Backup() {
       </Card>
       <Card title="Données">
         <div className="space-y-3">
-          <Button icon={<Sparkles size={16} />} onClick={async () => { if (await ui.confirm({ title: "Ajouter les données d'exemple ?", text: "Des comptes, opérations, dettes, projets et objectifs fictifs seront ajoutés à tes données. Tu pourras tout effacer ensuite." })) { await loadDemo(); ui.toast("Données d'exemple ajoutées"); } }}>Charger des données d'exemple</Button>
+          <Button onClick={async () => { if (await ui.confirm({ title: "Ajouter les données d'exemple ?", text: "Des comptes, opérations, dettes, projets et objectifs fictifs seront ajoutés à tes données. Tu pourras tout effacer ensuite." })) { await loadDemo(); ui.toast("Données d'exemple ajoutées"); } }}>Charger des données d'exemple</Button>
           <div className="rounded-lg bg-rose-50 p-3 dark:bg-rose-500/10">
             <div className="text-sm font-medium text-rose-700 dark:text-rose-300">Supprimer toutes les données</div>
             <p className="mt-1 text-xs text-rose-700/80 dark:text-rose-300/80">Efface définitivement comptes, opérations, documents et paramètres de cet appareil. Exporte d'abord une sauvegarde.</p>

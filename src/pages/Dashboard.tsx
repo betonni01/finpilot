@@ -70,8 +70,7 @@ export default function Dashboard() {
 
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:col-span-2">
-            <div className="relative min-w-0 overflow-hidden rounded-[1.75rem] bg-linear-to-br from-brand-700 via-brand-600 to-brand-500 p-5 text-white shadow-xl shadow-brand-900/20 dark:from-brand-900 dark:via-brand-800 dark:to-brand-700 [&_.text-slate-500]:text-white/75">
-              <span className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" />
+            <div className="relative min-w-0 overflow-hidden rounded-3xl bg-brand-700 p-5 text-white [&_.text-slate-500]:text-white/75">
               <div className="relative flex items-center justify-between gap-2"><span className="text-sm font-semibold text-white/85">Tu peux dépenser</span>{lvlTone !== 'good' && <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold">{lvlTone === 'bad' ? 'À découvert' : 'Sous ta réserve'}</span>}</div>
               <div className="num relative mt-1 text-4xl font-extrabold tracking-tight">{M(avail.value)}</div>
               <p className="mt-1 text-xs text-slate-500">{avail.next ? `D'ici le ${fmtDate(avail.next.date, 'day')}` : `Jusqu'au ${fmtDate(avail.until, 'day')}`}, factures et réserve déjà retirées.</p>
@@ -129,7 +128,7 @@ export default function Dashboard() {
         </Card>
         <Card title="Revenus et dépenses sur 6 mois">
           {data.months.some((m) => m.Revenus || m.Dépenses)
-            ? <BarsChart data={data.months} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} />
+            ? <BarsChart data={data.months} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#2fa84f' }, { key: 'Dépenses', name: 'Dépenses', color: '#d7263d' }]} />
             : <p className="py-8 text-center text-sm text-slate-500">Ajoute tes premières opérations pour voir ce graphique.</p>}
         </Card>
       </div>

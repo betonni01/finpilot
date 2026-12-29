@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Plus, Trash2, Wand2, Check, Save } from 'lucide-react';
+import { Plus, Trash2, Check, Save } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Input, LevelBadge, Money, MoneyInput, PageHeader, Select, Table, Toggle, td, useUI, cx } from '../ui/ui';
 import { LinesChart } from '../ui/charts';
@@ -112,13 +112,13 @@ export default function Decision() {
             {opt.placed.map((p) => <tr key={p.op.id}><td className={td}>{p.op.label}</td><td className={td + ' text-xs'}>{p.date ? fmtDate(p.date, 'long') : '-'}</td><td className={td + ' text-xs'}>{p.date ? (p.shiftDays ? `+${p.shiftDays} j` : 'aucun') : '-'}</td><td className={td}><LevelBadge level={p.level} /></td></tr>)}
           </Table>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="soft" icon={<Wand2 size={15} />} onClick={() => setOps(ops.map((x) => { const p = opt.placed.find((y) => y.op.id === x.id); return p?.date ? { ...x, date: p.date, earliest: p.date } : x; }))}>Reprendre ces dates</Button>
+            <Button variant="soft" onClick={() => setOps(ops.map((x) => { const p = opt.placed.find((y) => y.op.id === x.id); return p?.date ? { ...x, date: p.date, earliest: p.date } : x; }))}>Reprendre ces dates</Button>
             <Button variant="primary" icon={<Check size={15} />} disabled={applied} onClick={() => applyPlan(true)}>{applied ? 'Planifié' : 'Planifier ce calendrier'}</Button>
           </div>
         </Card>
       </div>
       <Card title="Trajectoire du disponible">
-        <LinesChart data={chart} cur={main} threshold={s.settings.safetyThreshold} lines={[{ key: 'Sans décision', name: 'Sans décision', color: '#94a3b8', dashed: true }, { key: 'Tout aux dates choisies', name: 'Dates choisies', color: '#f43f5e' }, { key: 'Calendrier proposé', name: 'Calendrier proposé', color: '#10b981' }]} />
+        <LinesChart data={chart} cur={main} threshold={s.settings.safetyThreshold} lines={[{ key: 'Sans décision', name: 'Sans décision', color: '#94a3b8', dashed: true }, { key: 'Tout aux dates choisies', name: 'Dates choisies', color: '#d7263d' }, { key: 'Calendrier proposé', name: 'Calendrier proposé', color: '#2fa84f' }]} />
         <div className="mt-3 flex flex-wrap items-center gap-2"><Input className="h-8 max-w-56 text-sm" value={name} onChange={(e) => setName(e.target.value)} /><Button size="sm" icon={<Save size={14} />} onClick={async () => { await save('scenarios', { id: uid(), name, createdAt: nowIso(), ops, changes: [], kind: 'decision' }, 'Plan enregistré'); ui.toast('Plan enregistré'); }}>Enregistrer ce plan</Button><Button size="sm" variant="ghost" onClick={() => applyPlan(false)}>Planifier aux dates choisies</Button></div>
       </Card>
       <SavedScenarios kind="decision" onLoad={(sc) => { setOps(sc.ops.map((x) => ({ kindHint: 'autre', ...x })) as Op[]); setName(sc.name); }} />

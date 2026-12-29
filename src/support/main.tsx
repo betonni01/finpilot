@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { MessagesSquare, Mic, ShieldCheck } from 'lucide-react';
 import '../index.css';
+import '../portals.css';
 import '../admin/admin.css';
 import './desk.css';
 import { UIProvider } from '../ui/ui';

@@ -58,7 +58,7 @@ export function WakeInvite() {
   return (
     <Modal open={show} onClose={() => setShow(false)} title={done ? 'C\'est activé' : 'Parle-moi, je m\'occupe du reste'}>
       <div className="space-y-4 pb-2 text-center">
-        <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg dark:bg-brand-500 dark:text-slate-950"><Mic size={34} /></span>
+        <span className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-gold-300 text-brand-900"><Mic size={34} /></span>
         {done ? (
           <>
             <p className="text-base font-semibold">Essaie maintenant : dis « {ASSISTANT_NAME} »</p>
@@ -99,15 +99,15 @@ export function PitoBar() {
     try { await enableWake(); ui.toast(`C'est activé : dis « ${ASSISTANT_NAME} »`); } catch (e) { ui.toast((e as Error).message, 'err'); }
   };
   return (
-    <div className="soft relative mx-auto flex max-w-md items-center rounded-full bg-white p-1.5 text-left ring-1 ring-brand-600/10 dark:bg-panel dark:ring-brand-400/20">
-      <button type="button" onClick={() => open()} aria-label={`Parler à ${ASSISTANT_NAME}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-full text-left transition active:scale-[.99]">
-        <span className="pito-orb flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"><AudioLines size={22} /></span>
+    <div className="soft relative flex items-center rounded-2xl bg-white p-2 text-left dark:bg-panel">
+      <button type="button" onClick={() => open()} aria-label={`Parler à ${ASSISTANT_NAME}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gold-300 text-brand-900"><AudioLines size={22} /></span>
         <span className="min-w-0 flex-1 pr-2">
           <span className="block text-sm font-bold">{on && awake ? `Dis « ${ASSISTANT_NAME} », je t'écoute` : `Parle à ${ASSISTANT_NAME}`}</span>
           <span key={i} className="anim-fade block truncate text-xs text-slate-500 dark:text-slate-400">« {IDEAS[i]} »</span>
         </span>
       </button>
-      {on === false && wakeSupported() && <button type="button" onClick={activate} aria-label={`Activer l'appel de ${ASSISTANT_NAME} par son nom`} className="mr-1 h-10 shrink-0 rounded-full bg-brand-50 px-3.5 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Activer</button>}
+      {on === false && wakeSupported() && <button type="button" onClick={activate} aria-label={`Activer l'appel de ${ASSISTANT_NAME} par son nom`} className="mr-1 h-10 shrink-0 rounded-lg bg-brand-50 px-3.5 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">Activer</button>}
       {on && awake && <span className="mr-4 h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-emerald-500" aria-hidden="true" />}
     </div>
   );

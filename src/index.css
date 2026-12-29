@@ -21,44 +21,96 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  /* Fond clair chaud (mode clair) et fond des panneaux en mode sombre. */
-  --color-canvas: #f5f5f0;
-  --color-panel: #111a16;
-  --color-night: #090e0c;
-  /* Vert FINPILOT : couleur principale (boutons, navigation, éléments actifs). */
-  --color-brand-50: #ecfdf5;
-  --color-brand-100: #d1fae5;
-  --color-brand-200: #a7f3d0;
-  --color-brand-300: #6ee7b7;
-  --color-brand-400: #34d399;
-  --color-brand-500: #10b981;
-  --color-brand-600: #059669;
-  --color-brand-700: #047857;
-  --color-brand-800: #065f46;
-  --color-brand-900: #064e3b;
-  --color-brand-950: #022c22;
-  /* Or : accent chaleureux pour l'épargne, les cotisations et les objectifs. */
-  --color-gold-50: #fdf8e8;
-  --color-gold-100: #faefc6;
-  --color-gold-200: #f5de8c;
-  --color-gold-300: #efc955;
-  --color-gold-400: #e6b230;
-  --color-gold-500: #d0951a;
-  --color-gold-600: #b07612;
-  --color-gold-700: #8c5a12;
+  /* Couleurs MINIYI (Beto, 29 déc 2026) : bleu marine #0A2463 principal, rouge #D7263D accent, vert #2FA84F secondaire, jaune #FCD116 par touches.
+     Les teintes foncées servent au texte (contraste), les pâles aux fonds. */
+  --color-canvas: #f3f5f9;
+  --color-panel: #111c38;
+  --color-night: #0a1226;
+  --color-brand-50: #edf1f9;
+  --color-brand-100: #d8e0f1;
+  --color-brand-200: #b4c3e4;
+  --color-brand-300: #a3b7e8;
+  --color-brand-400: #7f9ade;
+  --color-brand-500: #33539f;
+  --color-brand-600: #0a2463;
+  --color-brand-700: #0a2463;
+  --color-brand-800: #081c4e;
+  --color-brand-900: #061539;
+  --color-brand-950: #040d26;
+  --color-emerald-50: #e6f6ea;
+  --color-emerald-100: #ccebd4;
+  --color-emerald-200: #a3dab1;
+  --color-emerald-300: #7acb8f;
+  --color-emerald-400: #55bb70;
+  --color-emerald-500: #2fa84f;
+  --color-emerald-600: #1f7d39;
+  --color-emerald-700: #1a6830;
+  --color-emerald-800: #155226;
+  --color-emerald-900: #103d1d;
+  --color-rose-50: #fde8ea;
+  --color-rose-100: #fad0d5;
+  --color-rose-200: #f4a9b2;
+  --color-rose-300: #f08c99;
+  --color-rose-400: #ee7584;
+  --color-rose-500: #d7263d;
+  --color-rose-600: #d7263d;
+  --color-rose-700: #ab1b2f;
+  --color-rose-800: #871525;
+  --color-rose-900: #64101c;
+  --color-rose-950: #3d0911;
+  --color-gold-50: #fff9df;
+  --color-gold-100: #fff1b3;
+  --color-gold-200: #fee67d;
+  --color-gold-300: #fcd116;
+  --color-gold-400: #fcd116;
+  --color-gold-500: #d9ae00;
+  --color-gold-600: #846600;
+  --color-gold-700: #6b5300;
+  --color-amber-50: #fff9df;
+  --color-amber-100: #fff1b3;
+  --color-amber-200: #fee67d;
+  --color-amber-300: #fcd116;
+  --color-amber-400: #fcd116;
+  --color-amber-500: #d9ae00;
+  --color-amber-600: #846600;
+  --color-amber-700: #6b5300;
+  --color-amber-800: #574400;
+  --color-amber-900: #453600;
+  --color-sky-50: #edf1f9;
+  --color-sky-100: #d8e0f1;
+  --color-sky-200: #b4c3e4;
+  --color-sky-300: #a3b7e8;
+  --color-sky-400: #7f9ade;
+  --color-sky-500: #33539f;
+  --color-sky-600: #33539f;
+  --color-sky-700: #0a2463;
+  --color-sky-800: #0a2463;
+  --color-violet-50: #edf1f9;
+  --color-violet-100: #d8e0f1;
+  --color-violet-200: #b4c3e4;
+  --color-violet-300: #a3b7e8;
+  --color-violet-400: #7f9ade;
+  --color-violet-500: #33539f;
+  --color-violet-600: #33539f;
+  --color-violet-700: #0a2463;
+  --color-violet-800: #0a2463;
+  --color-orange-500: #e08a00;
+  /* Angles nets : une carte n'est pas une bulle. */
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --radius-3xl: 0.75rem;
 }
 
 html, body, #root { height: 100%; }
 body { @apply bg-canvas text-slate-900 antialiased dark:bg-night dark:text-slate-100; -webkit-tap-highlight-color: transparent; }
 .num { font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-/* Ombre douce des cartes, à la place des bordures. */
-.soft { box-shadow: 0 1px 2px rgb(16 24 20 / .04), 0 14px 36px -18px rgb(16 24 20 / .18); }
-.dark .soft { box-shadow: 0 0 0 1px rgb(255 255 255 / .05); }
-/* Halo vert et or derrière le grand chiffre de l'accueil. */
-.glow { background: radial-gradient(60% 55% at 50% 0%, #34d39938 0%, transparent 70%), radial-gradient(40% 40% at 90% 30%, #efc95526 0%, transparent 70%); }
-.dark .glow { background: radial-gradient(60% 55% at 50% 0%, #10b98126 0%, transparent 70%), radial-gradient(40% 40% at 90% 30%, #e6b2301a 0%, transparent 70%); }
-/* Le médaillon de Pito : vert de la marque, un reflet doré. */
-.pito-orb { background: radial-gradient(circle at 78% 18%, #f3d27a 0%, transparent 42%), linear-gradient(140deg, #10b981 0%, #047857 75%); box-shadow: 0 6px 16px -6px rgb(4 120 87 / .6), inset 0 1px 0 rgb(255 255 255 / .35); }
+/* En sombre, le bleu marine disparaît sur le fond : la marque passe à un bleu plus clair. */
+.dark { --color-brand-500: #8ea7e6; --color-brand-600: #3d5fb8; --color-brand-700: #1a3474; --color-slate-500: #8d9bb6; }
+/* Contour fin des cartes, sans ombre. */
+.soft { box-shadow: 0 0 0 1px rgb(10 36 99 / .1); }
+.dark .soft { box-shadow: 0 0 0 1px rgb(255 255 255 / .07); }
+/* Le liseré de la maison : vert, jaune, rouge. */
+.lisere { height: 4px; background: linear-gradient(90deg, #2fa84f 0 33.33%, #fcd116 33.33% 66.66%, #d7263d 66.66%); }
 .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes fade-in { from { opacity: 0; } }

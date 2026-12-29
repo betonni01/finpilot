@@ -44,9 +44,9 @@ function Stats() {
   const period = { from: [addDays(ref, -89), hf.floor].sort()[1], to: ref };
   const exp = s.txs.filter((t) => t.date >= period.from && t.date <= period.to && L.classify(t) === 'depense');
   const payees = [...exp.reduce((m, t) => m.set(t.payee || t.label, (m.get(t.payee || t.label) ?? 0) + L.txMain(t)), new Map<string, number>())].sort((a, b) => b[1] - a[1]).slice(0, 10);
-  const prio = ['essentielle', 'utile', 'confort', ''].map((p) => ({ name: p ? p[0].toUpperCase() + p.slice(1) : 'Non renseignée', value: sum(exp.filter((t) => (t.priority ?? '') === p).map((t) => L.txMain(t))), color: { essentielle: '#0ea5e9', utile: '#10b981', confort: '#f59e0b', '': '#cbd5e1' }[p]! })).filter((x) => x.value);
+  const prio = ['essentielle', 'utile', 'confort', ''].map((p) => ({ name: p ? p[0].toUpperCase() + p.slice(1) : 'Non renseignée', value: sum(exp.filter((t) => (t.priority ?? '') === p).map((t) => L.txMain(t))), color: { essentielle: '#33539f', utile: '#2fa84f', confort: '#d9ae00', '': '#cbd5e1' }[p]! })).filter((x) => x.value);
   const wd = DAYS_FR.map((d, i) => ({ label: d, Dépenses: Math.round(sum(exp.filter((t) => weekday(t.date) === i).map((t) => L.txMain(t))) / 13) }));
-  const byAcc = s.accounts.filter((a) => !a.projectId).map((a, i) => ({ name: a.name, value: sum(exp.filter((t) => t.accountId === a.id).map((t) => L.txMain(t))), color: a.color ?? ['#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6'][i % 4] })).filter((x) => x.value);
+  const byAcc = s.accounts.filter((a) => !a.projectId).map((a, i) => ({ name: a.name, value: sum(exp.filter((t) => t.accountId === a.id).map((t) => L.txMain(t))), color: a.color ?? ['#33539f', '#2fa84f', '#d9ae00', '#8b5cf6'][i % 4] })).filter((x) => x.value);
   const series = L.monthSeries(12).map((m) => ({ label: monthLabel(m.key).slice(0, 4) + '. ' + m.key.slice(2, 4), Revenus: m.income, Dépenses: m.expense, Solde: m.net }));
   const avgIn = sum(series.slice(-4, -1).map((x) => x.Revenus)) / 3, avgOut = sum(series.slice(-4, -1).map((x) => x.Dépenses)) / 3;
   return (
@@ -57,7 +57,7 @@ function Stats() {
         <Stat label="Part de tes revenus gardée" value={avgIn ? `${Math.round(((avgIn - avgOut) / avgIn) * 100)} %` : '-'} hint="ce qui reste de tes revenus après tes dépenses" />
         <Stat label="Dépense moyenne par jour" value={fmt(Math.round(sum(exp.map((t) => L.txMain(t))) / 90), main)} hint="90 derniers jours" />
       </div>
-      <Card title="Revenus, dépenses et solde mensuel (12 mois)"><BarsChart data={series} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} /></Card>
+      <Card title="Revenus, dépenses et solde mensuel (12 mois)"><BarsChart data={series} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#2fa84f' }, { key: 'Dépenses', name: 'Dépenses', color: '#d7263d' }]} /></Card>
       {adv ? <>
       <Card title="Ce qui change ce mois" subtitle="Par rapport à ce que tu dépenses d'habitude à cette date du mois">
         {(() => {
@@ -77,7 +77,7 @@ function Stats() {
         <Card title="Dépenses par priorité (90 jours)">{prio.length ? <DonutChart data={prio} cur={main} height={180} /> : <p className="text-sm text-slate-500">Aucune donnée.</p>}</Card>
         <Card title="Dépenses par compte (90 jours)">{byAcc.length ? <DonutChart data={byAcc} cur={main} height={180} /> : <p className="text-sm text-slate-500">Aucune donnée.</p>}</Card>
         <Card title="Bénéficiaires principaux (90 jours)"><ul className="space-y-1.5 text-sm">{payees.map(([k, v]) => <li key={k} className="flex justify-between"><span className="truncate">{k}</span><Money v={v} cur={main} /></li>)}</ul></Card>
-        <Card title="Dépense moyenne par jour de la semaine"><BarsChart data={wd} cur={main} height={200} bars={[{ key: 'Dépenses', name: 'Moyenne hebdomadaire', color: '#0ea5e9' }]} /></Card>
+        <Card title="Dépense moyenne par jour de la semaine"><BarsChart data={wd} cur={main} height={200} bars={[{ key: 'Dépenses', name: 'Moyenne hebdomadaire', color: '#33539f' }]} /></Card>
       </div>
       </> : <Upsell compact feature="stats_advanced" />}
     </div>
@@ -160,12 +160,12 @@ function Yearly() {
         <Stat label="Capacité d'épargne" value={fmt(ti - te, main)} hint={ti ? `${Math.round(((ti - te) / ti) * 100)} % des revenus` : undefined} />
         <Stat label="Ce que tu possèdes, dettes déduites" value={fmt((data[data.length - 1]?.Patrimoine as number) ?? 0, main)} tone="brand" />
       </div>
-      <Card title="Revenus et dépenses"><BarsChart data={data} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#10b981' }, { key: 'Dépenses', name: 'Dépenses', color: '#f43f5e' }]} /></Card>
+      <Card title="Revenus et dépenses"><BarsChart data={data} cur={main} bars={[{ key: 'Revenus', name: 'Revenus', color: '#2fa84f' }, { key: 'Dépenses', name: 'Dépenses', color: '#d7263d' }]} /></Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Ce que tu possèdes, mois par mois"><LinesChart data={data} cur={main} lines={[{ key: 'Patrimoine', name: 'Patrimoine net', color: '#0f766e' }]} /></Card>
-        <Card title="Évolution de l'endettement"><LinesChart data={data} cur={main} lines={[{ key: 'Endettement', name: 'Dettes restantes', color: '#f43f5e' }]} /></Card>
+        <Card title="Évolution de l'endettement"><LinesChart data={data} cur={main} lines={[{ key: 'Endettement', name: 'Dettes restantes', color: '#d7263d' }]} /></Card>
       </div>
-      <Card title="Capacité d'épargne mensuelle"><BarsChart data={data} cur={main} bars={[{ key: "Capacité d'épargne", name: "Capacité d'épargne", color: '#0ea5e9' }]} /></Card>
+      <Card title="Capacité d'épargne mensuelle"><BarsChart data={data} cur={main} bars={[{ key: "Capacité d'épargne", name: "Capacité d'épargne", color: '#33539f' }]} /></Card>
       {s.projects.length > 0 && <Card title="Rentabilité des projets"><Table head={['Projet', 'Budget', 'Dépensé', 'Recettes', 'Financements', 'Résultat']}>{s.projects.map((p) => { const st = L.projectStats(p); return <tr key={p.id}><td className={td}>{p.name}</td><td className={td}><Money v={p.budget} cur={p.currency} /></td><td className={td}><Money v={st.expenses} cur={p.currency} /></td><td className={td}><Money v={st.revenues} cur={p.currency} /></td><td className={td}><Money v={st.financing} cur={p.currency} /></td><td className={td}><Money v={st.result} cur={p.currency} colored /></td></tr>; })}</Table></Card>}
     </div>
   );

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock, RefreshCw, Sparkles } from 'lucide-react';
+import { Lock, RefreshCw } from 'lucide-react';
 import { refreshPlan, upgradeFor, usePlan, type Feature } from '../plan';
 import { useUI } from './ui';
 
@@ -36,7 +36,7 @@ export function Upsell({ feature, title, text, compact }: { feature: Feature; ti
       <div className={compact ? 'text-sm font-bold' : 'mt-4 text-lg font-extrabold'}>{title ?? why?.title ?? 'Fonction réservée'}</div>
       <p className={compact ? 'mt-1 text-sm text-slate-600 dark:text-slate-300' : 'mt-2 text-sm text-slate-500 dark:text-slate-400'}>{text ?? why?.text}</p>
       <Link to={`/abonnement?formule=${plan.code}`} className={btn}>
-        <Sparkles size={16} className="shrink-0" />Passer à {plan.name}
+        Passer à {plan.name}
       </Link>
       <div className={'text-xs text-slate-500 dark:text-slate-400 ' + (compact ? 'mt-1.5' : 'mt-2')}>Dès {plan.month} F par mois</div>
     </div>

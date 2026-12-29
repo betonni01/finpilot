@@ -133,7 +133,7 @@ export default function Transactions() {
       )}
 
       <div className="grid grid-cols-3 gap-2 rounded-3xl bg-white p-4 soft dark:bg-panel">
-        <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Entrées</div><div className="num text-[15px] font-extrabold text-brand-700 dark:text-brand-300">{fmt(totals.inc, main)}</div></div>
+        <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Entrées</div><div className="num text-[15px] font-extrabold text-emerald-600 dark:text-emerald-400">{fmt(totals.inc, main)}</div></div>
         <div><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Sorties</div><div className="num text-[15px] font-extrabold text-rose-600">{fmt(totals.exp, main)}</div></div>
         <div className="text-right"><div className="text-xs font-semibold text-slate-500 dark:text-slate-400">Solde</div><div className="num text-[15px] font-extrabold">{fmt(totals.inc - totals.exp, main, { sign: true })}</div><div className="text-[11px] text-slate-500">{list.length} opération(s)</div></div>
       </div>

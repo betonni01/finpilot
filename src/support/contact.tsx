@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import '../index.css';
+import '../portals.css';
 import logo from '../assets/miniyi-logo.webp';
 import { publicApi } from '../admin/session';
 

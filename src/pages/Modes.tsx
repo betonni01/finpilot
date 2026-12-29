@@ -6,8 +6,8 @@ import { ASSISTANT_NAME } from '../voice/speech';
 import { MODE_ICON, useDiscreet } from '../ui/ModeCard';
 import { Card, PageHeader, Toggle } from '../ui/ui';
 
-const ICON = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300';
-const LINE = 'flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left hover:bg-slate-50 dark:hover:bg-white/5';
+const ICON = 'shrink-0 text-brand-600 dark:text-brand-400';
+const LINE = 'flex w-full items-center gap-3.5 px-4 py-3 text-left hover:bg-slate-50 dark:hover:bg-white/5';
 
 export default function Modes() {
   const [discreet, setDiscreet] = useDiscreet();
@@ -18,7 +18,7 @@ export default function Modes() {
       <p className="mb-4 rounded-2xl bg-brand-50 px-4 py-3 text-sm text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">À la voix : « {ASSISTANT_NAME}, passe en mode commerce ».</p>
       {groups.map((g) => (
         <Card key={g} title={g} pad={false} className="mb-4">
-          <ul className="p-2">{MODES.filter((m) => m.group === g).map((m) => (
+          <ul className="mt-2 divide-y divide-slate-100 pb-1 dark:divide-white/5">{MODES.filter((m) => m.group === g).map((m) => (
             <li key={m.id}><Link to={m.to} className={LINE}><span className={ICON}>{MODE_ICON[m.id]}</span>
               <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">{m.label}</span><span className="block text-sm text-slate-500">{m.text}</span></span><ChevronRight size={18} className="shrink-0 text-slate-500" /></Link></li>))}</ul>
         </Card>

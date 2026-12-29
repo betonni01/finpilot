@@ -12,7 +12,7 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 type BtnVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'soft';
 export function Button({ variant = 'secondary', size = 'md', className, icon, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: 'sm' | 'md'; icon?: ReactNode }) {
   const v: Record<BtnVariant, string> = {
-    primary: 'bg-brand-600 text-white shadow-sm shadow-brand-900/10 hover:bg-brand-700 dark:bg-brand-500 dark:text-slate-950 dark:hover:bg-brand-400',
+    primary: 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-500 dark:text-slate-950 dark:hover:bg-brand-400',
     secondary: 'bg-white text-slate-800 ring-1 ring-slate-900/10 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-100 dark:ring-slate-700 dark:hover:bg-slate-800',
     ghost: 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800',
     danger: 'bg-rose-600 text-white hover:bg-rose-500',
@@ -218,7 +218,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   // Rendue au niveau de la page : un écran animé (.anim-page) ne doit pas enfermer la fiche sous la barre du bas.
   return createPortal(
     <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-slate-950/40 backdrop-blur-[3px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()} role="dialog" aria-modal="true">
-      <div className={cx('anim-sheet flex max-h-[92dvh] w-full flex-col rounded-t-[1.75rem] bg-white shadow-2xl dark:bg-panel dark:ring-1 dark:ring-white/10 sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+      <div className={cx('anim-sheet flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl dark:bg-panel dark:ring-1 dark:ring-white/10 sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="relative flex items-center justify-between px-5 pb-2 pt-5">
           <span className="absolute left-1/2 top-2 h-1.5 w-10 -translate-x-1/2 rounded-full bg-slate-200 sm:hidden dark:bg-white/15" aria-hidden="true" />
           <h2 className="text-lg font-extrabold tracking-tight">{title}</h2>
@@ -259,7 +259,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="pointer-events-none fixed inset-x-0 bottom-28 z-[60] flex flex-col items-center gap-2 px-4 sm:bottom-6">
         {toasts.map((t) => (
-          <div key={t.id} className={cx('anim-sheet pointer-events-auto flex items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold shadow-xl', t.tone === 'err' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>
+          <div key={t.id} className={cx('anim-sheet pointer-events-auto flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold shadow-lg', t.tone === 'err' ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900')}>
             {t.tone === 'err' ? <AlertOctagon size={16} /> : t.tone === 'info' ? <Info size={16} /> : <CheckCircle2 size={16} />}{t.text}
           </div>
         ))}
@@ -282,7 +282,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
 
 export function LevelBadge({ level }: { level: 'ok' | 'tendu' | 'risque' | null | undefined }) {
   if (!level) return <Badge tone="slate">Non finançable</Badge>;
-  return level === 'ok' ? <Badge tone="green">🟢 Raisonnable</Badge> : level === 'tendu' ? <Badge tone="amber">🟠 Tendu</Badge> : <Badge tone="red">🔴 Risqué</Badge>;
+  return level === 'ok' ? <Badge tone="green">Raisonnable</Badge> : level === 'tendu' ? <Badge tone="amber">Tendu</Badge> : <Badge tone="red">Risqué</Badge>;
 }
 
 export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {

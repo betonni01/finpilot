@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Check, ChevronRight, CreditCard, Lock, Phone, Sparkles, Star } from 'lucide-react';
+import { Check, ChevronRight, CreditCard, Lock, Phone, CalendarCheck, Star } from 'lucide-react';
 import { PLANS, isFamilyPlan, planInfo, planRank, refreshPlan, usePlan } from '../plan';
 import { getConfig } from '../sync/sync';
 import { Button, Field, Input, Modal, PageHeader, Select, cx, useUI } from '../ui/ui';
@@ -294,7 +294,7 @@ export default function Abonnement() {
                 ? <div className="mt-4 flex h-12 items-center justify-center rounded-2xl bg-slate-100 text-sm font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400">Ta formule actuelle</div>
                 : planRank(p.code) < planRank(current)
                   ? <div className="mt-4 flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-brand-50 text-sm font-bold text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"><Check size={16} />Inclus dans ta formule {planInfo(current).name}</div>
-                  : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white shadow-lg shadow-brand-900/20 dark:bg-brand-500 dark:text-slate-950' : 'bg-brand-50 text-brand-800 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : current === 'decouverte' ? `Choisir ${p.name}` : `Passer à ${p.name}`}</button>}
+                  : p.month > 0 && <button onClick={() => open(p.code)} className={cx('mt-4 flex h-12 w-full items-center justify-center rounded-2xl text-sm font-bold', best ? 'bg-brand-600 text-white dark:bg-brand-500 dark:text-slate-950' : 'bg-brand-50 text-brand-800 ring-1 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30')}>{canTrial(p.code) && online ? `Essayer ${p.trial} jours gratuitement` : current === 'decouverte' ? `Choisir ${p.name}` : `Passer à ${p.name}`}</button>}
             </div>
           );
         })}
@@ -302,7 +302,7 @@ export default function Abonnement() {
 
       {online === false && (
         <Link to="/parametres?tab=synchro" className="mt-5 flex items-center gap-3 rounded-3xl bg-gold-50 p-4 text-gold-700 dark:bg-gold-400/10 dark:text-gold-300">
-          <Sparkles size={20} className="shrink-0" />
+          <CalendarCheck size={20} className="shrink-0" />
           <span className="min-w-0 flex-1 text-sm"><b>Pour payer, crée ton compte FINPILOT.</b> Il sert aussi à retrouver tes données sur un autre téléphone. Elles restent chiffrées.</span>
           <ChevronRight size={18} />
         </Link>

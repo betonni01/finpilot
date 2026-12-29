@@ -44,7 +44,7 @@ export function PayShareSheet({ open, onClose, collect, amount, currency, period
   return (
     <Modal open={open} onClose={onClose} title="Payer ma part">
       <div className="space-y-4">
-        <div className="rounded-3xl bg-linear-to-br from-brand-600 to-emerald-500 p-5 text-white">
+        <div className="rounded-3xl bg-brand-700 p-5 text-white">
           <div className="text-sm font-semibold opacity-90">Échéance du {fmtDate(period, 'long')}</div>
           <div className="num mt-1 text-4xl font-extrabold">{fmt(amount, currency)}</div>
           <div className="mt-3 text-sm opacity-95">à envoyer à <b>{collect.name}</b></div>

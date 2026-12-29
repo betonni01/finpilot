@@ -102,8 +102,8 @@ export default function Savings() {
       )}
       {adv ? <SavePlan goals={goals} /> : goals.length > 0 && <Upsell compact feature="goals_advanced" />}
       {adv && <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Évolution de l'épargne affectée (12 mois)"><LinesChart data={history} cur={main} lines={[{ key: 'Épargne', name: 'Épargne', color: '#10b981' }]} /></Card>
-        <Card title="Comparaison des objectifs"><BarsChart data={goals.map((g) => ({ label: g.name.slice(0, 14), Épargné: L.conv(L.goalSaved(g), g.currency), Reste: L.conv(Math.max(0, g.target - L.goalSaved(g)), g.currency) }))} cur={main} stacked bars={[{ key: 'Épargné', name: 'Épargné', color: '#10b981' }, { key: 'Reste', name: 'Reste', color: '#e2e8f0' }]} /></Card>
+        <Card title="Évolution de l'épargne affectée (12 mois)"><LinesChart data={history} cur={main} lines={[{ key: 'Épargne', name: 'Épargne', color: '#2fa84f' }]} /></Card>
+        <Card title="Comparaison des objectifs"><BarsChart data={goals.map((g) => ({ label: g.name.slice(0, 14), Épargné: L.conv(L.goalSaved(g), g.currency), Reste: L.conv(Math.max(0, g.target - L.goalSaved(g)), g.currency) }))} cur={main} stacked bars={[{ key: 'Épargné', name: 'Épargné', color: '#2fa84f' }, { key: 'Reste', name: 'Reste', color: '#e2e8f0' }]} /></Card>
       </div>}
       {s.goalMoves.length > 0 && <Card title="Historique des mouvements" pad={false}>
         <div className="px-4 pb-3 sm:px-5">

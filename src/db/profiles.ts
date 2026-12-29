@@ -8,7 +8,7 @@ export interface Profile { id: string; name: string; dbName: string; color: stri
 const REG = 'finpilot.profiles';
 const ACTIVE = 'finpilot.activeProfile';
 const CHOSEN = 'finpilot.profileChosen';
-const COLORS = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ec4899', '#14b8a6', '#ef4444', '#6366f1'];
+const COLORS = ['#2fa84f', '#33539f', '#d7263d', '#8b5cf6', '#ec4899', '#14b8a6', '#b45309', '#6366f1'];
 const memory: Record<string, string> = {};
 
 const ls = {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Calculator, Check, Save, Trash2, Plus, Plane, Home, ShoppingBag, Sparkles, CalendarCheck } from 'lucide-react';
+import { Calculator, Check, Save, Trash2, Plus, Plane, Home, ShoppingBag, Lightbulb, CalendarCheck } from 'lucide-react';
 import { useData, useOptions } from '../state';
 import { Badge, Button, Card, Field, Input, LevelBadge, Money, MoneyInput, PageHeader, Select, Stat, Tabs, Table, td, useUI, cx, Empty } from '../ui/ui';
 import { BalanceChart, LinesChart } from '../ui/charts';
@@ -105,7 +105,7 @@ function Purchase({ seed }: { seed: Partial<VirtualOp> | null }) {
               <div className="text-lg font-semibold">{res.level === 'ok' ? '🟢 Achat raisonnable' : res.level === 'tendu' ? '🟠 Achat possible mais tendu' : '🔴 Achat risqué'}</div>
               <ul className="mt-2 space-y-1 text-sm">{res.reasons.map((r, i) => <li key={i}>• {r}</li>)}</ul>
             </div>
-            {res.advice.length > 0 && <ul className="mt-3 space-y-1 text-sm text-slate-600 dark:text-slate-300">{res.advice.map((a, i) => <li key={i} className="flex gap-2"><Sparkles size={14} className="mt-0.5 shrink-0 text-amber-500" />{a}</li>)}</ul>}
+            {res.advice.length > 0 && <ul className="mt-3 space-y-1 text-sm text-slate-600 dark:text-slate-300">{res.advice.map((a, i) => <li key={i} className="flex gap-2"><Lightbulb size={14} className="mt-0.5 shrink-0 text-amber-500" />{a}</li>)}</ul>}
             <div className="mt-4 flex flex-wrap gap-2">
               {res.suggestion && res.suggestion.date !== op.date && <Button variant="soft" icon={<CalendarCheck size={16} />} onClick={() => set({ date: res.suggestion!.date })}>Simuler au {fmtDate(res.suggestion.date)}</Button>}
               <Button icon={<Save size={16} />} onClick={saveScenario}>Enregistrer le scénario</Button>
@@ -179,7 +179,7 @@ function Capacity() {
         </div>
       </Card>
       <Card title="Capacité d'achat dans le temps" className="lg:col-span-2" subtitle="Montant dépensable à chaque date sans franchir le seuil, compte tenu de toutes les échéances futures">
-        <LinesChart data={data} xKey="label" cur={main} lines={[{ key: 'Prix maximal raisonnable', name: 'Raisonnable', color: '#10b981' }, { key: 'Maximum absolu', name: 'Maximum', color: '#94a3b8', dashed: true }]} />
+        <LinesChart data={data} xKey="label" cur={main} lines={[{ key: 'Prix maximal raisonnable', name: 'Raisonnable', color: '#2fa84f' }, { key: 'Maximum absolu', name: 'Maximum', color: '#94a3b8', dashed: true }]} />
         <Table className="mt-3" head={['Date', 'Raisonnable', 'Maximum']}>{marks.map((m) => <tr key={m.date}><td className={td}>{fmtDate(m.date, 'long')}</td><td className={td}><Money v={m.reasonable} cur={main} className="font-medium" /></td><td className={td}><Money v={m.max} cur={main} /></td></tr>)}</Table>
       </Card>
     </div>
@@ -309,7 +309,7 @@ function Situation() {
             {marks.map((m) => <div key={m.d} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50"><div className="text-xs text-slate-500">à {m.d < 365 ? `${Math.round(m.d / 30)} mois` : '1 an'}</div><div className="num font-semibold">{fmt(m.b, main)}</div><div className={cx('num text-xs', m.b - m.a >= 0 ? 'text-emerald-600' : 'text-rose-600')}>{fmt(m.b - m.a, main, { sign: true })}</div></div>)}
           </div>
           <div className="mt-3 flex flex-wrap gap-4 text-sm"><span>Point bas : <b>{fmt(sim.min.value, main)}</b> le {fmtDate(sim.min.date)}</span><LevelBadge level={levelOf(sim.min.value, L)} /></div>
-          <div className="mt-3"><LinesChart data={chart} cur={main} threshold={s.settings.safetyThreshold} lines={[{ key: 'Actuel', name: 'Situation actuelle', color: '#94a3b8', dashed: true }, { key: 'Scénario', name: 'Scénario', color: '#10b981' }]} /></div>
+          <div className="mt-3"><LinesChart data={chart} cur={main} threshold={s.settings.safetyThreshold} lines={[{ key: 'Actuel', name: 'Situation actuelle', color: '#94a3b8', dashed: true }, { key: 'Scénario', name: 'Scénario', color: '#2fa84f' }]} /></div>
           {(changes.length + ops.length > 0) && <div className="mt-3 flex flex-wrap items-center gap-2"><Input className="h-8 max-w-56 text-sm" value={name} onChange={(e) => setName(e.target.value)} /><Button size="sm" icon={<Save size={14} />} onClick={async () => { await save('scenarios', { id: uid(), name, createdAt: nowIso(), ops, changes, kind: 'situation' }, 'Scénario enregistré'); ui.toast('Scénario enregistré'); }}>Enregistrer</Button><Button size="sm" variant="ghost" onClick={() => { setChanges([]); setOps([]); }}>Réinitialiser</Button></div>}
         </Card>
         <SavedScenarios kind="situation" onLoad={(sc) => { setChanges(sc.changes); setOps(sc.ops); setName(sc.name); }} />

@@ -253,7 +253,7 @@ function Strategies() {
         <Res r={acc} title={`Accéléré (+${fmt(extra ?? 0, main)}/mois)`} desc="Avalanche avec effort supplémentaire." />
       </div>
       <Card title="Évolution de l'endettement">
-        <LinesChart data={chart} cur={main} lines={[{ key: 'Boule de neige', name: 'Boule de neige', color: '#0ea5e9' }, { key: 'Avalanche', name: 'Avalanche', color: '#8b5cf6' }, { key: 'Accéléré', name: 'Accéléré', color: '#10b981', dashed: true }]} />
+        <LinesChart data={chart} cur={main} lines={[{ key: 'Boule de neige', name: 'Boule de neige', color: '#33539f' }, { key: 'Avalanche', name: 'Avalanche', color: '#8b5cf6' }, { key: 'Accéléré', name: 'Accéléré', color: '#2fa84f', dashed: true }]} />
         <p className="mt-2 text-sm">{av.totalInterest < sn.totalInterest ? `L'avalanche te fait économiser ${fmt(sn.totalInterest - av.totalInterest, main)} d'intérêts.` : 'Les deux méthodes ont le même coût : la boule de neige apporte des victoires plus rapides.'} {acc.feasible && av.feasible && av.months > acc.months ? `L'effort supplémentaire fait gagner ${av.months - acc.months} mois.` : ''}</p>
       </Card>
     </div>

@@ -65,8 +65,8 @@ def test_contact_page_email_reply_and_answer_by_email(settings, monkeypatch):
     # Réponse du client par e-mail : elle revient dans la même demande. Une autre adresse ne peut pas s'y glisser.
     body = strip_quote("Merci beaucoup !\n\nLe 20 déc. 2026, MINIYI a écrit :\n> Nous avons retrouvé ton trajet.")
     assert body == "Merci beaucoup !"
-    assert store("kofi@x.fr", "Kofi", f"Re: [MINIYI #{tid}] Mon trajet", body) == "added"
-    assert store("pirate@x.fr", "P", f"Re: [MINIYI #{tid}] Mon trajet", "coucou") == "new"
+    assert store("kofi@x.fr", "Kofi", f"Re: [MINIYI #{tid}] Mon trajet", body, verified=True) == "added"
+    assert store("pirate@x.fr", "P", f"Re: [MINIYI #{tid}] Mon trajet", "coucou", verified=True) == "new"
     t.refresh_from_db()
     assert t.last_from == "user" and t.messages.filter(body="Merci beaucoup !").exists()
     assert not t.messages.filter(body="coucou").exists()
@@ -158,7 +158,7 @@ def test_poll_keeps_failed_email_unread(monkeypatch):
         def logout(self): pass
 
     real = inbox_mail.store
-    monkeypatch.setattr(inbox_mail, "store", lambda s, n, subj, body: (_ for _ in ()).throw(RuntimeError("x")) if s == "bio@x.fr" else real(s, n, subj, body))
+    monkeypatch.setattr(inbox_mail, "store", lambda s, n, subj, body, ok=False: (_ for _ in ()).throw(RuntimeError("x")) if s == "bio@x.fr" else real(s, n, subj, body, ok))
     monkeypatch.setattr(inbox_mail.imaplib, "IMAP4_SSL", Fake)
     res = inbox_mail.poll()
     assert res["new"] == 1 and seen == [b"2"] and all("PEEK" in f for f in fetched)

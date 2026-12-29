@@ -66,8 +66,25 @@ def guess_product(subject: str) -> str:
     return "miniyi"
 
 
-def store(sender: str, name: str, subject: str, body: str) -> str:
-    """Range un e-mail reçu. Renvoie « added », « new » ou « skipped »."""
+def sender_verified(msg, addr: str) -> bool:
+    """Vrai si Gmail certifie que l'e-mail vient bien du domaine affiché. L'adresse « De » se falsifie en une minute :
+    sans ce contrôle, n'importe qui écrivait dans la demande d'un client en se faisant passer pour lui.
+    Seul le premier en-tête est lu : Gmail ajoute le sien au-dessus de ceux que l'expéditeur aurait mis lui-même."""
+    raw = re.sub(r"\s+", " ", str((msg.get_all("Authentication-Results") or [""])[0])).strip().lower()
+    domain = addr.rsplit("@", 1)[-1].strip().lower()
+    if not raw.startswith("mx.google.com;") or not domain:
+        return False
+    raw = re.sub(r"\([^)]*\)", " ", raw)  # commentaires : du texte libre
+    for part in raw.split(";")[1:]:
+        m = re.match(r"\s*dmarc=pass\b.*\bheader\.from=([^\s;]+)", part) or re.match(r"\s*dkim=pass\b.*\bheader\.(?:i|d)=\S*?@?([^\s@;]+)(?:\s|$)", part)
+        if m and m.group(1) == domain:
+            return True
+    return False
+
+
+def store(sender: str, name: str, subject: str, body: str, verified: bool = False) -> str:
+    """Range un e-mail reçu. Renvoie « added », « new » ou « skipped ».
+    verified : l'adresse de l'expéditeur est prouvée (sender_verified). Sinon, le message ouvre une demande à part."""
     from .contact import REF
     from .platform_models import Ticket, TicketMessage
     sender = sender.strip().lower()
@@ -77,7 +94,7 @@ def store(sender: str, name: str, subject: str, body: str) -> str:
     with transaction.atomic():
         t = Ticket.objects.filter(pk=int(m.group(1))).first() if m else None
         # Seule l'adresse qui a ouvert la demande peut y ajouter un message (sinon n'importe qui écrirait dans la demande d'un autre).
-        if t and (t.requester_email or "").lower() == sender:
+        if t and verified and (t.requester_email or "").lower() == sender:
             TicketMessage.objects.create(ticket=t, sender="user", body=body)
             t.last_from = "user"
             if t.status in ("waiting", "resolved"):
@@ -88,6 +105,9 @@ def store(sender: str, name: str, subject: str, body: str) -> str:
         t = Ticket.objects.create(user=None, requester_email=sender, requester_name=name[:80], product=guess_product(subject),
                                   channel="email", category="autre", subject=clean[:160], last_from="user")
         TicketMessage.objects.create(ticket=t, sender="user", body=body)
+        if not verified:
+            TicketMessage.objects.create(ticket=t, kind="event", internal=True,
+                                         body="Adresse d'expéditeur non prouvée : ne change rien sur un compte à partir de ce message." + (f" Il dit répondre à la demande n° {m.group(1)[:12]}." if m else ""))
     return "new"
 
 
@@ -118,7 +138,7 @@ def poll() -> dict:
                 if addr.lower() == box.imap_user.lower() or (addr and addr.lower() in own):
                     done["skipped"] += 1
                 else:
-                    done[store(addr, name, _h(msg.get("Subject")), _text(msg))] += 1
+                    done[store(addr, name, _h(msg.get("Subject")), _text(msg), sender_verified(msg, addr))] += 1
             except imaplib.IMAP4.error:
                 raise
             except Exception:  # un e-mail illisible ne bloque pas les autres

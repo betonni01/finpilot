@@ -706,6 +706,17 @@ def pilot_users(request):
     return Response({"users": [_user_brief(u) for u in qs.distinct()[:300]]})
 
 
+def team_protected(request, u) -> bool:
+    """Compte de l'équipe : seul un super administrateur y touche. Sans cela, un rôle qui peut suspendre un client pouvait
+    aussi suspendre, déconnecter ou effacer le compte du propriétaire."""
+    team = u.is_superuser or u.is_staff or AdminMembership.objects.filter(user=u).exists()
+    me = member_of(request.user)
+    return team and u.pk != request.user.pk and not (request.user.is_superuser or (me and me.role.code == "super"))
+
+
+TEAM_ONLY = "Seul un super administrateur agit sur un compte de l'équipe."
+
+
 @api_view(["GET", "PATCH"])
 def pilot_user(request, pk):
     need = "users.view" if request.method == "GET" else "users.suspend"
@@ -718,6 +729,8 @@ def pilot_user(request, pk):
     if request.method == "PATCH":
         action = str(request.data.get("action", ""))
         reason = str(request.data.get("reason", "")).strip()
+        if team_protected(request, u):
+            return _err(TEAM_ONLY, 403, "perm")
         if action == "end_hold":
             # Lever la pause de sécurité de la cagnotte (après vérification de l'identité par le support).
             # Permis sur son propre compte : le portail exige déjà la double vérification (code TOTP).
@@ -1694,12 +1707,15 @@ def pilot_requests(request, pk):
     row = AccountRequest.objects.select_related("user").filter(pk=pk).first()
     if not row:
         return _err("Introuvable.", 404)
-    row.status = str(request.data.get("status", "resolved"))[:12]
-    row.save(update_fields=["status"])
     if request.data.get("anonymize"):
         _, deny = guard(request, "users.delete")
         if deny:
             return deny
+        if team_protected(request, row.user):
+            return _err(TEAM_ONLY, 403, "perm")
+    row.status = str(request.data.get("status", "resolved"))[:12]
+    row.save(update_fields=["status"])
+    if request.data.get("anonymize"):
         anonymize_user(row.user, str(request.data.get("reason", "Demande de suppression")))
     audit(request, "account_request.update", "user", row.user_id, after={"status": row.status})
     return Response({"ok": True})

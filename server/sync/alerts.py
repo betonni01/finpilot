@@ -42,6 +42,11 @@ REUSE = timedelta(minutes=60)  # un nouvel appui pendant une alerte en cours la 
 AGAIN = timedelta(seconds=60)
 FOLLOW = timedelta(hours=6)  # la position peut suivre la personne pendant ce temps
 MAX_MAILS = 6  # par alerte
+# Contre un compte qui appuie en boucle : une alerte n'est jamais refusée avant DAY_MAX, mais les suivantes vont dans la même
+# demande et l'équipe n'est plus sonnée à chaque fois.
+DAY_TICKETS = 5
+DAY_MAILS = 20  # par personne : l'envoi d'e-mails (quota du jour) sert aussi aux codes de mot de passe
+DAY_MAX = 60
 INVITE_SALT = "finpilot.trust"
 VIEW_SALT = "finpilot.alert"
 BOARD = "alert"
@@ -437,6 +442,10 @@ def run_sends(pk, desk=False):
         try:
             if not c or not c.email_at or not base or not cache.add(f"alert-mail:{pk}:{a.presses}:{a.status}", 1, 30):
                 raise OSError("envoi impossible")
+            day = f"alert-mails:{a.owner_id}"
+            cache.add(day, 0, 86400)
+            if cache.incr(day) > DAY_MAILS:
+                raise OSError("trop d'envois aujourd'hui")
             deliver(c.email, f"{title} : {who}", f"{words.format(n=who)}\n\nPosition et téléphone :\n{base}/api/alerts/v/{_view_token(a)}/\n\n"
                     f"Ce lien marche {POSITION_DAYS} jours. Au Bénin, la police répond au 117.\nMessage automatique de FinPilot, envoyé car tu as accepté d'être son contact de confiance.", "FinPilot Alerte")
             ch["email"] = {"state": "sent", "n": n + 1}
@@ -444,7 +453,8 @@ def run_sends(pk, desk=False):
             log.warning("Alerte %s : e-mail : %s", pk, type(exc).__name__)
             ch["email"] = {"state": "failed", "n": n}
         save()
-    if desk and a.ticket_id and a.status == "active":
+    today = EmergencyAlert.objects.filter(owner=a.owner, created_at__gte=timezone.now() - timedelta(days=1)).count()
+    if desk and a.ticket_id and a.status == "active" and (today <= DAY_TICKETS or cache.add(f"alert-desk:{a.owner_id}", 1, 600)):
         for u in _desk_people():
             if u.pk == a.owner_id:
                 continue
@@ -452,8 +462,21 @@ def run_sends(pk, desk=False):
             _push(u, "Alerte d'urgence d'un client", f"Demande n° {a.ticket_id} : ouvre le service client MINIYI.", settings.FINPILOT_DESK_URL or "./", f"desk-alerte-{a.pk}")
 
 
+def _note(ticket_id, user, body):
+    """Un message par minute au plus : appuyer en boucle ne remplit pas la conversation."""
+    if cache.add(f"alert-note:{ticket_id}", 1, 60):
+        TicketMessage.objects.create(ticket_id=ticket_id, author=user, sender="user", kind="text", body=body)
+
+
 def _ticket_for(a, user, c):
     body = "Alerte d'urgence envoyée depuis le mode Sortie. La position et les numéros sont dans l'encadré rouge."
+    now = timezone.now()
+    recent = Ticket.objects.filter(user=user, category="alerte", created_at__gte=now - timedelta(days=1)).order_by("-created_at")
+    if recent.count() >= DAY_TICKETS:
+        t = recent.first()
+        Ticket.objects.filter(pk=t.pk).update(urgent=True, last_from="user", status="progress" if t.assignee_id else "open", resolved_at=None, updated_at=now)
+        _note(t.pk, user, "Encore une alerte de cette personne. " + body)
+        return t
     t = Ticket.objects.create(user=user, requester_email=user.email or user.username, category="alerte", subject=f"{SUBJECT} : {c.my_name if c else (user.first_name or 'client FinPilot')}",
                               urgent=True, priority="high", channel="app", last_from="user", user_seen_at=timezone.now())
     TicketMessage.objects.create(ticket=t, author=user, sender="user", kind="text", body=body)
@@ -481,11 +504,14 @@ def alerts(request):
         a.presses += 1
         a.save(update_fields=["presses"])
         if a.ticket_id:
-            TicketMessage.objects.create(ticket_id=a.ticket_id, author=me, sender="user", kind="text", body="Nouvel appui sur le bouton d'alerte.")
+            _note(a.ticket_id, me, "Nouvel appui sur le bouton d'alerte.")
             Ticket.objects.filter(pk=a.ticket_id).update(urgent=True, last_from="user", status="open", resolved_at=None, updated_at=now)
         if not a.notified_at or now - a.notified_at >= AGAIN and a.presses <= MAX_MAILS:
             _announce(a, "active")
         return Response(_public(a))
+    if EmergencyAlert.objects.filter(owner=me, created_at__gte=now - timedelta(days=1)).count() >= DAY_MAX:
+        # 400 et non 429 : le téléphone réessaierait sans fin au lieu d'afficher les boutons d'appel.
+        return _err("Trop d'alertes aujourd'hui. Appelle ton contact ou la police (117 au Bénin).")
     c = TrustContact.objects.filter(owner=me).first()
     try:
         with transaction.atomic():

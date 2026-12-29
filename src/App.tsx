@@ -17,6 +17,7 @@ import { refreshMe } from './sync/sync';
 import { NoticeBell } from './pages/Notices';
 import { WakeInvite } from './voice/WakeInvite';
 import { ExpiryBanner } from './pages/Abonnement';
+import { MoveBanner } from './ui/MoveBanner';
 import { PlanGate } from './ui/PlanGate';
 import { VoiceProvider, MicButton } from './voice/VoiceAssistant';
 import { OutingHost } from './ui/Outing';
@@ -58,6 +59,7 @@ const Modes = lazy(() => import('./pages/Modes'));
 const Sortie = lazy(() => import('./pages/Sortie'));
 const Alerte = lazy(() => import('./pages/Alerte'));
 const Confiance = lazy(() => import('./pages/Confiance'));
+const Demenagement = lazy(() => import('./pages/Demenagement'));
 const Famille = lazy(() => import('./pages/Famille'));
 
 type NavItem = { to: string; label: string; icon: ReactNode };
@@ -226,6 +228,7 @@ function Shell() {
           </div>
         </header>
         <main className={cx('mx-auto w-full max-w-7xl flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))]', !isHome && 'pt-4', 'sm:px-6 lg:pb-10 lg:pt-8')}>
+          {loc.pathname !== '/demenagement' && <MoveBanner />}
           <ExpiryBanner />
           <Suspense fallback={<Skeleton />}>
             <div key={loc.pathname} className="anim-page">
@@ -258,6 +261,7 @@ function Shell() {
               <Route path="/sortie" element={<Sortie />} />
               <Route path="/alerte/:id" element={<Alerte />} />
               <Route path="/confiance/:token" element={<Confiance />} />
+              <Route path="/demenagement" element={<Demenagement />} />
               <Route path="/famille" element={<Famille />} />
               <Route path="/assistant" element={<Assistant />} />
               <Route path="/invitations" element={<Invitations />} />

@@ -118,6 +118,19 @@
               "value": "no-cache"
             }
           ]
+        },
+        {
+          "source": "ici.json",
+          "headers": [
+            {
+              "key": "Access-Control-Allow-Origin",
+              "value": "*"
+            },
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
         }
       ]
     },

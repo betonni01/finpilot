@@ -92,3 +92,14 @@ src/pages/    un écran par module
 ## Tests
 
 `npm test` (moteur, coffre, file de synchro, rappels, taux) et `cd server && pytest` (authentification, synchro, conflits, isolation, notifications).
+
+## Passage sur miniyi.bj (préparé le 29 décembre 2026)
+
+| Site | Adresse actuelle | Nouvelle adresse |
+|---|---|---|
+| Application | finpilot-pilotage.web.app | finpilot.miniyi.bj |
+| Administration | finpilot-pilotage-admin.web.app | admin-finpilot.miniyi.bj |
+| Service client | miniyi-support.web.app | support.miniyi.bj |
+
+Les données de l'application sont rattachées à l'adresse du site : **ne pas rediriger l'ancienne adresse** tant que des personnes l'utilisent.
+Dès que `https://finpilot.miniyi.bj/ici.json` répond, l'ancienne adresse affiche un bandeau vers `#/demenagement`, qui fait passer les données (compte en ligne ou fichier).

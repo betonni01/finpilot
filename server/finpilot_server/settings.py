@@ -102,7 +102,8 @@ FINPILOT_DESK_URL = os.environ.get("FINPILOT_DESK_URL", "https://miniyi-support.
 if CORS_ALLOWED_ORIGINS and FINPILOT_DESK_URL and FINPILOT_DESK_URL not in CORS_ALLOWED_ORIGINS:
     CORS_ALLOWED_ORIGINS.append(FINPILOT_DESK_URL)
 # Adresses du domaine miniyi.bj, acceptées en plus de celles de Render pendant (et après) le déménagement.
-MINIYI_ORIGINS = ["https://finpilot.miniyi.bj", "https://admin-finpilot.miniyi.bj", "https://support.miniyi.bj"]
+MINIYI_ORIGINS = ["https://finpilot.miniyi.bj", "https://admin-finpilot.miniyi.bj", "https://support.miniyi.bj",
+                  "https://miniyi-support.web.app"]  # ancienne adresse du service client, toujours ouverte
 if CORS_ALLOWED_ORIGINS:
     CORS_ALLOWED_ORIGINS += [o for o in MINIYI_ORIGINS if o not in CORS_ALLOWED_ORIGINS]
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS

@@ -11,17 +11,17 @@
       "redirects": [
         {
           "source": "/admin",
-          "destination": "https://finpilot-pilotage-admin.web.app/",
+          "destination": "https://admin-finpilot.miniyi.bj/",
           "type": 302
         },
         {
           "source": "/admin.html",
-          "destination": "https://finpilot-pilotage-admin.web.app/",
+          "destination": "https://admin-finpilot.miniyi.bj/",
           "type": 302
         },
         {
           "source": "/admin/**",
-          "destination": "https://finpilot-pilotage-admin.web.app/",
+          "destination": "https://admin-finpilot.miniyi.bj/",
           "type": 302
         }
       ],

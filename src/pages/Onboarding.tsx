@@ -60,7 +60,7 @@ export default function Onboarding() {
     <div className="mx-auto flex min-h-full max-w-md flex-col bg-white dark:bg-panel lg:my-8 lg:min-h-0 lg:overflow-hidden lg:rounded-3xl lg:shadow-xl">
       <div className="relative flex flex-col items-start bg-brand-700 px-6 pb-7 pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
         <img src={logoMark} alt="" className="relative h-14 w-14 rounded-xl bg-white p-0.5" />
-        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{intent === 'new' ? 'Crée ton compte' : intent === 'join' ? 'Connecte-toi' : 'Ton argent, enfin sous contrôle.'}</h1>
+        <h1 className="relative mt-5 text-[1.75rem] font-extrabold leading-tight tracking-tight">{intent === 'new' ? 'Crée ton compte' : intent === 'join' ? 'Connecte-toi' : 'Pilotez votre argent, ne le subissez plus.'}</h1>
         <p className="relative mt-1 min-h-6 text-[15px] text-white/85">{intent ? 'Étape 2 sur 2 : ton numéro et ton mot de passe' : 'Budget, tontines et épargne au même endroit.'}</p>
       </div>
       <div className="relative flex flex-1 flex-col  bg-white px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-7 dark:bg-panel">

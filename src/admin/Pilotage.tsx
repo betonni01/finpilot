@@ -254,7 +254,7 @@ function Tableau() {
   );
 }
 
-const DESK = 'https://miniyi-support.web.app/';
+const DESK = 'https://support.miniyi.bj/';
 const PLAN_COLORS = ['#10b981', '#0ea5e9', '#8b5cf6', '#f59e0b', '#ef4444', '#64748b'];
 
 /** Revenus confirmés des 6 derniers mois, par formule (hors fonds de tontine). */
